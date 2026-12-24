@@ -155,6 +155,7 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await xai()
         try await deepgram()
         try await elevenlabs()
+        try await assemblyai()
         try await openai()
         try await refusals()
         try await translation()
@@ -230,7 +231,10 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         precondition(l.value(forHTTPHeaderField: "xi-api-key") == "test-key")
         let o = make("openai", "https://api.openai.com/v1", "en")
         precondition(o.url!.absoluteString == "wss://api.openai.com/v1/realtime?intent=transcription")
-        for r in [x, d, l, o] { precondition(!r.url!.absoluteString.contains("test-key")) }
+        let a = make("assemblyai", "https://api.assemblyai.com/v2", "en")
+        precondition(a.url!.absoluteString.hasPrefix("wss://streaming.assemblyai.com/v3/ws?speech_model=m&"))
+        precondition(a.url!.query(percentEncoded: false)!.contains("language_codes=[\"en\"]") && a.value(forHTTPHeaderField: "Authorization") == "test-key")
+        for r in [x, d, l, o, a] { precondition(!r.url!.absoluteString.contains("test-key")) }
         print("PASS connection requests")
     }
 
@@ -297,6 +301,26 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         precondition(s.kinds("final")[1]["start"] as? Double == 0.8 && s.kinds("final")[1]["end"] as? Double == 1)
         server.stop()
         print("PASS ElevenLabs")
+    }
+
+    @MainActor static func assemblyai() async throws {
+        func turn(_ end: Bool, _ list: [(String, Double, Double)]) -> String {
+            "{\"type\":\"Turn\",\"end_of_turn\":\(end),\"transcript\":\"\",\"words\":\(words(list))}"
+        }
+        let server = try SocketServer(greeting: ["{\"type\":\"Begin\",\"id\":\"x\"}"]) { data, n in
+            if object(data)["type"] as? String == "Terminate" { return ["{\"type\":\"Termination\"}"] }
+            return n == 1 ? [turn(false, [("One", 0, 400)]),
+                             turn(true, [("One", 0, 400), ("two.", 4000, 4500), ("Three", 4600, 5000), ("four.", 5100, 5600)])] : []
+        }
+        let s = try Session("assemblyai", server.url)
+        for _ in 0..<20 { s.source.send([Float](repeating: 0.1, count: 160)) }   // 每次只来 10 毫秒
+        try await s.wait("一段") { s.finals.count == 2 }
+        precondition(s.finals == ["One two.", "Three four."] && s.kinds("final")[1]["start"] as? Double == 4.6)
+        precondition(server.frames.allSatisfy { $0.count >= 3200 })
+        s.source.finish()
+        try await s.wait("收尾") { !s.source.isRunning }
+        server.stop()
+        print("PASS AssemblyAI")
     }
 
     @MainActor static func openai() async throws {

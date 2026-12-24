@@ -53,9 +53,18 @@ struct SentenceBuilder {
         return flush()
     }
 
+    /// 有的服务等对方停下来才给一大段，按句号分成几条，免得一条字幕占满屏幕。
     mutating func flush() -> [[SpokenWord]] {
-        defer { pending = [] }
-        return pending.isEmpty ? [] : [pending]
+        var out: [[SpokenWord]] = [], current: [SpokenWord] = []
+        for word in pending {
+            current.append(word)
+            if Self.endsSentence(word.text), word.end - current[0].start >= 4 {
+                out.append(current)
+                current = []
+            }
+        }
+        pending = []
+        return current.isEmpty ? out : out + [current]
     }
 
     static func text(_ words: [SpokenWord]) -> String { words.reduce("") { join($0, $1.text) } }
@@ -126,6 +135,7 @@ enum SpeechDialects {
         case "openai": return OpenAISpeech(endpoint, key, language, terms)
         case "deepgram": return DeepgramSpeech(endpoint, key, language, terms)
         case "elevenlabs": return ElevenLabsSpeech(endpoint, key, language, terms)
+        case "assemblyai": return AssemblyAISpeech(endpoint, key, language, terms)
         default: return nil
         }
     }
@@ -259,6 +269,44 @@ final class ElevenLabsSpeech: SpeechDialect {
         // 不带时间的那条是同一句话，跳过；词表、语言等通知用不上
         case "commit_throttled": return closed ? [.finished] : []
         case let type where type == "error" || type.hasSuffix("_error") || event["error"] != nil: return [.failed(type)]
+        default: return []
+        }
+    }
+}
+
+/// 按连接时长计费，所以停止时一定要发 Terminate。
+final class AssemblyAISpeech: SpeechDialect {
+    private static let languages: Set<String> = [
+        "zh", "en", "ja", "ko", "pt", "es", "fr", "de", "it", "nl", "ru", "tr", "ar", "hi", "vi",
+    ]
+    private let make: () -> URLRequest?
+    init(_ e: Endpoint, _ key: String, _ language: String, _ terms: [String]) {
+        // 流式和文件识别不在同一个地址
+        let base = e.baseURL.replacingOccurrences(of: "https://api.", with: "https://streaming.").replacingOccurrences(of: "/v2", with: "")
+        func list(_ items: [String]) -> String { String(decoding: (try? JSONEncoder().encode(items)) ?? Data(), as: UTF8.self) }
+        var query = [("speech_model", e.model), ("sample_rate", "16000"), ("encoding", "pcm_s16le")]
+        if Self.languages.contains(language) { query.append(("language_codes", list([language]))) }
+        if !terms.isEmpty { query.append(("keyterms_prompt", list(terms))) }
+        let stream = Endpoint(id: e.id, name: e.name, api: e.api, baseURL: base, keyService: "", env: "", keyOptional: false,
+                              model: e.model, options: [:])
+        make = { SpeechDialects.request(stream, "/v3/ws", query, ["Authorization": key]) }
+    }
+    func request() -> URLRequest? { make() }
+    func audio(_ pcm: Data) -> [Frame] { [.data(pcm)] }
+    func closing() -> [Frame]? { [.string("{\"type\":\"Terminate\"}")] }
+
+    func read(_ event: [String: Any]) -> [SpeechMessage] {
+        switch event["type"] as? String {
+        case "Begin": return [.ready]
+        case "Turn":
+            let words = SpeechDialects.words(event["words"], ["text"]).map {
+                SpokenWord(text: $0.text, start: $0.start / 1000, end: $0.end / 1000)   // 毫秒
+            }
+            return [event["end_of_turn"] as? Bool ?? false ? .words(words, turnEnd: true) : .partial(SentenceBuilder.text(words))]
+        case "Termination": return [.finished]
+        case "Error":
+            let code = event["error_code"].map { "\($0)" } ?? ""
+            return [.failed(["1008", "4001", "4002", "4003"].contains(code) ? "auth \(code)" : code)]
         default: return []
         }
     }
@@ -622,8 +670,9 @@ final class StreamingSTT: NSObject, CaptionSource, URLSessionWebSocketDelegate {
         }
     }
 
+    /// 每次发 0.1 到 1 秒。太碎的话有的服务会拒收，一次一小片也浪费流量。
     private func flushBacklog() {
-        while !backlog.isEmpty, !stopped {
+        while backlog.count >= (finishing ? 1 : 3200), !stopped {
             let n = min(backlog.count, 32000)   // 每次最多 1 秒
             let chunk = Data(backlog.prefix(n))
             backlog.removeFirst(n)

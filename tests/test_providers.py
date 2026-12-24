@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -294,6 +295,40 @@ class TestSpeech(Case):
         self.assertEqual(out, [{"text": "Hi", "start": 0.0, "end": 0.3, "who": "speaker_0"}])
         self.assertEqual(sent["headers"]["Xi-Api-Key"], "test-key")
         self.assertIn(b'name="diarize"\r\n\r\ntrue', sent["body"])
+
+    def test_assemblyai(self):
+        """先上传、再提交、再等结果。时间是毫秒。"""
+        words = [
+            {"text": "Hi.", "start": 100, "end": 400, "speaker": "A"},
+            {"text": "Yes.", "start": 1000, "end": 1400, "speaker": "B"},
+        ]
+        self.server.replies["/upload"] = {"upload_url": "https://example.com/audio"}
+        self.server.replies["/transcript/t1"] = [
+            {"id": "t1", "status": "processing"},
+            {"id": "t1", "status": "completed", "text": "Hi. Yes.", "words": words},
+        ]
+        queued = {"id": "t1", "status": "queued"}
+        with patch.object(speech, "POLL", 0):
+            out, _ = self.ask("assemblyai", "/transcript", queued, language="auto", diarize=True)
+            self.assertEqual([(w["start"], w["who"]) for w in out], [(0.1, "A"), (1.0, "B")])
+            job = next(r for r in self.server.requests if r["path"] == "/transcript")
+            sent = json.loads(job["body"])
+            self.assertEqual(sent["speech_models"], ["assemblyai-stt-3-7", "universal-2"])
+            self.assertTrue(sent["language_detection"] and sent["speaker_labels"])
+            self.assertEqual(job["headers"]["Authorization"], "test-key")
+            # 整段没人说话时它报错，对我们来说就是没有字
+            silent = {"id": "t1", "status": "error", "error": "File has no spoken audio."}
+            self.assertEqual(self.ask("assemblyai", "/transcript", silent)[0], [])
+            with self.assertRaises(ValueError):
+                self.ask("assemblyai", "/transcript", {"id": "t1", "status": "error", "error": "x"})
+
+    def test_qwen(self):
+        out, sent = self.ask("qwen", "/chat/completions", chat_reply("你好。再见。"), language="zh")
+        self.assertEqual([w["text"] for w in out], ["你好。", "再见。"])
+        body = json.loads(sent["body"])
+        self.assertEqual(body["asr_options"]["language"], "zh")
+        audio = body["messages"][-1]["content"][0]["input_audio"]["data"]
+        self.assertTrue(audio.startswith("data:audio/wav;base64,"))
 
     def test_silence_is_blank_and_broken_reply_is_an_error(self):
         self.assertEqual(self.ask("openai", "/audio/transcriptions", {"text": ""})[0], [])

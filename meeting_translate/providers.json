@@ -235,6 +235,31 @@
       "timing": "words",
       "diarize": true
     },
+    "assemblyai": {
+      "name": "AssemblyAI",
+      "api": "assemblyai",
+      "base_url": "https://api.assemblyai.com/v2",
+      "key_service": "hearlate-assemblyai",
+      "env": "ASSEMBLYAI_API_KEY",
+      "key_url": "https://www.assemblyai.com/dashboard/api-keys",
+      "model": "assemblyai-stt-3-7",
+      "live_model": "assemblyai-stt-3-7-realtime",
+      "stream": "assemblyai",
+      "timing": "words",
+      "diarize": true
+    },
+    "qwen": {
+      "name": "阿里云百炼（千问语音）",
+      "api": "qwen",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "key_service": "hearlate-qwen",
+      "env": "DASHSCOPE_API_KEY",
+      "key_url": "https://bailian.console.aliyun.com/?tab=model#/api-key",
+      "model": "qwen3-asr-flash",
+      "live_model": "qwen3-asr-flash",
+      "timing": "none",
+      "upload": "wav"
+    },
     "groq": {
       "name": "Groq Whisper",
       "api": "openai",

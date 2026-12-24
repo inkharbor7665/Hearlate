@@ -56,7 +56,7 @@ def endpoint_for(kind, provider, base_url="", model=""):
 
 def models(kind, provider, base_url=""):
     endpoint, _ = endpoint_for(kind, provider, base_url)
-    if endpoint.api in ("deepgram", "elevenlabs", "xai", "local"):
+    if kind == "speech" and endpoint.api != "openai":
         return [endpoint.model] if endpoint.model else []  # 这几家没有统一的模型列表接口
     if not endpoint.base_url:
         raise UserError("请先填服务地址")

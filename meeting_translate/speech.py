@@ -4,7 +4,9 @@
 云端明确说没有字时返回空列表；返回内容残缺时报 ValueError，那里面可能有真说过的话。
 """
 
+import base64
 import io
+import json
 import math
 import re
 import subprocess
@@ -228,7 +230,64 @@ def elevenlabs(cfg, endpoint, key, audio, language, timeout):
     return timed(words, reply.get("text"), who="speaker_id")
 
 
-ADAPTERS = {"xai": xai, "openai": openai, "deepgram": deepgram, "elevenlabs": elevenlabs}
+def assemblyai(cfg, endpoint, key, audio, language, timeout):
+    """先上传，再提交任务，然后等结果。"""
+    payload, _, _ = pack(endpoint, audio)
+    headers = {"Authorization": key, "Content-Type": "application/json"}
+    upload = {**headers, "Content-Type": "application/octet-stream"}
+    source = cloud.fetch(endpoint.base_url + "/upload", upload, payload, timeout=timeout)["upload_url"]
+    # 主模型不支持的语种由 universal-2 接手
+    job = {
+        "audio_url": source,
+        "speech_models": list(dict.fromkeys([endpoint.model, "universal-2"])),
+        "speaker_labels": can_diarize(cfg),
+        **({"language_detection": True} if language == "auto" else {"language_code": language}),
+    }
+    if terms := keyterms(cfg):
+        job["keyterms_prompt"] = terms
+    url = endpoint.base_url + "/transcript"
+    reply = cloud.fetch(url, headers, json.dumps(job).encode(), timeout=timeout)
+    url, deadline = f"{url}/{reply['id']}", time.monotonic() + max(timeout, len(audio) / SR)
+    while reply["status"] in ("queued", "processing"):
+        if time.monotonic() > deadline:
+            raise TimeoutError("等结果超时")
+        time.sleep(POLL)
+        reply = cloud.fetch(url, headers, timeout=timeout)
+    if reply["status"] != "completed":
+        if "no spoken audio" in str(reply.get("error", "")):
+            return []
+        raise ValueError("云端没有完成识别")
+    words = [
+        {**w, "start": w["start"] / 1000, "end": w["end"] / 1000} if isinstance(w, dict) else w
+        for w in reply.get("words") or []
+    ]
+    return timed(words, reply.get("text") or "", who="speaker")
+
+
+def qwen(cfg, endpoint, key, audio, language, timeout):
+    """千问语音走聊天接口，音频放在消息里，不给时间。"""
+    payload, _, mime = pack(endpoint, audio)
+    data = f"data:{mime};base64,{base64.b64encode(payload).decode()}"
+    messages = [{"role": "user", "content": [{"type": "input_audio", "input_audio": {"data": data}}]}]
+    if terms := keyterms(cfg):
+        messages.insert(0, {"role": "system", "content": [{"type": "text", "text": "，".join(terms)}]})
+    options = {"enable_itn": True, **({} if language == "auto" else {"language": language})}
+    body = {"model": endpoint.model, "messages": messages, "asr_options": options}
+    headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+    url = endpoint.base_url + "/chat/completions"
+    reply = cloud.fetch(url, headers, json.dumps(body).encode(), timeout=timeout)
+    return spread(reply["choices"][0]["message"]["content"], len(audio) / SR)
+
+
+POLL = 2  # 隔几秒问一次 AssemblyAI 好了没有
+ADAPTERS = {
+    "xai": xai,
+    "openai": openai,
+    "deepgram": deepgram,
+    "elevenlabs": elevenlabs,
+    "assemblyai": assemblyai,
+    "qwen": qwen,
+}
 
 
 def transcribe(cfg, audio, language, timeout=120, retries=1, stage="final"):
