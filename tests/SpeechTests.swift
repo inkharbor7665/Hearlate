@@ -156,6 +156,7 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await deepgram()
         try await elevenlabs()
         try await assemblyai()
+        try await corrections()
         try await openai()
         try await refusals()
         try await translation()
@@ -301,6 +302,30 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         precondition(s.kinds("final")[1]["start"] as? Double == 0.8 && s.kinds("final")[1]["end"] as? Double == 1)
         server.stop()
         print("PASS ElevenLabs")
+    }
+
+    /// 和 test_library.py 的 TestFixes 用同一组例子，保证实时字幕和会后整理改法一样。
+    @MainActor static func corrections() async throws {
+        let fix = Corrections(["art": "Art", "hear late": "Hearlate", "小明": "晓明", "晓明": "错", "": "x"])
+        precondition(fix.apply("start art, Hear  Late 小明") == "start Art, Hearlate 晓明")
+        precondition(Corrections(["C++": "Cpp"]).apply("用c++写") == "用Cpp写")
+        precondition(Corrections([:]).isEmpty && Corrections(["a": "$1"]).apply("a 😀 A") == "$1 😀 $1")
+        final class Fake: CaptionSource {
+            var onEvent: (([String: Any]) -> Void)?, onExit: ((Int32) -> Void)?
+            var isRunning = true
+            func start(language: String) throws {}
+            func send(_ samples: [Float]) {}
+            func finish() { onExit?(0) }
+        }
+        let fake = Fake(), source = CorrectedSource(fake, fix)
+        var seen: [String] = [], code: Int32 = -1
+        source.onEvent = { seen.append($0["text"] as? String ?? $0["t"] as! String) }
+        source.onExit = { code = $0 }
+        fake.onEvent?(["t": "ready"])
+        fake.onEvent?(["t": "final", "text": "hear late", "start": 1.0])
+        source.finish()
+        precondition(seen == ["ready", "Hearlate"] && code == 0)
+        print("PASS corrections")
     }
 
     @MainActor static func assemblyai() async throws {

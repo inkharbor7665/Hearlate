@@ -1,5 +1,5 @@
 // 边听边认的云端识别。连接、补发、心跳、断句各家共用，差别只在每家的「方言」里。
-// 用流式接口的有 xAI、OpenAI、Deepgram、ElevenLabs；其余服务商走 LiveWorker 按句上传。
+// 用流式接口的有 xAI、OpenAI、Deepgram、ElevenLabs、AssemblyAI；其余服务商走 LiveWorker 按句上传。
 
 import Foundation
 
@@ -89,6 +89,70 @@ struct SentenceBuilder {
         if s.hasSuffix("...") || s.hasSuffix("…") { return false }
         return [".", "?", "!", "。", "？", "！"].contains { s.hasSuffix($0) }
     }
+}
+
+// MARK: - 改错词
+
+/// 语音识别老是认错的名字，按用户给的对照表换成对的。规则和 fixes.py 一致：
+/// 不分大小写，英文只换整个词，长的先换，换出来的字不再换第二遍。
+struct Corrections {
+    private let known: [String: String]
+    private let pattern: NSRegularExpression?
+
+    init(_ table: [String: String]) {
+        var known: [String: String] = [:]
+        for (wrong, right) in table where !Self.key(wrong).isEmpty {
+            known[Self.key(wrong)] = right.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        self.known = known
+        let parts = known.keys.sorted { ($0.count, $1) > ($1.count, $0) }.map { key -> String in
+            let body = key.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "\\s+")
+            func latin(_ c: Character?) -> Bool { c.map { $0.isASCII && ($0.isLetter || $0.isNumber) } ?? false }
+            return (latin(key.first) ? "(?<![A-Za-z0-9])" : "") + body + (latin(key.last) ? "(?![A-Za-z0-9])" : "")
+        }
+        pattern = parts.isEmpty ? nil : try? NSRegularExpression(pattern: parts.joined(separator: "|"), options: .caseInsensitive)
+    }
+
+    var isEmpty: Bool { pattern == nil }
+
+    func apply(_ text: String) -> String {
+        guard let pattern else { return text }
+        let out = NSMutableString(string: text)
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: out.length)).reversed() {
+            if let right = known[Self.key(out.substring(with: match.range))] { out.replaceCharacters(in: match.range, with: right) }
+        }
+        return out as String
+    }
+
+    private static func key(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
+}
+
+/// 给任何一种来源套上改错词，草稿和定稿都改。
+final class CorrectedSource: CaptionSource {
+    private let source: CaptionSource, corrections: Corrections
+    init(_ source: CaptionSource, _ corrections: Corrections) {
+        self.source = source
+        self.corrections = corrections
+    }
+    var onEvent: (([String: Any]) -> Void)? {
+        didSet {
+            source.onEvent = onEvent.map { forward in
+                { [corrections] event in
+                    var event = event
+                    if let text = event["text"] as? String { event["text"] = corrections.apply(text) }
+                    forward(event)
+                }
+            }
+        }
+    }
+    var onExit: ((Int32) -> Void)? {
+        get { source.onExit }
+        set { source.onExit = newValue }
+    }
+    func start(language: String) throws { try source.start(language: language) }
+    func send(_ samples: [Float]) { source.send(samples) }
+    func finish() { source.finish() }
+    var isRunning: Bool { source.isRunning }
 }
 
 // MARK: - 方言

@@ -176,7 +176,13 @@ enum LiveSources {
             worker.vocabulary = terms.joined(separator: ", ")
             return worker
         }
-        let router = LiveRouting(language: language, cloud: cloud(config, terms: terms), local: Paths.localReady ? local : nil)
+        let fix = Corrections(config.raw["replacements"] as? [String: String] ?? [:])
+        func corrected(_ make: LiveRouting.SourceFactory?) -> LiveRouting.SourceFactory? {
+            guard let make, !fix.isEmpty else { return make }
+            return { CorrectedSource(make(), fix) }
+        }
+        let router = LiveRouting(language: language, cloud: corrected(cloud(config, terms: terms)),
+                                 local: corrected(Paths.localReady ? local : nil))
         router.cloudName = Services.speech(config, stage: .live)?.name ?? router.cloudName
         return router
     }
