@@ -28,6 +28,8 @@ hearlate() { "$APP/python/bin/python3.12" -IB "$APP/py/hearlate.py" "$@"; }
 | `hearlate todos` | 列出各场会议没做完的待办。`--days 7` 只看最近几天，`--all` 连做完的也列 |
 | `hearlate todo-done <文件夹> <编号>…` | 勾掉待办，`--undo` 改回来。重写纪要后要重新勾 |
 | `hearlate draft <文件夹>` | 起草给对方的跟进邮件，用对方的语言写，附译文核对。`--kind update` 改写成给同事的情况说明。只起草，不发送 |
+| `hearlate prepare "王经理"` | 开会前看：以前跟这个人或这件事有关的会谈到哪、双方还欠着什么 |
+| `hearlate suggest-terms <文件夹>` | 挑出会上说到的专有名词，供加进词库。只建议，不自动加 |
 | `hearlate guess-names <文件夹>` | 按自我介绍猜「对方 1」是谁，给出依据。只建议，不自动改名 |
 | `hearlate push <文件夹> --to feishu` | 把纪要发到群里：`feishu`、`dingtalk`、`wecom`、`slack`，或发到自己的服务 `webhook` |
 | `hearlate push-targets` | 列出能发到哪里，以及地址填好没有 |
@@ -35,7 +37,7 @@ hearlate() { "$APP/python/bin/python3.12" -IB "$APP/py/hearlate.py" "$@"; }
 
 `redo` 没有全部做完时，原来的记录不变。做完后，旧的会议数据另存在同一个文件夹里，录音不会重新压缩。
 
-`ask-all` 和 `digest` 会把多场会议的内容发给翻译服务。字数超过上限时，提问只带最相关的部分，汇总先舍掉最早的几场，结果里的 `skipped` 是舍掉的场数。
+`ask-all`、`digest` 和 `prepare` 会把多场会议的内容发给翻译服务。字数超过上限时，提问只带最相关的部分，汇总先舍掉最早的几场，结果里的 `skipped` 是舍掉的场数。
 
 ### 自定义纪要模板
 

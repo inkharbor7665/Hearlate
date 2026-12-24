@@ -53,6 +53,9 @@ def parse(argv):
     sub.add_argument("--kind", default="email", choices=["email", "update"])
     sub.add_argument("--language", default="", help="默认：邮件用对方的语言，情况说明用译文语言")
     sub.add_argument("--instructions", default="")
+    add("suggest-terms", "挑出值得加进词库的专有名词，只给建议", "folder")
+    sub = add("prepare", "开会前看：以前跟这个人或这件事有关的会谈到哪了", "about")
+    sub.add_argument("--days", type=int, default=0)
     add("guess-names", "猜发言人叫什么，只给建议", "folder")
     sub = add("correct", "改掉认错的词", "folder", "wrong", "right")
     sub.add_argument("--remember", action="store_true", help="以后的会议也这么改")
@@ -118,6 +121,10 @@ def run(args, listen):
             }
         case "draft":
             return assistant.draft(args.folder, args.kind, args.language, args.instructions)
+        case "suggest-terms":
+            return {"terms": assistant.suggest_terms(args.folder)}
+        case "prepare":
+            return assistant.prepare(args.about, args.days)
         case "guess-names":
             return {"names": assistant.guess_names(args.folder)}
         case "correct":

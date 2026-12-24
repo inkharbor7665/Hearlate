@@ -462,6 +462,37 @@ class TestAssistant(Case):
         self.server.replies["/chat/completions"] = chat_reply("只有一行")
         self.assertEqual(self.cli("draft", str(folder))[0], 1)
 
+    def test_prepare_finds_related_meetings(self):
+        self.meeting("王经理 报价", day=1)
+        self.meeting("王经理 合同", day=2)
+        self.meeting("内部周会", day=3)
+        self.server.replies["/chat/completions"] = chat_reply("## 上次谈到哪里\n- 报价 [2|00:00]")
+        code, out = self.cli("prepare", "王经理")
+        self.assertEqual(
+            (code, out[-1]["meetings"], out[-1]["sources"][0]["name"]), (0, 2, "王经理 合同"), out
+        )
+        sent = self.server.json()["messages"][1]["content"]
+        self.assertTrue(sent.startswith("这次会议：王经理\n"))
+        self.assertLess(sent.index("王经理 报价"), sent.index("王经理 合同"))  # 按时间先后
+        self.assertNotIn("内部周会", sent)
+        self.assertEqual(self.cli("prepare", "20 usd")[1][-1]["meetings"], 3)  # 名称里没有就到发言里找
+        before = len(self.server.requests)
+        self.assertEqual(self.cli("prepare", "没聊过的事")[1][-1]["message"], "以前的会议里没有提到过")
+        self.assertEqual(self.cli("prepare", " ")[0], 1)
+        self.assertEqual(len(self.server.requests), before)
+
+    def test_suggested_terms_are_in_the_record(self):
+        folder = self.meeting()
+        meeting = records.load(folder)
+        meeting["paragraphs"][0]["text"] = "Acme ships the QX-20 and the qx-20 kit."
+        records.save(folder, meeting)
+        self.configure(vocabulary="Acme, Demo")
+        terms = {"terms": ["ACME", "QX-20", "qx-20", "Invented", "a, b", 7]}
+        self.server.replies["/chat/completions"] = chat_reply(json.dumps(terms))
+        code, out = self.cli("suggest-terms", str(folder))
+        self.assertEqual((code, [x["term"] for x in out[-1]["terms"]]), (0, ["QX-20"]), out)
+        self.assertEqual((out[-1]["terms"][0]["count"], out[-1]["terms"][0]["start"]), (1, 0.0))
+
     def test_guessed_names_need_evidence(self):
         folder = self.meeting()
         meeting = records.load(folder)
