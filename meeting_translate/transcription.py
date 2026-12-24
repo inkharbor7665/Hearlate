@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as pcm
-from . import cloud, local, providers, quality, speech, text
+from . import cloud, local, providers, quality, speech, system, text
 from .audio import SR
 from .config import UserError, atomic_json, describe
 from .config import report as log
@@ -80,7 +80,9 @@ def unrecognizable(exc, others_ok):
 
 
 def cloud_failure(exc, name):
-    """没装本机识别时，把云端失败的原因说清楚。name 是服务商名称。"""
+    """没有本机识别顶上时，把失败的原因说清楚。name 是服务商名称。"""
+    if isinstance(exc, UserError):
+        return UserError(f"{exc}，再重新整理")
     status = getattr(exc, "status", None)
     if isinstance(exc, cloud.MissingKeyError):
         reason = f"还没填 {name} 的密钥，请在菜单「设置」里填好"
@@ -125,14 +127,16 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     log(f"{speaker}: {len(audio) / SR:.0f}s audio, {len(regions)} regions, {total:.0f}s speech")
     if not regions:
         return []
-    use_local = local.installed()
     endpoint = providers.speech(cfg)
     only_local = endpoint.api == "local"
-    if only_local and not use_local:
+    if only_local and not local.installed():
         raise UserError("还没安装本机识别，请在菜单「设置」里安装，再重新整理")
-    if only_local or state.offline:
-        state.engines.add("whisper")
-        return whisper_regions(audio, regions, language, cfg, speaker, status, label)
+    use_local = "whisper" if local.installed() else None
+    if use_local is None and endpoint.api != "system" and system.ready(language):
+        use_local = "system"  # 没装 Whisper 时，用 Mac 自带的顶上
+    if only_local or (state.offline and use_local):
+        state.engines.add(use_local)
+        return local_regions(use_local, audio, regions, language, cfg, speaker, status, label)
 
     diarize = speaker == "对方" and speech.can_diarize(cfg)
     if diarize:
@@ -206,9 +210,9 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
             state.offline = True
             log("probe failed, using local recognition")
             if not results:
-                state.engines.add("whisper")
-                return whisper_regions(
-                    audio, regions, language, cfg, speaker, status, label + "（本机）"
+                state.engines.add(use_local)
+                return local_regions(
+                    use_local, audio, regions, language, cfg, speaker, status, label + "（本机）"
                 )
         elif unrecognizable(errors[i], bool(results)):
             failed.append(todo.pop(0))
@@ -257,15 +261,17 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
             for i in failed
         ]
     elif failed:
-        # 云端没认成的几段（多半是断网），用本机 whisper 补上
-        state.engines.add("whisper")
+        # 云端没认成的几段（多半是断网），用本机识别补上
+        state.engines.add(use_local)
         sub = [
             (max(ra, pieces[i][0]), min(rb, pieces[i][1]))
             for i in sorted(failed)
             for ra, rb in regions
             if rb > pieces[i][0] and ra < pieces[i][1]
         ]
-        out += whisper_regions(audio, sub, language, cfg, speaker, status, label + "（本机补认）")
+        out += local_regions(
+            use_local, audio, sub, language, cfg, speaker, status, label + "（本机补认）"
+        )
     return sorted(out, key=lambda s: s["start"])
 
 
@@ -297,8 +303,9 @@ def split_pieces(audio, regions, longest=PIECE_LEN):
     return [(max(0.0, a - 0.3), min(total, b + 0.3)) for a, b in pieces]
 
 
-def whisper_regions(audio, regions, language, cfg, speaker, status, label):
-    model = local.model_path(cfg)
+def local_regions(engine, audio, regions, language, cfg, speaker, status, label):
+    """在本机识别。engine 是 whisper 或 system。"""
+    model = local.model_path(cfg) if engine == "whisper" else None
     vocab = cfg["vocabulary"]
     chunks = pcm.group_chunks(regions, audio)
     total = sum(b - a for a, b in chunks)
@@ -310,9 +317,12 @@ def whisper_regions(audio, regions, language, cfg, speaker, status, label):
         prompt = local.prompt(vocab, prev)
         dropped = []
         try:
-            parts = local.whisper(seg, language, prompt, dropped=dropped, model=model)
+            if engine == "system":
+                parts = text.words_to_segments(system.transcribe(seg, language, vocab))
+            else:
+                parts = local.whisper(seg, language, prompt, dropped=dropped, model=model)
         except Exception as e:
-            log(f"whisper error {speaker} chunk {i}: {describe(e)}")
+            log(f"{engine} error {speaker} chunk {i}: {describe(e)}")
             raise RuntimeError(f"{speaker}第 {i + 1} 段本机识别失败，录音已保留") from e
         for p in parts:
             s, e = a + p["start"], min(b, a + p["end"])

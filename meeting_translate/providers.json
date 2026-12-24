@@ -309,6 +309,17 @@
       "hints": "prompt",
       "upload": "wav"
     },
+    "system": {
+      "name": "Mac 自带识别",
+      "api": "system",
+      "base_url": "",
+      "key_service": "",
+      "env": "",
+      "key_optional": true,
+      "model": "",
+      "live_model": "",
+      "timing": "words"
+    },
     "whisper": {
       "name": "本机 Whisper",
       "api": "local",

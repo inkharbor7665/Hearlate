@@ -171,25 +171,33 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
 @MainActor
 enum LiveSources {
     static func router(_ config: Config, language: String, terms: [String]) -> LiveRouting {
-        let local: LiveRouting.SourceFactory = {
-            let worker = LiveWorker()
-            worker.vocabulary = terms.joined(separator: ", ")
-            return worker
+        func worker(_ system: Bool) -> LiveRouting.SourceFactory {
+            {
+                let worker = LiveWorker()
+                worker.vocabulary = terms.joined(separator: ", ")
+                worker.system = system
+                return worker
+            }
         }
+        // 断网或没选云端时用本机的。装了 Whisper 就用它，没装而系统自带的能用，就用系统的
+        let chosen = Services.speech(config, stage: .live)
+        let system = SystemSpeech.ready(language) && (chosen?.api == "system" || !Paths.localReady)
+        let local = system ? worker(true) : Paths.localReady ? worker(false) : nil
         let fix = Corrections(config.raw["replacements"] as? [String: String] ?? [:])
         func corrected(_ make: LiveRouting.SourceFactory?) -> LiveRouting.SourceFactory? {
             guard let make, !fix.isEmpty else { return make }
             return { CorrectedSource(make(), fix) }
         }
         let router = LiveRouting(language: language, cloud: corrected(cloud(config, terms: terms)),
-                                 local: corrected(Paths.localReady ? local : nil))
-        router.cloudName = Services.speech(config, stage: .live)?.name ?? router.cloudName
+                                 local: corrected(local))
+        router.cloudName = chosen?.name ?? router.cloudName
+        if system { router.localName = "Mac 自带识别" }
         return router
     }
 
     /// 选了本机识别，或者密钥、地址、模型没填好时返回 nil。
     static func cloud(_ config: Config, terms: [String]) -> LiveRouting.SourceFactory? {
-        guard let endpoint = Services.speech(config, stage: .live), endpoint.api != "local",
+        guard let endpoint = Services.speech(config, stage: .live), !["local", "system"].contains(endpoint.api),
               !endpoint.baseURL.isEmpty, !endpoint.model.isEmpty else { return nil }
         let key = Services.key(endpoint) ?? ""
         guard !key.isEmpty || endpoint.keyOptional else { return nil }

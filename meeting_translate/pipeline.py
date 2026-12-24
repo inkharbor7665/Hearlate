@@ -85,9 +85,14 @@ def transcribe(cfg, meta, directory, status):
         for p in paras:
             p["speaker"] = p["speaker"].replace("对方", "发言人")
     speech, final, summary = providers.speech(cfg), providers.chat(cfg), providers.chat(cfg, "summary")
-    engines = {"cloud": f"{speech.name}（{speech.model}）", "whisper": "本机 Whisper"}
+    engines = {
+        "cloud": f"{speech.name}（{speech.model}）" if speech.model else speech.name,
+        "whisper": "本机 Whisper",
+        "system": "Mac 自带识别",
+    }
     asr = "、".join(name for key, name in engines.items() if key in state.engines) or "—"
-    meta["engine_note"] = f"{asr} 识别，{final.model} 翻译，{summary.model} 生成纪要"
+    asr += "" if asr.endswith("识别") else " 识别"
+    meta["engine_note"] = f"{asr}，{final.model} 翻译，{summary.model} 生成纪要"
     log(f"{len(theirs)} + {len(mine)} segments -> {len(paras)} paragraphs, {duration:.0f}s")
     return paras, duration
 

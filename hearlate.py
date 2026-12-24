@@ -53,6 +53,8 @@ def parse(argv):
     sub.add_argument("--remember", action="store_true", help="以后的会议也这么改")
     sub = add("redo", "用存档的录音重新识别", "folder")
     sub.add_argument("--language", default="")
+    sub = add("speech-pack", "Mac 自带识别的语音包：列出，或下载一种")
+    sub.add_argument("--install", default="", help="语言代码")
     add("mcp", "给 AI 工具用的 MCP 服务，从标准输入读")
     sub = add("summarize", "重写纪要", "folder")
     sub.add_argument("--template", default="")
@@ -73,7 +75,7 @@ def parse(argv):
 
 
 def run(args, listen):
-    from meeting_translate import assistant, library, records, templates
+    from meeting_translate import assistant, library, records, system, templates
 
     match args.command:
         case "list":
@@ -104,6 +106,10 @@ def run(args, listen):
             return {"changed": library.correct(args.folder, args.wrong, args.right, args.remember)}
         case "redo":
             return {"folder": str(library.redo(args.folder, args.language, listen))}
+        case "speech-pack":
+            if args.install:
+                system.install(args.install, listen)
+            return {"languages": system.languages()}
         case "summarize":
             return {"summary": library.summarize(args.folder, args.template, args.instructions)}
         case "translate":

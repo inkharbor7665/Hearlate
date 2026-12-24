@@ -162,6 +162,7 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await translation()
         try await fallback()
         try selection()
+        try await onThisMac()
     }
 
     static func sentences() {
@@ -496,5 +497,43 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
             precondition(SpeechDialects.make(endpoint(stream, p.text("base_url")), key: "k", language: "auto", terms: []) != nil, p.id)
         }
         print("PASS provider selection")
+    }
+
+    /// 真正的小程序只能在 macOS 26 以上跑，这里用脚本代替，查它怎样被选中、启动和收尾。
+    @MainActor static func onThisMac() async throws {
+        let tool = NSTemporaryDirectory() + "speech-\(UUID().uuidString)"
+        let script = """
+        #!/bin/sh
+        [ "$1" = list ] && { echo '{"languages":{"en":"installed","pt":"supported"}}'; exit; }
+        echo '{"t":"ready"}'
+        head -c 64000 >/dev/null
+        echo '{"t":"final","uid":0,"text":"'"$2 $MEETING_VOCAB"'","start":0.2,"end":0.8}'
+        cat >/dev/null
+        """
+        try script.write(toFile: tool, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool)
+        defer { try? FileManager.default.removeItem(atPath: tool); unsetenv("MEETING_SPEECH_TOOL") }
+        precondition(SystemSpeech.tool == nil && !SystemSpeech.ready("en"))
+        setenv("MEETING_SPEECH_TOOL", tool, 1)
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 else {
+            precondition(SystemSpeech.tool == nil)
+            print("SKIP on-device recognition (needs macOS 26)")
+            return
+        }
+        precondition(SystemSpeech.ready("en") && SystemSpeech.ready("auto") && !SystemSpeech.ready("pt") && !SystemSpeech.ready("th"))
+        var c = Config.load()
+        c.raw["live_asr"] = "system"
+        precondition(LiveSources.cloud(c, terms: []) == nil)
+        let router = LiveSources.router(c, language: "en", terms: ["Demo"])
+        var finals: [String] = []
+        router.onEvent = { if $0["t"] as? String == "final" { finals.append($0["text"] as? String ?? "") } }
+        router.start()
+        for _ in 0..<100 where router.state != "Mac 自带识别" { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(router.state == "Mac 自带识别", router.state)
+        for _ in 0..<10 { router.send([Float](repeating: 0.1, count: 1600)) }
+        for _ in 0..<100 where finals.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(finals == ["en Demo"], "\(finals)")
+        router.finish()
+        print("PASS on-device recognition")
     }
 }

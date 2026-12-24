@@ -243,7 +243,7 @@ class TestCloudPieces(unittest.TestCase):
         self.plan = {}  # 段长 -> 每次调用的结果，用完后都算成功
         self.calls = []
         self.local = Mock(
-            side_effect=lambda audio, regions, *a: [
+            side_effect=lambda engine, audio, regions, *a: [
                 dict(text="local", speaker="我", start=x, end=y) for x, y in regions
             ]
         )
@@ -263,7 +263,7 @@ class TestCloudPieces(unittest.TestCase):
             patch.multiple(
                 stt,
                 split_pieces=lambda a, r: list(r),
-                whisper_regions=self.local,
+                local_regions=self.local,
                 log=Mock(),
                 RETRY_WAIT=0,
             ),
@@ -278,7 +278,17 @@ class TestCloudPieces(unittest.TestCase):
         return {n: sum(c[0] == n for c in self.calls) for n in (1, 2, 3)}
 
     def local_regions(self):
-        return self.local.call_args.args[1]
+        return self.local.call_args.args[2]
+
+    def test_system_recognition_covers_when_whisper_is_missing(self):
+        self.has_local = False
+        self.plan = {2: [TimeoutError(), TimeoutError()]}
+        with patch.object(stt.system, "ready", return_value=True) as ready:
+            out = self.run_channel()
+        ready.assert_called_once_with("pt")
+        self.assertEqual([s["text"] for s in out], ["olá.", "local", "olá."])
+        self.assertEqual(self.local.call_args.args[0], "system")
+        self.assertEqual(self.state.engines, {"cloud", "system"})
 
     def test_one_piece_fails_only_that_piece_local(self):
         self.plan = {2: [TimeoutError(), TimeoutError()]}

@@ -14,7 +14,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from fake_server import FakeServer, chat_reply  # noqa: E402
 
-from meeting_translate import cloud, config, library, providers, speech, text  # noqa: E402
+from meeting_translate import cloud, config, library, providers, speech, system, text  # noqa: E402
+from meeting_translate.audio import SR  # noqa: E402
 
 KEYS = {
     preset["env"]: "test-key"
@@ -329,6 +330,48 @@ class TestSpeech(Case):
         self.assertEqual(body["asr_options"]["language"], "zh")
         audio = body["messages"][-1]["content"][0]["input_audio"]["data"]
         self.assertTrue(audio.startswith("data:audio/wav;base64,"))
+
+    def test_on_this_mac(self):
+        """真正的小程序只能在 macOS 26 以上跑，这里用脚本代替，只查参数、返回值和出错时的说法。"""
+        with tempfile.TemporaryDirectory() as folder:
+            tool = Path(folder, "tool")
+            tool.write_text(
+                f"#!{sys.executable}\n"
+                "import json, os, sys, wave\n"
+                "if sys.argv[1] == 'list': print(json.dumps({'languages': {'en': 'installed', 'pt': 'supported'}})); sys.exit()\n"
+                "if sys.argv[1] == 'install': print('{\"progress\":0.5}'); print('{\"status\":\"installed\"}'); sys.exit()\n"
+                "if sys.argv[2] == 'th': sys.exit(3)\n"
+                "if sys.argv[2] == 'pt': sys.exit(4)\n"
+                "n = wave.open(sys.argv[3]).getnframes()\n"
+                "print(json.dumps({'words': [{'text': os.environ['MEETING_VOCAB'], 'start': 0, 'end': n / 16000}]}))\n"
+            )
+            tool.chmod(0o755)
+            cfg = {**config.DEFAULT_CONFIG, "final_asr": "system", "vocabulary": "Demo, Acme"}
+            sound = np.zeros(SR, dtype=np.float32)
+            with (
+                patch.dict(os.environ, {"MEETING_SPEECH_TOOL": str(tool)}),
+                patch.object(system.platform, "mac_ver", return_value=("26.1", (), "")) as version,
+            ):
+                self.assertEqual(
+                    speech.transcribe(cfg, sound, "en"),
+                    [{"text": "Demo, Acme", "start": 0.0, "end": 1.0}],
+                )
+                with self.assertRaisesRegex(config.UserError, "还没下载葡萄牙语语音包"):
+                    speech.transcribe(cfg, sound, "pt")
+                with self.assertRaisesRegex(config.UserError, "不支持泰语"):
+                    speech.transcribe(cfg, sound, "th")
+                self.assertEqual(
+                    [system.ready(x) for x in ("en", "pt", "th", "auto")], [True, False, False, True]
+                )
+                progress = Mock()
+                system.install("pt", progress)
+                progress.assert_called_once_with("running", "下载葡萄牙语语音包 50%")
+                version.return_value = ("15.7", (), "")
+                self.assertFalse(system.ready("en"))
+                with self.assertRaisesRegex(config.UserError, "macOS 26"):
+                    speech.transcribe(cfg, sound, "en")
+        with patch.dict(os.environ, {"MEETING_SPEECH_TOOL": "/nonexistent"}):
+            self.assertIsNone(system.tool())
 
     def test_silence_is_blank_and_broken_reply_is_an_error(self):
         self.assertEqual(self.ask("openai", "/audio/transcriptions", {"text": ""})[0], [])

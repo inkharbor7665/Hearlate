@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 
 import numpy as np
 
-from . import cloud, providers
+from . import cloud, providers, system
 from .audio import AFCONVERT, SR
 from .config import describe, log
 
@@ -280,6 +280,12 @@ def qwen(cfg, endpoint, key, audio, language, timeout):
 
 
 POLL = 2  # 隔几秒问一次 AssemblyAI 好了没有
+
+
+def on_this_mac(cfg, _endpoint, _key, audio, language, timeout):
+    return system.transcribe(audio, language, ", ".join(keyterms(cfg)), timeout)
+
+
 ADAPTERS = {
     "xai": xai,
     "openai": openai,
@@ -287,6 +293,7 @@ ADAPTERS = {
     "elevenlabs": elevenlabs,
     "assemblyai": assemblyai,
     "qwen": qwen,
+    "system": on_this_mac,
 }
 
 
@@ -295,9 +302,12 @@ def transcribe(cfg, audio, language, timeout=120, retries=1, stage="final"):
     endpoint = providers.speech(cfg, stage)
     if endpoint.api not in ADAPTERS:
         raise ValueError(f"{endpoint.name} 不是云端识别")
-    if not endpoint.base_url or not endpoint.model:
+    if endpoint.id in providers.ON_DEVICE:
+        key = ""
+    elif not endpoint.base_url or not endpoint.model:
         raise cloud.PermanentError(f"请先填写 {endpoint.name} 的服务地址和模型")
-    key = cloud.read_key(endpoint)
+    else:
+        key = cloud.read_key(endpoint)
     adapter = ADAPTERS[endpoint.api]
 
     def call():

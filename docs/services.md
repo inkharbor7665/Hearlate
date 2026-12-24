@@ -18,12 +18,26 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 | Mistral Voxtral | `mistral` | 说完一句出一句 | 否 | 按句 |
 | 硅基流动 SenseVoice | `siliconflow` | 说完一句出一句 | 否 | 按段 |
 | 其他兼容 OpenAI 的服务 | `custom` | 说完一句出一句 | 否 | 看服务返回什么 |
+| Mac 自带识别 | `system` | 边说边出字 | 否 | 逐词 |
 | 本机 Whisper | `whisper` | 边说边出字 | 否 | 按句 |
 
 - 「说完一句出一句」的服务没有流式接口。Hearlate 在本机判断停顿，把每句单独上传，所以没有草稿，字幕会晚一点。
 - 「按段」指服务不给时间。Hearlate 按停顿把录音切成小段再上传，时间标到每一段的开头。
 - 区分发言人要打开 `diarize`，只用在对方那一路声音上。发言人显示成「对方 1」「对方 2」，可以改成真名。
 - AssemblyAI 的实时识别按连接时长计费，没人说话时也在计时。
+
+### 在本机识别
+
+两种都不用密钥，声音不离开这台电脑。云端断线时，也由它们顶上，优先用 Whisper。
+
+| | Mac 自带识别 | 本机 Whisper |
+| --- | --- | --- |
+| 系统 | macOS 26 以上 | macOS 14.4 以上 |
+| 下载 | 每种语言一个语音包，由系统下载和存放 | 约 2 GB |
+| 语言 | 中、英、日、韩、葡、西、法、德、意、印地语、粤语 | 更多 |
+| 速度（M4 实测） | 10 分钟录音约 4 秒 | 10 分钟录音约 26 秒 |
+
+会议语言设为自动识别时，Mac 自带识别会用已经下载的几种语言各听一小段，挑最像的一种。**一场会议里换语言时它不会跟着换。** 语音包可以在设置里下载，也可以用 `hearlate speech-pack --install pt`。
 
 ## 翻译与纪要
 
@@ -44,7 +58,7 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 | 跨会议提问、汇总 | 无 | **多场会议**的记录或纪要 |
 | 会中帮手 | 无 | 最近几分钟对方的发言、你写的话 |
 
-只填写会议需要的背景和词表。各家怎样保存和使用这些内容，以它们自己的条款为准。识别选 `whisper`、翻译选 Ollama 或 LM Studio 时，会议内容不会发给任何云端服务。
+只填写会议需要的背景和词表。各家怎样保存和使用这些内容，以它们自己的条款为准。识别选 `system` 或 `whisper`、翻译选 Ollama 或 LM Studio 时，会议内容不会发给任何云端服务。
 
 ## 相关配置
 
@@ -66,4 +80,4 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 
 ## 想加一家服务
 
-兼容 OpenAI 的服务只要在 `providers.json` 里加一项。其他接口还要在 `speech.py` 写会后识别的收发格式；有流式接口的，再在 `LiveSpeech.swift` 加一个 `SpeechDialect`。`tests/test_providers.py` 和 `tests/SpeechTests.swift` 里有现成的模拟服务可以照着写测试。
+兼容 OpenAI 的服务只要在 `providers.json` 里加一项。其他接口还要在 `speech.py` 写会后识别的收发格式；有流式接口的，再在 `LiveSpeech.swift` 加一个 `SpeechDialect`。Mac 自带识别的小程序在 `system-speech/`，编译它需要 macOS 26 以上的 SDK。`tests/test_providers.py` 和 `tests/SpeechTests.swift` 里有现成的模拟服务可以照着写测试。

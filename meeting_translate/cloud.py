@@ -98,7 +98,7 @@ class Usage:
             self.audio, self.tokens = {}, {}
 
     def add_audio(self, endpoint, seconds):
-        name = f"{endpoint.name} · {endpoint.model}"
+        name = " · ".join(filter(None, [endpoint.name, endpoint.model]))
         with self.lock:
             self.audio[name] = self.audio.get(name, 0) + seconds
 
@@ -108,7 +108,7 @@ class Usage:
             return
         read = usage.get("prompt_tokens", usage.get("input_tokens"))
         wrote = usage.get("completion_tokens", usage.get("output_tokens"))
-        name = f"{endpoint.name} · {endpoint.model}"
+        name = " · ".join(filter(None, [endpoint.name, endpoint.model]))
         with self.lock:
             before = self.tokens.get(name, [0, 0])
             self.tokens[name] = [

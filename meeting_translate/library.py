@@ -23,6 +23,7 @@ from . import (
     quality,
     records,
     speech,
+    system,
     translation,
 )
 from .audio import AFCONVERT, SR
@@ -97,6 +98,10 @@ def check(kind, provider, base_url="", model=""):
             )
         elif endpoint.api == "local":
             raise UserError("本机识别不需要检查连接")
+        elif endpoint.api == "system" and system.tool() is None:
+            raise UserError("Mac 自带识别要 macOS 26 或更新的系统")
+        elif endpoint.api == "system":
+            return {"message": "可以用。每种语言第一次用之前要下载语音包", "ms": 0}
         else:
             speech.transcribe(cfg, np.zeros(SR, dtype=np.float32), "en", timeout=30)
     except UserError:

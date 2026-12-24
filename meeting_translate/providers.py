@@ -19,6 +19,7 @@ TARGETS = {
     "zh-Hant": ("繁体中文", "Traditional Chinese (繁體中文)"),
     **{item["code"]: (item["name"], item["english"]) for item in LANGUAGES if item["code"] != "zh"},
 }
+ON_DEVICE = {"whisper", "system"}  # 在本机识别，没有地址和密钥
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -100,7 +101,7 @@ def speech(cfg, stage="final"):
     # 自定义地址只属于一家：优先给「其他兼容服务」，其次给会后识别那一家，免得把别家的密钥发过去
     stages = [cfg.get("final_asr"), cfg.get("live_asr")]
     owner = name == (
-        "custom" if "custom" in stages else next((s for s in stages if s != "whisper"), None)
+        "custom" if "custom" in stages else next((s for s in stages if s not in ON_DEVICE), None)
     )
     return Endpoint(
         id=name,
