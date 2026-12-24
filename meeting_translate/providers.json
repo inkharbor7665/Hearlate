@@ -309,6 +309,31 @@
       "hints": "prompt",
       "upload": "wav"
     },
+    "soniox": {
+      "name": "Soniox",
+      "api": "soniox",
+      "base_url": "https://api.soniox.com/v1",
+      "key_service": "hearlate-soniox",
+      "env": "SONIOX_API_KEY",
+      "key_url": "https://console.soniox.com",
+      "model": "stt-async-v6",
+      "live_model": "stt-rt-v6",
+      "stream": "soniox",
+      "timing": "words",
+      "diarize": true
+    },
+    "gemini": {
+      "name": "Google Gemini",
+      "api": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "key_service": "hearlate-gemini",
+      "env": "GEMINI_API_KEY",
+      "key_url": "https://aistudio.google.com/apikey",
+      "model": "gemini-transcribe-1",
+      "live_model": "gemini-transcribe-1",
+      "timing": "words",
+      "diarize": true
+    },
     "system": {
       "name": "Mac 自带识别",
       "api": "system",

@@ -75,7 +75,7 @@ Enter your xAI and DeepSeek keys in the app. They are stored with Electron's `sa
 
 ## Providers and tools (macOS)
 
-- **Speech recognition:** xAI, OpenAI, Deepgram, ElevenLabs, AssemblyAI, Alibaba Cloud Model Studio, Groq, Mistral, SiliconFlow, any OpenAI-compatible endpoint, or fully on-device with Apple's built-in recognition (macOS 26 or later) or Whisper.
+- **Speech recognition:** xAI, OpenAI, Deepgram, ElevenLabs, AssemblyAI, Soniox, Gemini, Alibaba Cloud Model Studio, Groq, Mistral, SiliconFlow, any OpenAI-compatible endpoint, or fully on-device with Apple's built-in recognition (macOS 26 or later) or Whisper.
 - **Translation and minutes:** DeepSeek, OpenAI, Claude, Gemini, xAI, Groq, Mistral, OpenRouter, Qwen, GLM, Kimi, SiliconFlow, any OpenAI-compatible endpoint, or a local model through Ollama or LM Studio.
 - **After the meeting:** import recordings, search, ask questions across meetings with timestamps as sources, change the target language, rename speakers, fix misheard words, and export SRT, VTT, Markdown, CSV, JSON or text.
 - **For other AI tools:** a read-only MCP server lists, searches and reads your meetings.

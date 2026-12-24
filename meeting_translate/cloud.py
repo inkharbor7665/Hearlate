@@ -79,6 +79,16 @@ def fetch(url, headers, data=None, timeout=120):
         return json.load(r)
 
 
+def discard(url, headers):
+    """删掉传到服务商那里的文件。删不掉只记一笔，不影响已经拿到的结果。"""
+    request = urllib.request.Request(url, headers=headers, method="DELETE")
+    try:
+        with _opener.open(request, timeout=20):
+            pass
+    except OSError as exc:
+        log("finalize", f"remote file not deleted: {describe(exc)}")
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None

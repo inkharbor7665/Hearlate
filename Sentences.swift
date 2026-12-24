@@ -66,6 +66,9 @@ struct SentenceBuilder {
             || (0x3400...0x9FFF).contains(v) || (0xFF00...0xFFEF).contains(v)
     }
 
+    /// 中文、日文、泰文的字自己就是一个词，标点除外。
+    static func startsAlone(_ c: Character) -> Bool { unspaced(c) && !noSpaceBefore.contains(c) }
+
     static func join(_ a: String, _ b: String) -> String {
         let x = a.trimmingCharacters(in: .whitespaces), y = b.trimmingCharacters(in: .whitespaces)
         guard let last = x.last, let first = y.first else { return x + y }

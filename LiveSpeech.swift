@@ -1,5 +1,5 @@
 // 边听边认的云端识别。连接、补发、心跳、断句各家共用，差别只在每家的「方言」里。
-// 用流式接口的有 xAI、OpenAI、Deepgram、ElevenLabs、AssemblyAI；其余服务商走 LiveWorker 按句上传。
+// 用流式接口的有 xAI、OpenAI、Deepgram、ElevenLabs、AssemblyAI、Soniox；其余服务商走 LiveWorker 按句上传。
 
 import Foundation
 
@@ -123,6 +123,7 @@ enum SpeechDialects {
         case "deepgram": return DeepgramSpeech(endpoint, key, language, terms)
         case "elevenlabs": return ElevenLabsSpeech(endpoint, key, language, terms)
         case "assemblyai": return AssemblyAISpeech(endpoint, key, language, terms)
+        case "soniox": return SonioxSpeech(endpoint, key, language, terms)
         default: return nil
         }
     }
@@ -131,7 +132,7 @@ enum SpeechDialects {
     static func request(_ endpoint: Endpoint, _ path: String, _ query: [(String, String)], _ headers: [String: String]) -> URLRequest? {
         guard var c = URLComponents(string: endpoint.baseURL + path) else { return nil }
         c.scheme = c.scheme == "http" ? "ws" : "wss"
-        c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
         // 查询串里的加号会被当成空格，「C++」这样的词要自己转
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let url = c.url else { return nil }
@@ -296,6 +297,84 @@ final class AssemblyAISpeech: SpeechDialect {
             return [.failed(["1008", "4001", "4002", "4003"].contains(code) ? "auth \(code)" : code)]
         default: return []
         }
+    }
+}
+
+/// 给的是词的碎片：「Hel」「lo」「 world」。定下来的碎片先攒着，等下一个词开头了才知道这个词完了。
+final class SonioxSpeech: SpeechDialect {
+    private struct Token { let text: String; let start: Double; let end: Double }
+    private let make: () -> URLRequest?
+    private let setup: [String: Any]
+    private var held: [Token] = []
+
+    init(_ e: Endpoint, _ key: String, _ language: String, _ terms: [String]) {
+        // 流式和文件识别不在同一个地址
+        let base = e.baseURL.replacingOccurrences(of: "https://api.", with: "https://stt-rt.").replacingOccurrences(of: "/v1", with: "")
+        let stream = Endpoint(id: e.id, name: e.name, api: e.api, baseURL: base, keyService: "", env: "", keyOptional: false,
+                              model: e.model, options: [:])
+        make = { SpeechDialects.request(stream, "/transcribe-websocket", [], ["Authorization": "Bearer " + key]) }
+        var setup: [String: Any] = ["model": e.model, "audio_format": "pcm_s16le", "num_channels": 1, "sample_rate": 16000,
+                                    "enable_endpoint_detection": true, "max_endpoint_delay_ms": 1000]
+        if language != "auto" { setup["language_hints"] = [language] }
+        if !terms.isEmpty { setup["context"] = ["terms": terms] }
+        self.setup = setup
+    }
+    func request() -> URLRequest? { make() }
+    /// 它不说自己准备好了，但准备好之后才会回 ping。
+    func opening() -> [Frame] { [SpeechDialects.json(setup), .string("{\"type\":\"ping\",\"id\":1}")] }
+    func audio(_ pcm: Data) -> [Frame] { [.data(pcm)] }
+    func closing() -> [Frame]? { [.string("")] }
+    var keepAlive: Frame? { .string("{\"type\":\"keepalive\"}") }
+
+    func read(_ event: [String: Any]) -> [SpeechMessage] {
+        if let code = event["error_code"] as? Int {
+            return [.failed([401, 402, 403].contains(code) ? "auth \(code)" : "\(event["error_type"] ?? code)")]
+        }
+        if event["type"] as? String == "pong" { return [.ready] }
+        var out: [SpeechMessage] = [], draft: [Token] = [], settled = false
+        for item in event["tokens"] as? [[String: Any]] ?? [] {
+            let text = item["text"] as? String ?? "", final = item["is_final"] as? Bool ?? false
+            if text == "<end>" {
+                out.append(.words(Self.words(held), turnEnd: true))
+                (held, settled) = ([], false)
+                continue
+            }
+            let start = ((item["start_ms"] as? NSNumber)?.doubleValue ?? 0) / 1000
+            let token = Token(text: text, start: start, end: max(start, ((item["end_ms"] as? NSNumber)?.doubleValue ?? 0) / 1000))
+            if final { held.append(token); settled = true } else { draft.append(token) }
+        }
+        let finished = event["finished"] as? Bool ?? false
+        if finished {
+            out.append(.words(Self.words(held), turnEnd: true))
+            held = []
+        } else if settled {
+            let groups = Self.groups(held)
+            held = groups.last ?? []
+            let ready = Self.words(Array(groups.dropLast().joined()))
+            if !ready.isEmpty { out.append(.words(ready, turnEnd: false)) }
+        }
+        let rest = SentenceBuilder.text(Self.words(held + draft))
+        if !rest.isEmpty { out.append(.partial(rest)) }
+        return finished ? out + [.finished] : out
+    }
+
+    /// 同一个词的碎片归到一起。规则和 speech.py 的 glue 一致。
+    private static func groups(_ tokens: [Token]) -> [[Token]] {
+        var out: [[Token]] = []
+        for t in tokens {
+            guard let first = t.text.first else { continue }
+            if let end = out.last?.last?.text.last, !first.isWhitespace, !end.isWhitespace, !SentenceBuilder.startsAlone(first) {
+                out[out.count - 1].append(t)
+            } else {
+                out.append([t])
+            }
+        }
+        return out
+    }
+
+    private static func words(_ tokens: [Token]) -> [SpokenWord] {
+        groups(tokens).map { SpokenWord(text: $0.map(\.text).joined().trimmingCharacters(in: .whitespaces), start: $0[0].start, end: $0[$0.count - 1].end) }
+            .filter { !$0.text.isEmpty }
     }
 }
 

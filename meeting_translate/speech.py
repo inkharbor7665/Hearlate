@@ -14,11 +14,11 @@ import tempfile
 import time
 import wave
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import numpy as np
 
-from . import cloud, providers, system
+from . import cloud, providers, system, text
 from .audio import AFCONVERT, SR
 from .config import describe, log
 
@@ -230,6 +230,17 @@ def elevenlabs(cfg, endpoint, key, audio, language, timeout):
     return timed(words, reply.get("text"), who="speaker_id")
 
 
+def _wait(url, headers, reply, audio, timeout):
+    """任务提交后隔一会儿问一次，直到有结果。"""
+    deadline = time.monotonic() + max(timeout, len(audio) / SR)
+    while reply["status"] in ("queued", "processing"):
+        if time.monotonic() > deadline:
+            raise TimeoutError("等结果超时")
+        time.sleep(POLL)
+        reply = cloud.fetch(url, headers, timeout=timeout)
+    return reply
+
+
 def assemblyai(cfg, endpoint, key, audio, language, timeout):
     """先上传，再提交任务，然后等结果。"""
     payload, _, _ = pack(endpoint, audio)
@@ -247,12 +258,7 @@ def assemblyai(cfg, endpoint, key, audio, language, timeout):
         job["keyterms_prompt"] = terms
     url = endpoint.base_url + "/transcript"
     reply = cloud.fetch(url, headers, json.dumps(job).encode(), timeout=timeout)
-    url, deadline = f"{url}/{reply['id']}", time.monotonic() + max(timeout, len(audio) / SR)
-    while reply["status"] in ("queued", "processing"):
-        if time.monotonic() > deadline:
-            raise TimeoutError("等结果超时")
-        time.sleep(POLL)
-        reply = cloud.fetch(url, headers, timeout=timeout)
+    reply = _wait(f"{url}/{reply['id']}", headers, reply, audio, timeout)
     if reply["status"] != "completed":
         if "no spoken audio" in str(reply.get("error", "")):
             return []
@@ -279,7 +285,133 @@ def qwen(cfg, endpoint, key, audio, language, timeout):
     return spread(reply["choices"][0]["message"]["content"], len(audio) / SR)
 
 
-POLL = 2  # 隔几秒问一次 AssemblyAI 好了没有
+def glue(tokens):
+    """Soniox 给的是词的碎片：「Hel」「lo」「 world」「.」。带空格开头的才是新词，中文、日文每个字算一个词。"""
+    out = []
+    for t in tokens:
+        piece = t["text"]
+        if not piece.strip():
+            if out:
+                out[-1]["text"] += " "  # 单独来的空格，说明上一个词完了
+            continue
+        same = out and out[-1].get("speaker") == t.get("speaker")
+        first = piece[0]
+        if same and not (first.isspace() or out[-1]["text"][-1].isspace() or text.starts_alone(first)):
+            out[-1] = {**out[-1], "text": out[-1]["text"] + piece, "end": t["end_ms"] / 1000}
+        else:
+            who = {"speaker": t["speaker"]} if "speaker" in t else {}
+            out.append({"text": piece, "start": t["start_ms"] / 1000, "end": t["end_ms"] / 1000, **who})
+    return [{**w, "text": w["text"].strip()} for w in out]
+
+
+def soniox(cfg, endpoint, key, audio, language, timeout):
+    """先传文件，再提交任务，然后等结果。结果拿到后把文件和记录都删掉，不留在对方那里。"""
+    headers = {"Authorization": "Bearer " + key}
+    as_json = {**headers, "Content-Type": "application/json"}
+    data, mime = multipart([], *pack(endpoint, audio))
+    upload = {**headers, "Content-Type": mime}
+    file = cloud.fetch(endpoint.base_url + "/files", upload, data, timeout=timeout)["id"]
+    leftovers = [f"{endpoint.base_url}/files/{quote(file, safe='')}"]
+    try:
+        job = {
+            "model": endpoint.model,
+            "file_id": file,
+            "enable_speaker_diarization": can_diarize(cfg),
+            **({} if language == "auto" else {"language_hints": [language]}),
+        }
+        if terms := keyterms(cfg):
+            job["context"] = {"terms": terms}
+        url = endpoint.base_url + "/transcriptions"
+        reply = cloud.fetch(url, as_json, json.dumps(job).encode(), timeout=timeout)
+        url = f"{url}/{quote(reply['id'], safe='')}"
+        leftovers.insert(0, url)
+        if _wait(url, headers, reply, audio, timeout)["status"] != "completed":
+            raise ValueError("云端没有完成识别")
+        result = cloud.fetch(url + "/transcript", headers, timeout=timeout)
+        return timed(glue(result["tokens"]), result["text"], who="speaker")
+    finally:
+        for item in leftovers:
+            cloud.discard(item, headers)
+
+
+# Gemini 要带地区的语言代码
+GEMINI = {
+    "zh": "cmn-Hans-CN",
+    "en": "en-US",
+    "ja": "ja-JP",
+    "ko": "ko-KR",
+    "pt": "pt-BR",
+    "es": "es-419",
+}
+GEMINI |= {"fr": "fr-FR", "de": "de-DE", "it": "it-IT", "nl": "nl-NL", "ru": "ru-RU", "pl": "pl-PL"}
+GEMINI |= {"tr": "tr-TR", "ar": "ar-EG", "hi": "hi-IN", "th": "th-TH", "vi": "vi-VN", "id": "id-ID"}
+
+
+def _punctuated(content):
+    """词的位置按 UTF-8 字节算。两个词之间的标点归前一个词，开引号、开括号归后一个词。"""
+    raw, marks = content["text"].encode(), content.get("annotations") or []
+    marks = [m for m in marks if m.get("type") == "word_info"]
+    out = [
+        {"text": m["text"], "start": _offset(m), "end": _offset(m, "end"), "who": m.get("speaker")}
+        for m in marks
+    ]
+    spans = [(m.get("start_index"), m.get("end_index")) for m in marks]
+    if not spans or not all(isinstance(a, int) and isinstance(b, int) for a, b in spans):
+        return out
+    ends = [*(a for a, _ in spans[1:]), len(raw)]
+    before = raw[: spans[0][0]].decode(errors="ignore").strip()
+    for word, (start, end), after in zip(out, spans, ends, strict=True):
+        gap = raw[end:after].decode(errors="ignore")
+        tail = gap.split(maxsplit=1)[0] if gap and not gap[0].isspace() else ""
+        word["text"] = before + raw[start:end].decode(errors="ignore") + tail
+        before = gap[len(tail) :].strip()
+    return out
+
+
+def _offset(mark, side="start"):
+    """时间写成「1.250s」。零秒可能省略不写，只有结束时间不能缺。"""
+    value = mark[f"{side}_offset"] if side == "end" else mark.get("start_offset") or "0s"
+    return float(value.removesuffix("s"))
+
+
+def gemini(cfg, endpoint, key, audio, language, timeout):
+    """专门的识别模型。store 关掉，不让服务商留着这次的声音和文字。"""
+    payload, _, mime = pack(endpoint, audio)
+    mode = {"type": "verbatim", "timestamp_granularities": ["word"]}
+    if can_diarize(cfg):
+        mode["diarization_mode"] = "speaker"
+    config = {"mode": mode, "language_codes": [GEMINI[language]] if language in GEMINI else []}
+    if terms := keyterms(cfg):
+        config["custom_vocabulary"] = terms
+    sound = {
+        "type": "audio",
+        "data": base64.b64encode(payload).decode(),
+        "mime_type": mime.replace("audio/mp4", "audio/m4a"),
+    }
+    body = {
+        "model": endpoint.model,
+        "input": [sound],
+        "generation_config": {"transcription_config": config},
+        "store": False,
+    }
+    headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
+    url = endpoint.base_url + "/interactions"
+    reply = cloud.fetch(url, headers, json.dumps(body).encode(), timeout=timeout)
+    if reply["status"] != "completed":
+        raise ValueError("云端没有完成识别")
+    parts = [
+        part
+        for step in reply.get("steps") or []
+        if step.get("type") == "model_output"
+        for part in step.get("content") or []
+        if part.get("type") == "text"
+    ]
+    whole = " ".join(part["text"] for part in parts)
+    words = [word for part in parts for word in _punctuated(part)]
+    return timed(words, whole, who="who") if words else spread(whole, len(audio) / SR)
+
+
+POLL = 2  # 隔几秒问一次好了没有
 
 
 def on_this_mac(cfg, _endpoint, _key, audio, language, timeout):
@@ -293,6 +425,8 @@ ADAPTERS = {
     "elevenlabs": elevenlabs,
     "assemblyai": assemblyai,
     "qwen": qwen,
+    "soniox": soniox,
+    "gemini": gemini,
     "system": on_this_mac,
 }
 

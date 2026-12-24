@@ -13,6 +13,8 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 | Deepgram | `deepgram` | 边说边出字 | 是 | 逐词 |
 | ElevenLabs Scribe | `elevenlabs` | 边说边出字 | 是 | 逐词 |
 | AssemblyAI | `assemblyai` | 边说边出字 | 是 | 逐词 |
+| Soniox | `soniox` | 边说边出字 | 是 | 逐词 |
+| Google Gemini | `gemini` | 说完一句出一句 | 是 | 逐词 |
 | 阿里云百炼（千问语音） | `qwen` | 说完一句出一句 | 否 | 按段 |
 | Groq Whisper | `groq` | 说完一句出一句 | 否 | 逐词 |
 | Mistral Voxtral | `mistral` | 说完一句出一句 | 否 | 按句 |
@@ -25,6 +27,7 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 - 「按段」指服务不给时间。Hearlate 按停顿把录音切成小段再上传，时间标到每一段的开头。
 - 区分发言人要打开 `diarize`，只用在对方那一路声音上。发言人显示成「对方 1」「对方 2」，可以改成真名。
 - AssemblyAI 的实时识别按连接时长计费，没人说话时也在计时。
+- Soniox 会后识别要先上传文件，拿到结果后 Hearlate 会让它删掉文件和记录。Gemini 会后识别时，Hearlate 会要求它不保存这次请求。
 
 ### 在本机识别
 

@@ -39,9 +39,11 @@ final class SocketServer {
     }
 
     private func receive(_ link: NWConnection) {
-        link.receiveMessage { [weak self] data, _, _, error in
+        link.receiveMessage { [weak self] data, context, _, error in
             guard let self, error == nil else { return }
-            if let data, !data.isEmpty {
+            let info = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+            let data = data ?? Data()
+            if !data.isEmpty || info?.opcode == .text {     // Soniox 用空的文字消息表示说完了
                 self.got.append(data)
                 self.reply(data, self.got.count).forEach { self.send($0, link) }
             }
@@ -156,6 +158,7 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await deepgram()
         try await elevenlabs()
         try await assemblyai()
+        try await soniox()
         try await corrections()
         try await openai()
         try await refusals()
@@ -271,7 +274,9 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         let a = make("assemblyai", "https://api.assemblyai.com/v2", "en")
         precondition(a.url!.absoluteString.hasPrefix("wss://streaming.assemblyai.com/v3/ws?speech_model=m&"))
         precondition(a.url!.query(percentEncoded: false)!.contains("language_codes=[\"en\"]") && a.value(forHTTPHeaderField: "Authorization") == "test-key")
-        for r in [x, d, l, o, a] { precondition(!r.url!.absoluteString.contains("test-key")) }
+        let n = make("soniox", "https://api.soniox.com/v1", "en")
+        precondition(n.url!.absoluteString == "wss://stt-rt.soniox.com/transcribe-websocket" && n.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+        for r in [x, d, l, o, a, n] { precondition(!r.url!.absoluteString.contains("test-key")) }
         print("PASS connection requests")
     }
 
@@ -382,6 +387,41 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await s.wait("收尾") { !s.source.isRunning }
         server.stop()
         print("PASS AssemblyAI")
+    }
+
+    @MainActor static func soniox() async throws {
+        func reply(_ list: [(String, Int, Int, Bool)], _ extra: String = "") -> String {
+            let tokens = list.map { "{\"text\":\"\($0.0)\",\"start_ms\":\($0.1),\"end_ms\":\($0.2),\"is_final\":\($0.3)}" }
+            return "{\"tokens\":[\(tokens.joined(separator: ","))]\(extra)}"
+        }
+        var sentAudio = false
+        let server = try SocketServer { data, _ in
+            let message = object(data)
+            if message["type"] as? String == "ping" { return ["{\"type\":\"pong\",\"id\":1}"] }
+            if message["model"] != nil {
+                precondition(message["audio_format"] as? String == "pcm_s16le" && message["language_hints"] as? [String] == ["en"] && message["api_key"] == nil)
+                return []
+            }
+            if data.isEmpty { return [reply([("bye", 3000, 3200, true)]), reply([], ",\"finished\":true")] }
+            if sentAudio { return [] }
+            sentAudio = true
+            return [reply([("Hel", 100, 200, false)]),
+                    reply([("Hel", 100, 200, true), ("lo", 200, 300, false)]),
+                    reply([("lo", 200, 300, true), (" the", 400, 500, true), ("re", 500, 600, false)]),
+                    reply([("re", 500, 600, true), (".", 600, 610, true), (" N", 1000, 1100, true), ("ext", 1100, 1200, false)]),
+                    reply([("ext", 1100, 1200, true), ("<end>", 1200, 1200, true)])]
+        }
+        let s = try Session("soniox", server.url, language: "en")
+        s.source.send(tone(1))
+        try await s.wait("两句") { s.finals.count == 2 }
+        precondition(s.finals == ["Hello there.", "Next"], "\(s.finals)")
+        precondition(s.kinds("partial").map { $0["text"] as! String } == ["Hel", "Hello", "Hello there", "Next"], "\(s.kinds("partial"))")
+        precondition(s.kinds("final")[0]["start"] as? Double == 0.1 && s.kinds("final")[1]["end"] as? Double == 1.2)
+        s.source.finish()
+        try await s.wait("收尾") { !s.source.isRunning }
+        precondition(s.finals.last == "bye")
+        server.stop()
+        print("PASS Soniox")
     }
 
     @MainActor static func openai() async throws {

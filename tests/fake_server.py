@@ -14,7 +14,13 @@ class FakeServer:
             def handle_any(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 path, _, query = self.path.partition("?")
-                sent = {"path": path, "query": query, "headers": dict(self.headers), "body": body}
+                sent = {
+                    "method": self.command,
+                    "path": path,
+                    "query": query,
+                    "headers": dict(self.headers),
+                    "body": body,
+                }
                 outer.requests.append(sent)
                 reply = outer.replies.get(path, (404, {}))
                 if isinstance(reply, list):
@@ -30,7 +36,7 @@ class FakeServer:
                 self.end_headers()
                 self.wfile.write(raw)
 
-            do_GET = do_POST = handle_any
+            do_GET = do_POST = do_DELETE = handle_any
 
             def log_message(self, *args):
                 pass

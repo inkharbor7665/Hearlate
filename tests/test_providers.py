@@ -323,6 +323,87 @@ class TestSpeech(Case):
             with self.assertRaises(ValueError):
                 self.ask("assemblyai", "/transcript", {"id": "t1", "status": "error", "error": "x"})
 
+    def test_soniox_joins_pieces_and_cleans_up(self):
+        def token(piece, a, b, who="1"):
+            return {"text": piece, "start_ms": a, "end_ms": b, "speaker": who}
+
+        tokens = [
+            token("Hel", 100, 200),
+            token("lo", 200, 300),
+            token(" there", 350, 500),
+            token(".", 500, 520),
+        ]
+        tokens += [token(" ", 520, 520), token("O", 900, 950, "2"), token("K", 950, 990, "2")]
+        tokens += [
+            token("你", 1000, 1100, "2"),
+            token("好", 1100, 1200, "2"),
+            token("。", 1200, 1210, "2"),
+        ]
+        self.server.replies["/files"] = {"id": "f1"}
+        self.server.replies["/transcriptions/t1"] = {"id": "t1", "status": "completed"}
+        self.server.replies["/transcriptions/t1/transcript"] = {
+            "text": "Hello there. OK你好。",
+            "tokens": tokens,
+        }
+        with patch.object(speech, "POLL", 0):
+            queued = {"id": "t1", "status": "queued"}
+            out, _ = self.ask("soniox", "/transcriptions", queued, diarize=True)
+        self.assertEqual([w["text"] for w in out], ["Hello", "there.", "OK", "你", "好。"])
+        self.assertEqual(
+            (out[0]["start"], out[0]["end"], out[1]["who"], out[2]["who"]), (0.1, 0.3, "1", "2")
+        )
+        job = json.loads(next(r for r in self.server.requests if r["path"] == "/transcriptions")["body"])
+        self.assertEqual(
+            (job["model"], job["file_id"], job["language_hints"]), ("stt-async-v6", "f1", ["en"])
+        )
+        self.assertEqual(job["context"]["terms"][0], "Demo Co")
+        deleted = [r["path"] for r in self.server.requests if r["method"] == "DELETE"]
+        self.assertEqual(deleted, ["/transcriptions/t1", "/files/f1"])  # 不把录音留在对方那里
+        with self.assertRaises(ValueError):
+            self.ask("soniox", "/transcriptions", {"id": "t1", "status": "error"})
+        self.assertEqual(self.server.requests[-1]["path"], "/files/f1")  # 没认成也要删
+
+    def test_gemini(self):
+        def word(piece, a, b, i=None, j=None):
+            place = {} if i is None else {"start_index": i, "end_index": j}
+            return (
+                {"type": "word_info", "text": piece, "speaker": "spk:0", "end_offset": b}
+                | ({"start_offset": a} if a else {})
+                | place
+            )
+
+        def reply(text, marks, status="completed"):
+            content = [{"type": "text", "text": text, "annotations": marks}]
+            return {"status": status, "steps": [{"type": "model_output", "content": content}]}
+
+        # 词里不带标点时，按字节位置从全文里补回来
+        text = "Olá, “você”? Sim."
+        marks = [word("Olá", None, "0.400s", 0, 4), word("você", "0.5s", "0.9s", 9, 14)]
+        marks.append(word("Sim", "1s", "1.200s", 19, 22))
+        out, sent = self.ask("gemini", "/interactions", reply(text, marks), language="pt", diarize=True)
+        self.assertEqual([w["text"] for w in out], ["Olá,", "“você”?", "Sim."])
+        self.assertEqual((out[0]["start"], out[1]["end"], out[2]["who"]), (0.0, 0.9, "spk:0"))
+        body = json.loads(sent["body"])
+        settings = body["generation_config"]["transcription_config"]
+        self.assertIs(body["store"], False)
+        self.assertEqual(
+            (settings["language_codes"], settings["mode"]["diarization_mode"]), (["pt-BR"], "speaker")
+        )
+        self.assertEqual(sent["headers"]["X-Goog-Api-Key"], "test-key")
+        out, _ = self.ask(
+            "gemini",
+            "/interactions",
+            reply("Hello world", [word("Hello", "0s", "1s"), word("world", "1s", "2s")]),
+        )
+        self.assertEqual([w["text"] for w in out], ["Hello", "world"])
+        self.assertEqual(
+            self.ask("gemini", "/interactions", {"status": "completed", "steps": []})[0], []
+        )
+        out, _ = self.ask("gemini", "/interactions", reply("One. Two.", []))
+        self.assertEqual([w["text"] for w in out], ["One.", "Two."])  # 没给时间就按字数摊
+        with self.assertRaises(ValueError):
+            self.ask("gemini", "/interactions", reply("half", [], "incomplete"))
+
     def test_qwen(self):
         out, sent = self.ask("qwen", "/chat/completions", chat_reply("你好。再见。"), language="zh")
         self.assertEqual([w["text"] for w in out], ["你好。", "再见。"])

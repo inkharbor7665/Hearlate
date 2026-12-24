@@ -19,6 +19,11 @@ def join(left, right):
     return left + right if tight else f"{left} {right}"
 
 
+def starts_alone(char):
+    """中文、日文、泰文的字自己就是一个词，标点除外。"""
+    return bool(_UNSPACED.match(char)) and char not in _NO_SPACE_BEFORE
+
+
 def join_words(words):
     out = ""
     for w in words:
