@@ -164,7 +164,7 @@ class TestRuntime(unittest.TestCase):
 
     def test_offline_live_worker_protocol(self):
         feed = Mock()
-        feed.take.side_effect = [([np.ones(16000, dtype="f") * 0.1], False), ([], True)]
+        feed.take.side_effect = [([np.ones(16000, dtype="f") * 0.1], False)] + [([], True)] * 9
         result = [dict(text="Hello", start=0, end=1)]
         with (
             patch.object(live, "Feed", return_value=feed),

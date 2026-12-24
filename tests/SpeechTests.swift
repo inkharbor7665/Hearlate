@@ -1,0 +1,451 @@
+// 实时识别和实时翻译的测试。只连本机假服务器，消息格式照各家公开文档写。
+
+import Foundation
+import Network
+
+/// 假的 WebSocket 服务器：记下收到的每一帧，交给 reply 决定回什么。
+final class SocketServer {
+    private let listener: NWListener
+    private let q = DispatchQueue(label: "socket-server")
+    private var links: [NWConnection] = []
+    private var got: [Data] = []
+    var frames: [Data] { q.sync { got } }
+    var url: String { "http://127.0.0.1:\(listener.port!.rawValue)/v1" }
+    let greeting: [String]
+    let reply: (Data, Int) -> [String]
+
+    init(greeting: [String] = [], reply: @escaping (Data, Int) -> [String] = { _, _ in [] }) throws {
+        self.greeting = greeting
+        self.reply = reply
+        let options = NWProtocolWebSocket.Options()
+        options.autoReplyPing = true
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
+        listener = try NWListener(using: parameters)
+        let up = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { up.signal() } }
+        listener.newConnectionHandler = { [weak self] link in
+            guard let self else { return }
+            self.links.append(link)
+            link.stateUpdateHandler = { state in
+                if case .ready = state { self.greeting.forEach { self.send($0, link) } }
+            }
+            link.start(queue: self.q)
+            self.receive(link)
+        }
+        listener.start(queue: q)
+        precondition(up.wait(timeout: .now() + 5) == .success)
+    }
+
+    private func receive(_ link: NWConnection) {
+        link.receiveMessage { [weak self] data, _, _, error in
+            guard let self, error == nil else { return }
+            if let data, !data.isEmpty {
+                self.got.append(data)
+                self.reply(data, self.got.count).forEach { self.send($0, link) }
+            }
+            self.receive(link)
+        }
+    }
+
+    private func send(_ text: String, _ link: NWConnection) {
+        let context = NWConnection.ContentContext(identifier: "t", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
+        link.send(content: Data(text.utf8), contentContext: context, completion: .idempotent)
+    }
+
+    func stop() { q.sync { links.forEach { $0.cancel() }; listener.cancel() } }
+}
+
+/// 假的 HTTP 服务器：每个请求按顺序取一个回答。
+final class HTTPServer {
+    struct Request { let head: String; let body: [String: Any] }
+    private let listener: NWListener
+    private let q = DispatchQueue(label: "http-server")
+    private var got: [Request] = []
+    private var replies: [String]
+    var requests: [Request] { q.sync { got } }
+    var url: String { "http://127.0.0.1:\(listener.port!.rawValue)" }
+
+    init(_ replies: [String]) throws {
+        self.replies = replies
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        listener = try NWListener(using: parameters)
+        let up = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { up.signal() } }
+        listener.newConnectionHandler = { [weak self] link in
+            guard let self else { return }
+            link.start(queue: self.q)
+            self.read(link, Data())
+        }
+        listener.start(queue: q)
+        precondition(up.wait(timeout: .now() + 5) == .success)
+    }
+
+    private func read(_ link: NWConnection, _ before: Data) {
+        link.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, _, error in
+            guard let self, error == nil, let data else { return }
+            let all = before + data
+            guard let split = all.range(of: Data("\r\n\r\n".utf8)) else { self.read(link, all); return }
+            let head = String(decoding: all[..<split.lowerBound], as: UTF8.self)
+            let size = head.lowercased().components(separatedBy: "content-length: ").dropFirst().first
+                .flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+            let body = all[split.upperBound...]
+            guard body.count >= size else { self.read(link, all); return }
+            self.got.append(Request(head: head, body: (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]))
+            let reply = self.replies.count > 1 ? self.replies.removeFirst() : self.replies[0]
+            link.send(content: Data(reply.utf8), completion: .contentProcessed { _ in link.cancel() })
+        }
+    }
+
+    static func stream(_ events: [String]) -> String {
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n" + events.map { "data: \($0)\n\n" }.joined()
+    }
+    static func status(_ code: Int, _ extra: String = "") -> String {
+        "HTTP/1.1 \(code) X\r\n\(extra)Content-Length: 2\r\nConnection: close\r\n\r\n{}"
+    }
+    static func openAI(_ pieces: String...) -> String {
+        stream(pieces.map { "{\"choices\":[{\"delta\":{\"content\":\"\($0)\"},\"finish_reason\":null}]}" } + ["[DONE]"])
+    }
+}
+
+func endpoint(_ stream: String, _ url: String, model: String = "m", options: [String: Any] = [:], api: String = "") -> Endpoint {
+    Endpoint(id: stream, name: stream, api: api, baseURL: url, keyService: "", env: "", keyOptional: false, model: model,
+             options: options.merging(["stream": stream]) { a, _ in a })
+}
+
+func object(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:] }
+func words(_ list: [(String, Double, Double)], key: String = "text", extra: String = "") -> String {
+    "[" + list.map { "{\"\(key)\":\"\($0.0)\",\"start\":\($0.1),\"end\":\($0.2)\(extra)}" }.joined(separator: ",") + "]"
+}
+func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
+    (0..<Int(seconds * 16000)).map { sin(Float($0) * 0.2) * level }
+}
+
+/// 跑一条连接，把事件收齐。
+@MainActor final class Session {
+    let source: StreamingSTT
+    private(set) var events: [[String: Any]] = []
+    private(set) var exit: Int32?
+    init(_ stream: String, _ url: String, language: String = "auto", terms: [String] = []) throws {
+        let e = endpoint(stream, url)
+        source = StreamingSTT(name: stream) { SpeechDialects.make(e, key: "test-key", language: $0, terms: terms) }
+        source.onEvent = { [weak self] event in MainActor.assumeIsolated { self?.events.append(event) } }
+        source.onExit = { [weak self] code in MainActor.assumeIsolated { self?.exit = code } }
+        try source.start(language: language)
+    }
+    func kinds(_ t: String) -> [[String: Any]] { events.filter { $0["t"] as? String == t } }
+    var finals: [String] { kinds("final").map { $0["text"] as? String ?? "" } }
+    func wait(_ what: String, _ done: () -> Bool) async throws {
+        for _ in 0..<400 {
+            if done() { return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        fatalError("等不到：\(what)，已收到 \(events)，退出码 \(String(describing: exit))")
+    }
+}
+
+@main struct SpeechTests {
+    @MainActor static func main() async throws {
+        setvbuf(stdout, nil, _IOLBF, 0)   // 中途失败时也能看到前面过了哪些
+        sentences()
+        try pauses()
+        requests()
+        try await xai()
+        try await deepgram()
+        try await elevenlabs()
+        try await openai()
+        try await refusals()
+        try await translation()
+        try await fallback()
+        try selection()
+    }
+
+    static func sentences() {
+        func w(_ t: String, _ s: Double) -> SpokenWord { SpokenWord(text: t, start: s, end: s + 0.4) }
+        var b = SentenceBuilder()
+        precondition(b.add([w("Hello", 0), w("there.", 0.5), w("How", 1)], turnEnd: false).map(SentenceBuilder.text) == ["Hello there."])
+        precondition(SentenceBuilder.text(b.pending) == "How")
+        precondition(b.add([w("are", 1.5), w("you", 2)], turnEnd: true).map(SentenceBuilder.text) == ["How are you"] && b.pending.isEmpty)
+        // 一口气说超过 20 秒，在最后一个逗号处切开
+        let long = (0..<25).map { w($0 == 20 ? "word," : "word", Double($0)) }
+        precondition(b.add(long, turnEnd: false).map(\.count) == [21] && b.pending.count == 4)
+        // 已经收到过小段时，重发的整句不能再出一遍
+        precondition(b.restate([w("whole", 0), w("sentence", 1)]).map(\.count) == [4])
+        precondition(b.restate([w("whole", 0), w("sentence", 1)]).map(SentenceBuilder.text) == ["whole sentence"])
+        precondition(SentenceBuilder.text([w("今天", 0), w("开会", 1), w("，", 2), w("OK", 3), w("吗", 4)]) == "今天开会， OK 吗")
+        precondition(SentenceBuilder.text([w("안녕", 0), w("하세요", 1)]) == "안녕 하세요")
+        print("PASS sentences")
+    }
+
+    static func pauses() throws {
+        func pcm(_ s: [Float]) -> [Int16] { s.map { Int16($0 * 32767) } }
+        let quiet = [Float](repeating: 0.0003, count: 16000)
+        let input = pcm(quiet + tone(1.5) + quiet + tone(0.8) + quiet)
+        var whole = PauseDetector(), pieces = PauseDetector()
+        let a = whole.feed(input)
+        var b: [PauseDetector.Action] = []
+        for i in stride(from: 0, to: input.count, by: 1000) { b += pieces.feed(Array(input[i..<min(i + 1000, input.count)])) }
+        func turns(_ x: [PauseDetector.Action]) -> [[Double]] {
+            x.compactMap { if case .pause(let s, let e) = $0 { return [s, e] } else { return nil } }
+        }
+        func sent(_ x: [PauseDetector.Action]) -> [Int16] { x.flatMap { if case .speech(let s) = $0 { return s } else { return [] } } }
+        precondition(turns(a) == turns(b) && sent(a) == sent(b) && turns(a).count == 2)
+        let first = turns(a)[0], second = turns(a)[1]
+        precondition(first[0] > 0.4 && first[0] < 1 && abs(first[1] - 2.75) < 0.15, "\(first)")
+        precondition(second[0] > 3 && second[0] < 3.5 && abs(second[1] - 4.55) < 0.15, "\(second)")
+        precondition(sent(a).count < input.count)     // 安静的部分没有发出去
+        var endless = PauseDetector()
+        let long = endless.feed(pcm(quiet + tone(45)))
+        precondition(turns(long).count == 2 && turns(long).allSatisfy { $0[1] - $0[0] <= 20.5 })
+        precondition(turns(endless.end()).count == 1 && endless.end().isEmpty)
+
+        var up = Upsampler(), chunked = Upsampler()
+        let sound = pcm(tone(0.5))
+        let one = up.convert(sound)
+        var many: [Int16] = []
+        for i in stride(from: 0, to: sound.count, by: 333) { many += chunked.convert(Array(sound[i..<min(i + 333, sound.count)])) }
+        precondition(one.count == sound.count * 3 / 2 && many == one)
+        for i in 100..<1000 {   // 迟一个 16 kHz 采样，和直接算出来的 24 kHz 正弦对得上
+            let want = sin((Float(i) * 2 / 3 - 1) * 0.2) * 0.2 * 32767
+            precondition(abs(Float(one[i]) - want) < 60, "\(i) \(one[i]) \(want)")
+        }
+        print("PASS pause detection and 24 kHz conversion")
+    }
+
+    static func requests() {
+        func make(_ stream: String, _ base: String, _ language: String) -> URLRequest {
+            SpeechDialects.make(endpoint(stream, base), key: "test-key", language: language, terms: ["C++", "Demo & Co"])!.request()!
+        }
+        let x = make("xai", "https://api.x.ai/v1", "pt")
+        precondition(x.url!.absoluteString.hasPrefix("wss://api.x.ai/v1/stt?model=m&") && x.url!.query!.contains("language=pt"))
+        precondition(x.url!.query!.contains("keyterm=C%2B%2B&keyterm=Demo%20%26%20Co"))
+        precondition(x.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
+        let d = make("deepgram", "https://api.deepgram.com/v1", "auto")
+        precondition(d.url!.path == "/v1/listen" && d.url!.query!.contains("language=multi"))
+        precondition(d.value(forHTTPHeaderField: "Authorization") == "Token test-key")
+        let l = make("elevenlabs", "https://api.elevenlabs.io/v1", "ja")
+        precondition(l.url!.path == "/v1/speech-to-text/realtime" && l.url!.query!.contains("language_code=ja"))
+        precondition(l.value(forHTTPHeaderField: "xi-api-key") == "test-key")
+        let o = make("openai", "https://api.openai.com/v1", "en")
+        precondition(o.url!.absoluteString == "wss://api.openai.com/v1/realtime?intent=transcription")
+        for r in [x, d, l, o] { precondition(!r.url!.absoluteString.contains("test-key")) }
+        print("PASS connection requests")
+    }
+
+    @MainActor static func xai() async throws {
+        let server = try SocketServer(greeting: ["{\"type\":\"transcript.created\"}"]) { data, n in
+            if object(data)["type"] as? String == "audio.done" { return ["{\"type\":\"transcript.done\"}"] }
+            guard n == 1 else { return [] }
+            return ["{\"type\":\"transcript.partial\",\"text\":\"Hello the\"}",
+                    "{\"type\":\"transcript.partial\",\"is_final\":true,\"words\":\(words([("Hello", 0.1, 0.4), ("there.", 0.5, 0.9), ("Next", 1, 1.3)]))}",
+                    "{\"type\":\"transcript.partial\",\"text\":\"one\"}",
+                    "{\"type\":\"transcript.partial\",\"speech_final\":true,\"is_final\":true,\"words\":\(words([("Hello", 0, 0.4), ("there.", 0.5, 0.9), ("Next", 1, 1.3)]))}"]
+        }
+        let s = try Session("xai", server.url)
+        s.source.send(tone(2.5))
+        try await s.wait("两句") { s.finals.count == 2 }
+        precondition(s.finals == ["Hello there.", "Next"])
+        precondition(s.kinds("partial").map { $0["text"] as! String } == ["Hello the", "Next", "Next one"])
+        precondition(s.kinds("final")[0]["start"] as? Double == 0.1 && s.kinds("final")[1]["end"] as? Double == 1.3)
+        precondition(server.frames.map(\.count) == [32000, 32000, 16000])   // 连上之前攒的声音，每帧最多 1 秒
+        s.source.finish()
+        try await s.wait("收尾") { !s.source.isRunning }
+        precondition(s.exit == nil)
+        server.stop()
+        print("PASS xAI")
+    }
+
+    @MainActor static func deepgram() async throws {
+        func result(_ final: Bool, _ end: Bool, _ text: String, _ list: [(String, Double, Double)]) -> String {
+            "{\"type\":\"Results\",\"is_final\":\(final),\"speech_final\":\(end),\"channel\":{\"alternatives\":[{\"transcript\":\"\(text)\",\"words\":\(words(list, key: "word", extra: ",\"punctuated_word\":\"\(list.last?.0.capitalized ?? "")\""))}]}}"
+        }
+        let server = try SocketServer { data, n in
+            if object(data)["type"] as? String == "CloseStream" { return ["{\"type\":\"Metadata\"}"] }
+            return n == 1 ? [result(false, false, "bom", []), result(true, false, "bom", [("bom", 0.2, 0.5)]),
+                             result(true, true, "dia", [("dia", 0.6, 0.9)]), result(true, true, "", [])] : []
+        }
+        let s = try Session("deepgram", server.url, language: "pt")
+        s.source.send(tone(1))
+        try await s.wait("一句") { s.finals.count == 1 }
+        precondition(s.finals == ["Bom Dia"] && s.kinds("ready").count == 1)
+        s.source.finish()
+        try await s.wait("收尾") { !s.source.isRunning }
+        server.stop()
+        print("PASS Deepgram")
+    }
+
+    @MainActor static func elevenlabs() async throws {
+        let server = try SocketServer(greeting: ["{\"message_type\":\"session_started\",\"session_id\":\"x\"}"]) { data, n in
+            let message = object(data)
+            precondition(message["message_type"] as? String == "input_audio_chunk" && message["sample_rate"] as? Int == 16000)
+            if message["commit"] as? Bool == true {
+                return ["{\"message_type\":\"committed_transcript_with_timestamps\",\"text\":\"end\",\"words\":null}"]
+            }
+            precondition(Data(base64Encoded: message["audio_base_64"] as! String)!.count == 32000)
+            return n == 1 ? ["{\"message_type\":\"partial_transcript\",\"text\":\"こんに\"}",
+                             "{\"message_type\":\"committed_transcript\",\"text\":\"こんにちは\"}",
+                             "{\"message_type\":\"committed_transcript_with_timestamps\",\"text\":\"こんにちは\",\"words\":[{\"text\":\"こん\",\"start\":0.1,\"end\":0.3,\"type\":\"word\"},{\"text\":\" \",\"type\":\"spacing\"},{\"text\":\"にちは\",\"start\":0.3,\"end\":0.8,\"type\":\"word\"}]}"] : []
+        }
+        let s = try Session("elevenlabs", server.url, language: "ja")
+        s.source.send(tone(1))
+        try await s.wait("一句") { s.finals.count == 1 }
+        precondition(s.finals == ["こんにちは"] && s.kinds("final")[0]["end"] as? Double == 0.8)
+        s.source.finish()
+        try await s.wait("没带时间的最后一句") { s.finals.count == 2 }
+        precondition(s.kinds("final")[1]["start"] as? Double == 0.8 && s.kinds("final")[1]["end"] as? Double == 1)
+        server.stop()
+        print("PASS ElevenLabs")
+    }
+
+    @MainActor static func openai() async throws {
+        var commits = 0
+        let prefix = "conversation.item.input_audio_transcription"
+        let server = try SocketServer(greeting: ["{\"type\":\"session.created\"}"]) { data, _ in
+            let message = object(data)
+            switch message["type"] as? String {
+            case "session.update":
+                let input = ((message["session"] as! [String: Any])["audio"] as! [String: Any])["input"] as! [String: Any]
+                let t = input["transcription"] as! [String: Any]
+                precondition(t["languages"] as? [String] == ["en"] && t["keywords"] as? [String] == ["a b"] && input["turn_detection"] is NSNull)
+                return ["{\"type\":\"session.updated\"}"]
+            case "input_audio_buffer.commit":
+                commits += 1
+                let id = "item_\(commits)"
+                let committed = "{\"type\":\"input_audio_buffer.committed\",\"item_id\":\"\(id)\"}"
+                let delta = "{\"type\":\"\(prefix).delta\",\"item_id\":\"\(id)\",\"delta\":\"draft \(commits)\"}"
+                // 第二句先回来，第一句后回来，字幕仍要按说话先后出
+                if commits == 1 { return [delta, committed] }
+                return [delta, committed, "{\"type\":\"\(prefix).completed\",\"item_id\":\"item_2\",\"transcript\":\"second\"}",
+                        "{\"type\":\"\(prefix).completed\",\"item_id\":\"item_1\",\"transcript\":\"first\"}"]
+            default: return []
+            }
+        }
+        let s = try Session("openai", server.url, language: "en", terms: ["a<b"])
+        let quiet = [Float](repeating: 0.0003, count: 16000)
+        s.source.send(quiet + tone(1.5) + quiet)
+        try await s.wait("第一句草稿") { !s.kinds("partial").isEmpty }
+        s.source.send(tone(1) + quiet)
+        try await s.wait("两句") { s.finals.count == 2 }
+        precondition(s.finals == ["first", "second"])
+        let times = s.kinds("final").map { [$0["start"] as! Double, $0["end"] as! Double] }
+        precondition(times[0][0] > 0.4 && times[0][1] < 3 && times[1][0] > 3 && times[1][1] < 4.9, "\(times)")
+        let audio = server.frames.map(object).filter { $0["type"] as? String == "input_audio_buffer.append" }
+            .reduce(0) { $0 + Data(base64Encoded: $1["audio"] as! String)!.count }
+        precondition(audio > 24000 * 2 * 3 && audio < 24000 * 2 * 5)      // 24 kHz，去掉了大部分安静的声音
+        s.source.finish()
+        try await s.wait("没有要等的就直接断开") { !s.source.isRunning }
+        server.stop()
+        print("PASS OpenAI")
+    }
+
+    @MainActor static func refusals() async throws {
+        let bad = try SocketServer(greeting: ["{\"type\":\"error\",\"error\":{\"code\":\"invalid_api_key\",\"message\":\"private\"}}"])
+        let a = try Session("openai", bad.url)
+        try await a.wait("密钥被拒") { a.exit != nil }
+        precondition(a.exit == 401 && !a.source.isRunning)
+        let closed = try HTTPServer([HTTPServer.status(402)])
+        let b = try Session("deepgram", closed.url)
+        try await b.wait("握手被拒") { b.exit != nil }
+        precondition(b.exit == 402)
+        // 中途断线：已经定下来的字要留住，并通知上层换别的来源
+        let drop = try SocketServer(greeting: ["{\"type\":\"transcript.created\"}"]) { _, n in
+            n == 1 ? ["{\"type\":\"transcript.partial\",\"is_final\":true,\"words\":\(words([("half", 0, 0.4)]))}"] : []
+        }
+        let c = try Session("xai", drop.url)
+        c.source.send(tone(1))
+        try await c.wait("小段") { !c.kinds("partial").isEmpty }
+        drop.stop()
+        try await c.wait("断线") { c.exit != nil }
+        precondition(c.exit == 1 && c.finals == ["half"])
+        bad.stop()
+        print("PASS refused keys and dropped connections")
+    }
+
+    static func service(_ id: String, _ url: String, api: String = "openai", options: [String: Any] = [:]) -> LiveTranslator.Service {
+        .init(endpoint: Endpoint(id: id, name: id, api: api, baseURL: url, keyService: "", env: "", keyOptional: false,
+                                 model: id + "-model", options: options), key: "test-key")
+    }
+
+    static func translation() async throws {
+        let openai = try HTTPServer([HTTPServer.status(400), HTTPServer.openAI("你", "好"), HTTPServer.openAI("<think>嗯", "</think>", "再见")])
+        let t = LiveTranslator(services: [service("a", openai.url, options: ["fast": ["reasoning_effort": "none"], "limit_field": "max_completion_tokens"])],
+                               target: "Japanese", meeting: "")
+        t.glossary = "Demo"
+        final class Parts: @unchecked Sendable { var list: [String] = [] }
+        let parts = Parts()
+        let first = try await t.translate("hello", context: ["before"]) { parts.list.append($0) }
+        precondition(first == "你好" && parts.list == ["你", "你好"])
+        let second = try await t.translate("bye", context: []) { parts.list.append($0) }
+        precondition(second == "再见" && parts.list.last == "再见" && !parts.list.contains { $0.contains("think") })
+        let sent = openai.requests
+        // 第一次带可选参数被拒，去掉后重试；第二句记得不再带
+        precondition(sent.map { $0.body["reasoning_effort"] != nil } == [true, false, false])
+        precondition(sent.allSatisfy { $0.body["max_completion_tokens"] as? Int == 1024 && $0.head.contains("Bearer test-key") })
+        let system = (sent[0].body["messages"] as! [[String: String]])[0]["content"]!
+        precondition(system.contains("into Japanese") && system.contains("Demo") && !system.contains("Meeting context"))
+
+        let claude = try HTTPServer([HTTPServer.stream([
+            "{\"type\":\"message_start\",\"message\":{}}",
+            "{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"早\"}}",
+            "{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"上好\"}}", "{\"type\":\"message_stop\"}"])])
+        let c = LiveTranslator(services: [service("c", claude.url, api: "anthropic", options: ["fast": ["thinking": ["type": "disabled"]]])],
+                               target: "Chinese", meeting: "x")
+        let morning = try await c.translate("morning", context: []) { _ in }
+        precondition(morning == "早上好")
+        let r = claude.requests[0]
+        precondition(r.head.hasPrefix("POST /messages") && r.head.lowercased().contains("x-api-key: test-key") && r.body["system"] is String)
+        precondition((r.body["messages"] as! [[String: String]]).count == 1)
+        print("PASS streaming translation")
+    }
+
+    static func fallback() async throws {
+        let main = try HTTPServer([HTTPServer.status(500)]), spare = try HTTPServer([HTTPServer.openAI("备用")])
+        let t = LiveTranslator(services: [service("main", main.url), service("spare", spare.url)], target: "Chinese", meeting: "")
+        for _ in 0..<5 {
+            let text = try await t.translate("x", context: []) { _ in }
+            precondition(text == "备用")
+        }
+        // 连着失败 3 次后，一分钟内直接用备用的
+        precondition(main.requests.count == 3 && spare.requests.count == 5)
+
+        // 没说完就断了不算成功；跳转不跟着走
+        let cut = try HTTPServer([HTTPServer.stream(["{\"choices\":[{\"delta\":{\"content\":\"半\"}}]}"]), HTTPServer.status(302, "Location: \(spare.url)/steal\r\n")])
+        let u = LiveTranslator(services: [service("cut", cut.url)], target: "Chinese", meeting: "")
+        for _ in 0..<2 {
+            do {
+                _ = try await u.translate("x", context: []) { _ in }
+                fatalError("应该失败")
+            } catch {}
+        }
+        precondition(spare.requests.count == 5)
+        print("PASS fallback, truncated replies, redirects")
+    }
+
+    @MainActor static func selection() throws {
+        var c = Config.load()
+        precondition(LiveSources.englishName("ja") == "Japanese" && LiveSources.englishName("zh-Hant").contains("繁"))
+        setenv("OPENAI_API_KEY", "test-key", 1)
+        setenv("GROQ_API_KEY", "test-key", 1)
+        c.raw["live_asr"] = "openai"
+        precondition(LiveSources.cloud(c, terms: [])?() is StreamingSTT)
+        c.raw["live_asr"] = "groq"
+        precondition((LiveSources.cloud(c, terms: ["Demo"])?() as? LiveWorker)?.cloud == true)
+        c.raw["live_asr"] = "whisper"
+        precondition(LiveSources.cloud(c, terms: []) == nil)
+        c.raw["chat_provider"] = "groq"
+        c.raw["fallback_provider"] = "openai"
+        c.raw["fallback_model"] = "spare-model"
+        precondition(LiveSources.fallback(c)?.model == "spare-model" && LiveSources.fallback(c)?.baseURL == "https://api.openai.com/v1")
+        precondition(LiveSources.translator(c, language: "en", terms: []) != nil)
+        c.raw["target_language"] = "en"
+        precondition(LiveSources.translator(c, language: "en", terms: []) == nil)
+        // 清单里每一家流式服务都要有对应的收发格式
+        for p in Services.speechProviders {
+            guard let stream = p.raw["stream"] as? String else { continue }
+            precondition(SpeechDialects.make(endpoint(stream, p.text("base_url")), key: "k", language: "auto", terms: []) != nil, p.id)
+        }
+        print("PASS provider selection")
+    }
+}

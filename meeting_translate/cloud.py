@@ -109,7 +109,7 @@ def chat_body(endpoint, messages, *, json_mode, thinking, max_tokens, plain=Fals
             "messages": turns,
             **extra,
         }
-    limit = "max_tokens" if plain else options.get("limit_field", "max_tokens")
+    limit = options.get("limit_field", "max_tokens")
     body = {"model": endpoint.model, "messages": messages, limit: max_tokens, **extra}
     if json_mode and not plain:
         body["response_format"] = {"type": "json_object"}

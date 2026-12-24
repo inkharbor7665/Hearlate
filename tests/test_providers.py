@@ -158,7 +158,8 @@ class TestChat(Case):
         def strict(sent):
             import json
 
-            extra = json.loads(sent["body"]).keys() - {"model", "messages", "max_tokens"}
+            # 新型号只认 max_completion_tokens，所以这个名字不能跟着去掉
+            extra = json.loads(sent["body"]).keys() - {"model", "messages", "max_completion_tokens"}
             return (400, {}) if extra else chat_reply("ok")
 
         self.server.replies["/chat/completions"] = strict

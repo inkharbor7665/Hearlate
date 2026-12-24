@@ -4,7 +4,8 @@
 #   {"t":"partial","uid":3,"text":"..."}           这句还没说完，先给个草稿
 #   {"t":"final","uid":3,"text":"...","start":12.3,"end":15.1}   这句说完了
 #   {"t":"drop","uid":3}                           刚才那段不是人话，草稿作废
-# 用法：python -I live_worker.py <语言 pt|en|es|zh|auto>
+#   {"t":"refused","status":401}                  云端拒绝了密钥或余额不足，随后退出
+# 用法：python -I live_worker.py <语言代码或 auto> [--cloud]
 
 import sys
 from pathlib import Path
@@ -16,4 +17,5 @@ use_local_packages()  # 要在导入 NumPy 之前
 from meeting_translate.live import main  # noqa: E402
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else None)
+    args = [a for a in sys.argv[1:] if a != "--cloud"]
+    main(args[0] if args else None, use_cloud="--cloud" in sys.argv)
