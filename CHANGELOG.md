@@ -7,7 +7,6 @@
 - macOS 识别服务不再只有 xAI，新增 OpenAI、Deepgram、ElevenLabs、AssemblyAI、Soniox、Gemini、阿里云百炼、Groq、Mistral、硅基流动和自定义地址。翻译和纪要可以选 15 种服务，包括 Claude、Gemini、通义千问、智谱、Kimi，以及在本机运行的 Ollama、LM Studio。见[选择服务](docs/services.md)。
 - macOS 26 以上可以用系统自带的语音识别：不用密钥，声音不离开电脑，也不用下载 2 GB 的模型。没装 Whisper 时，断线会自动换成它。
 - 一路声音里大半没认出字时，会在会议上写明，不再悄悄留空。用 Mac 自带识别时，说了别的语言的地方会换语言再试。
-- 整理长会议占用的内存约减少三成。
 - 实时翻译可以设备用服务商，主服务连续失败时自动顶上。
 - 译文不再限于简体中文，可以选其他语言。
 - 会后可以区分对方的不同发言人，并改成真名。
