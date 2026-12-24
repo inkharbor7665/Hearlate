@@ -28,6 +28,18 @@ def wav(path, sec, seed=3, interrupted=False):
             h.write(data)
 
 
+def decode(data):
+    """用系统工具解回 16 kHz PCM，返回（采样点，声道）。"""
+    with tempfile.TemporaryDirectory() as folder:
+        source, target = Path(folder, "in.m4a"), Path(folder, "out.wav")
+        source.write_bytes(data)
+        cloud.subprocess.run(
+            [pcm.AFCONVERT, "-f", "WAVE", "-d", "LEI16@16000", str(source), str(target)], check=True
+        )
+        with wave.open(str(target)) as h:
+            return np.frombuffer(h.readframes(h.getnframes()), "<i2").reshape(-1, h.getnchannels())
+
+
 class TestMeeting(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -67,7 +79,12 @@ class TestMeeting(unittest.TestCase):
             ),
             patch.object(config, "load_config", lambda: dict(self.cfg)),
             patch.multiple(cloud, xai_stt=self.net, chat=self.chat),
-            patch.multiple(local, whisper=self.local, model_path=Mock(return_value="model")),
+            patch.multiple(
+                local,
+                whisper=self.local,
+                model_path=Mock(return_value="model"),
+                installed=Mock(return_value=True),
+            ),
             patch.object(f, "log", Mock()),
             patch.object(stt, "log", Mock()),
             patch.object(translation, "log", Mock()),
@@ -121,12 +138,52 @@ class TestMeeting(unittest.TestCase):
         self.assertTrue((self.rec / "system.wav").exists())
         self.assertFalse(self.out.exists())
 
+    def test_without_local_recognition(self):
+        """没装本机识别：断网时留住录音并说明原因，联网后重来能整理完。"""
+        self.cfg["output_dir"] = str(self.out)
+        state = Path(f.status_path(str(self.rec)))
+        with patch.object(local, "installed", return_value=False):
+            with self.assertRaises(config.UserError) as caught:
+                f.main(str(self.rec))
+            self.assertIn("检查网络", str(caught.exception))
+            self.net.side_effect = [cloud.MissingKeyError("x")]
+            with self.assertRaisesRegex(config.UserError, "还没填 xAI 密钥"):
+                f.main(str(self.rec))
+            self.chat.assert_not_called()
+            self.assertTrue((self.rec / "system.wav").exists())
+            self.net.side_effect = None
+            self.net.return_value = [{"text": "Hello.", "start": 0.0, "end": 1.0}]
+            self.assertEqual(f.main(str(self.rec)), 0)
+        self.assertEqual(json.loads(state.read_text())["state"], "done")
+        self.local.assert_not_called()
+
     def test_missing_track(self):
-        for missing in ("mic", "system"):
+        for missing, kept in (("mic", 1), ("system", 0)):
             wav(self.rec / "mic.wav", 2)
             wav(self.rec / "system.wav", 6)
             (self.rec / (missing + ".wav")).unlink()
-            archive.export_audio(self.cfg, str(self.rec), str(self.rec / (missing + ".m4a")))
+            x = self.exported()
+            self.assertGreater(np.abs(x[:, kept]).max(), 1000)
+            self.assertLess(np.abs(x[:, 1 - kept]).max(), 50)  # 缺的一路是静音
+
+    def exported(self):
+        out = self.rec / "a & b.m4a"  # 存档目录由用户指定，可能带特殊字符
+        archive.export_audio(str(self.rec), str(out))
+        self.assertEqual([p.name for p in self.rec.iterdir() if p.name.startswith(".audio-")], [])
+        return decode(out.read_bytes())
+
+    def test_exported_tracks_stay_aligned(self):
+        """左声道是麦克风，右声道是系统声音。同一时刻的声音在成品里还在同一时刻。"""
+        for name, second, length in (("mic", 2, 4), ("system", 7, 9)):
+            x = np.zeros(16000 * length, "<i2")
+            x[16000 * second : 16000 * second + 320] = 12000
+            with wave.open(str(self.rec / (name + ".wav")), "wb") as h:
+                h.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+                h.writeframes(x.tobytes())
+        x = np.abs(self.exported())
+        self.assertAlmostEqual(len(x) / 16000, 9, delta=0.05)
+        for channel, second in ((0, 2), (1, 7)):
+            self.assertAlmostEqual(int(x[:, channel].argmax()) / 16000, second, delta=0.05)
 
     def test_near_speech(self):
         rng = np.random.default_rng(42)
@@ -178,6 +235,7 @@ class TestCloudPieces(unittest.TestCase):
         wav(self.path, 6)
         self.cfg = dict(config.DEFAULT_CONFIG, echo_reduction=False)
         self.state = stt.RecognitionState()
+        self.has_local = True
         self.plan = {}  # 段长 -> 每次调用的结果，用完后都算成功
         self.calls = []
         self.local = Mock(
@@ -196,6 +254,7 @@ class TestCloudPieces(unittest.TestCase):
 
         for patcher in [
             patch.object(cloud, "xai_stt", net),
+            patch.object(local, "installed", lambda: self.has_local),
             patch.object(pcm, "speech_regions", lambda a: [(0.0, 1.0), (1.0, 3.0), (3.0, 6.0)]),
             patch.multiple(
                 stt,
@@ -226,8 +285,8 @@ class TestCloudPieces(unittest.TestCase):
         self.assertFalse(self.state.offline)
         self.assertEqual(self.state.engines, {"xai", "whisper"})
         self.assertTrue(all(t == stt.XAI_TIMEOUT for _, t in self.calls))
-        self.run_channel()  # 另一路照样走云端
-        self.assertEqual(self.counts(), {1: 2, 2: 3, 3: 2})
+        self.run_channel()  # 重新整理时只补没认成的那段
+        self.assertEqual(self.counts(), {1: 1, 2: 3, 3: 1})
 
     def test_retry_recovers(self):
         self.plan = {3: [ConnectionResetError()]}
@@ -287,6 +346,62 @@ class TestCloudPieces(unittest.TestCase):
         self.assertEqual(self.counts(), {1: 1, 2: 1, 3: 1})
         self.assertEqual(self.local_regions(), [(1.0, 3.0)])
 
+    def test_changed_settings_are_not_reused(self):
+        self.run_channel()
+        self.cfg["vocabulary"] = "Demo"
+        self.run_channel()
+        self.assertEqual(self.counts(), {1: 2, 2: 2, 3: 2})
+
+    def test_damaged_cache_is_ignored(self):
+        for text in ("{", "[]"):
+            self.path.with_name("recognized.json").write_text(text)
+            self.assertEqual(len(self.run_channel()), 3)
+        self.assertEqual(self.counts(), {1: 2, 2: 2, 3: 2})
+
+    def test_cloud_only_resumes_after_network_failure(self):
+        self.has_local = False
+        self.plan = {2: [TimeoutError(), TimeoutError()]}
+        with self.assertRaisesRegex(config.UserError, "检查网络"):
+            self.run_channel()
+        self.assertEqual([s["text"] for s in self.run_channel()], ["olá."] * 3)
+        self.assertEqual(self.counts(), {1: 1, 2: 3, 3: 1})
+        self.local.assert_not_called()
+
+    def test_cloud_only_bad_piece_does_not_block_meeting(self):
+        self.has_local = False
+        for errors in ([ValueError(), ValueError()], [cloud.PermanentError("x", 413)]):
+            self.path.with_name("recognized.json").unlink(missing_ok=True)
+            self.plan = {2: errors}
+            out = self.run_channel()
+            self.assertEqual([s["text"] for s in out], ["olá.", local.UNCLEAR, "olá."])
+            self.assertTrue(out[1]["unclear"])
+
+    def test_cloud_only_all_bad_replies(self):
+        """全是坏结果也不能卡死：两路都照常试，先探一段时也一样。"""
+        self.has_local = False
+        for probe in (False, True):
+            self.state = stt.RecognitionState(probe=probe)
+            self.plan = {n: [ValueError()] * (1 if probe and n == 1 else 2) for n in (1, 2)}
+            self.plan[3] = [self.WORDS]
+            with patch.object(stt, "GIVE_UP_AFTER", 3):
+                out = self.run_channel()
+            self.assertEqual([bool(s.get("unclear")) for s in out], [True, True, False])
+            self.assertFalse(self.state.offline)
+            self.path.with_name("recognized.json").unlink()
+
+    def test_cloud_only_rejected_key_stops(self):
+        self.has_local = False
+        self.plan = {n: [cloud.PermanentError("x", 400)] for n in (1, 2, 3)}
+        with self.assertRaisesRegex(config.UserError, "HTTP 400.*检查密钥"):
+            self.run_channel()
+
+    def test_local_only_needs_component(self):
+        self.has_local = False
+        self.cfg["final_asr"] = "whisper"
+        with self.assertRaisesRegex(config.UserError, "还没安装本机识别"):
+            self.run_channel()
+        self.assertEqual(self.calls, [])
+
     def test_probe(self):
         self.state.probe = True
         self.run_channel()
@@ -330,26 +445,9 @@ class TestUpload(unittest.TestCase):
     def test_compressed(self):
         body = self.send()
         self.assertLess(len(body), 200_000)  # 同样 30 秒的 WAV 是 960 KB
-        self.assertIn(b'filename="audio.ogg"', body)
-        payload = body[body.index(b"OggS") : body.rindex(b"\r\n--")]
-        pcm = cloud.subprocess.run(
-            [
-                config.executable(config.DEFAULT_CONFIG["ffmpeg"]),
-                "-v",
-                "error",
-                "-i",
-                "pipe:0",
-                "-f",
-                "s16le",
-                "-ar",
-                "16000",
-                "pipe:1",
-            ],
-            input=payload,
-            capture_output=True,
-            check=True,
-        ).stdout
-        self.assertAlmostEqual(len(pcm) / 32000, 30, delta=0.05)  # 时长不变，时间才对得上
+        self.assertIn(b'filename="audio.m4a"', body)
+        payload = body[body.index(b"ftyp") - 4 : body.rindex(b"\r\n--")]
+        self.assertAlmostEqual(len(decode(payload)) / 16000, 30, delta=0.05)  # 时长不变，时间才对得上
 
     def test_empty_reply_versus_broken_reply(self):
         self.send(b'{"text":"","language":"","duration":12.94}', "")  # 明确无语音
@@ -365,7 +463,7 @@ class TestUpload(unittest.TestCase):
                 self.send(broken)
 
     def test_falls_back_to_wav(self):
-        with patch.dict(config.DEFAULT_CONFIG, ffmpeg="missing/ffmpeg"):
+        with patch.object(cloud, "AFCONVERT", "/missing/afconvert"):
             body = self.send()
         self.assertIn(b'filename="audio.wav"', body)
         self.assertGreater(len(body), 960_000)

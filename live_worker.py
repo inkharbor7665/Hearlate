@@ -10,6 +10,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from meeting_translate.config import use_local_packages
+
+use_local_packages()  # 要在导入 NumPy 之前
 from meeting_translate.live import main
 
 if __name__ == "__main__":

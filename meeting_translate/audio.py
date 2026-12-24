@@ -7,6 +7,9 @@ import numpy as np
 
 SR = 16000
 FRAME = 480  # 30 ms
+# macOS 自带的音频工具，不需要用户另装 FFmpeg
+AFCONVERT = "/usr/bin/afconvert"
+AFINFO = "/usr/bin/afinfo"
 
 
 def wav_samples(path):

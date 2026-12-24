@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from meeting_translate.config import describe, report
+from meeting_translate.config import UserError, describe, report, use_local_packages
+
+use_local_packages()  # 要在导入 NumPy 之前
 from meeting_translate.pipeline import Status, main
 
 
@@ -17,10 +19,13 @@ def cli():
     directory = parser.parse_args().recording.resolve(strict=True)
     try:
         return main(str(directory))
+    except UserError as exc:
+        Status(str(directory)).set("failed", str(exc))
+        return 1
     except Exception as exc:
         status = Status(str(directory))
         report(f"finalize failed: {describe(exc)}")
-        status.set("failed", f"整理程序出错（{type(exc).__name__}），请检查配置、依赖和录音。")
+        status.set("failed", f"整理程序出错（{type(exc).__name__}），请检查配置和录音。")
         return 1
 
 

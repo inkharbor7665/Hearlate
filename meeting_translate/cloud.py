@@ -1,18 +1,21 @@
 """从环境或钥匙串读取访问凭据，调用语音识别和聊天接口。"""
 
+import io
 import json
 import math
 import os
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 import wave
+from pathlib import Path
 
 import numpy as np
 
-from .audio import SR
-from .config import describe, executable, log
+from .audio import AFCONVERT, SR
+from .config import describe, log
 from .local import is_hallucination
 
 
@@ -106,48 +109,25 @@ def keyterms(cfg):
     return [t[:50] for t in terms if t][:100]
 
 
-def compress_audio(pcm, ffmpeg):
-    """把 16kHz 单声道 PCM 压成 Opus（每 5 分钟约 1 MB，WAV 要 9.6 MB）。压不成返回 None，调用方改发 WAV。
+def compress_audio(wav):
+    """把 WAV 压成 AAC（每 5 分钟不到 2 MB，WAV 要 9.6 MB）。压不成返回 None，调用方改发 WAV。
 
-    上传慢的时候，发 WAV 会超时，所以先压再发。
+    上传慢的时候，发 WAV 会超时，所以先压再发。用系统自带的 afconvert，它只认文件，不认管道。
     """
     try:
-        r = subprocess.run(
-            [
-                ffmpeg,
-                "-nostdin",
-                "-v",
-                "error",
-                "-f",
-                "s16le",
-                "-ar",
-                str(SR),
-                "-ac",
-                "1",
-                "-i",
-                "pipe:0",
-                "-c:a",
-                "libopus",
-                "-b:a",
-                "32k",
-                "-application",
-                "voip",
-                "-f",
-                "ogg",
-                "pipe:1",
-            ],
-            input=pcm,
-            check=False,
-            capture_output=True,
-            timeout=60,
-        )
+        with tempfile.TemporaryDirectory(prefix="hearlate-") as folder:
+            source, target = Path(folder, "audio.wav"), Path(folder, "audio.m4a")
+            source.write_bytes(wav)
+            subprocess.run(
+                [AFCONVERT, "-f", "m4af", "-d", "aac", "-b", "48000", str(source), str(target)],
+                check=True,
+                capture_output=True,
+                timeout=60,
+            )
+            return target.read_bytes() or None
     except (OSError, subprocess.SubprocessError) as e:
         log("finalize", f"compress failed, sending WAV: {describe(e)}")
         return None
-    if r.returncode != 0 or not r.stdout:
-        log("finalize", f"compress failed, sending WAV: ffmpeg exit {r.returncode}")
-        return None
-    return r.stdout
 
 
 def xai_stt(cfg, audio, language, timeout=120, retries=1):
@@ -160,16 +140,14 @@ def xai_stt(cfg, audio, language, timeout=120, retries=1):
     if not key:
         raise MissingKeyError(f"请配置识别密钥（钥匙串服务名 {service}）")
     pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
-    payload, filename, mime = compress_audio(pcm, executable(cfg["ffmpeg"])), "audio.ogg", "audio/ogg"
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(pcm)
+    payload, filename, mime = compress_audio(buf.getvalue()), "audio.m4a", "audio/mp4"
     if payload is None:
-        import io
-
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as w:
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(SR)
-            w.writeframes(pcm)
         payload, filename, mime = buf.getvalue(), "audio.wav", "audio/wav"
     fields = [("model", cfg["stt_model"])]
     if language not in (None, "", "auto"):
