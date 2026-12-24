@@ -1,0 +1,28 @@
+"""会后整理入口。用 python -IB finalize.py <录音目录> 运行。"""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from meeting_translate.config import describe, report
+from meeting_translate.pipeline import Status, main
+
+
+def cli():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("recording", type=Path)
+    directory = parser.parse_args().recording.resolve(strict=True)
+    try:
+        return main(str(directory))
+    except Exception as exc:
+        status = Status(str(directory))
+        report(f"finalize failed: {describe(exc)}")
+        status.set("failed", f"整理程序出错（{type(exc).__name__}），请检查配置、依赖和录音。")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(cli())

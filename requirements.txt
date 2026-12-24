@@ -1,0 +1,3 @@
+numpy>=1.26,<3
+mlx-whisper==0.4.3
+huggingface-hub>=0.24,<3

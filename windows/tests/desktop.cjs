@@ -1,0 +1,50 @@
+const path = require('node:path'),
+  fs = require('node:fs'),
+  assert = require('node:assert/strict');
+const { app, ipcMain } = require('electron');
+const temp = fs.mkdtempSync(path.join(app.getPath('temp'), 'mt-desk-'));
+process.env.MEETING_HOME = path.join(temp, 'settings');
+process.env.MEETING_OUTPUT_DIR = path.join(temp, 'out');
+app.commandLine.appendSwitch('disable-background-networking');
+app.setPath('appData', temp);
+app.setPath('documents', temp);
+app.setPath('userData', temp);
+const timeout = setTimeout(() => {
+  console.error('desktop test timeout');
+  app.exit(2);
+}, 18000);
+app.on('browser-window-created', (_, win) => {
+  win.webContents.on('did-finish-load', async () => {
+    try {
+      const state = await win.webContents.executeJavaScript('window.meeting.cmd("state")');
+      assert.equal(state.active, false);
+      assert.deepEqual(state.list, []);
+      const invalid = await win.webContents.executeJavaScript(
+        'window.meeting.cmd("saveKeys",{x:"",d:""})',
+      );
+      assert.match(invalid.error, /密钥/);
+      const message = new Promise((resolve) => ipcMain.once('pcm', (e, bytes) => resolve(bytes)));
+      const test = await win.webContents.executeJavaScript(String.raw`(async()=>{
+        const ac=new AudioContext({sampleRate:16000})
+        await ac.audioWorklet.addModule('audio.js')
+        const osc=ac.createOscillator()
+        const cap=new AudioWorkletNode(ac,'capture',{numberOfInputs:2,numberOfOutputs:1,outputChannelCount:[1]})
+        osc.connect(cap,0,0);cap.connect(ac.destination)
+        const sent=new Promise(resolve=>cap.port.onmessage=e=>{window.meeting.send(e.data);resolve(e.data.byteLength)})
+        osc.start();await ac.resume()
+        const size=await sent
+        await ac.close(); return size
+      })()`);
+      const received = await message;
+      assert(test === 6400 && received instanceof ArrayBuffer && received.byteLength === 6400);
+      assert(Buffer.from(received).some((x) => x !== 0));
+      console.log('PASS native Electron IPC, document access, 16kHz AudioWorklet');
+      clearTimeout(timeout);
+      app.exit(0);
+    } catch (e) {
+      console.error(e);
+      app.exit(1);
+    }
+  });
+});
+require('../main.cjs');

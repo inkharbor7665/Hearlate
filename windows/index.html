@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Hearlate</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <section id="home">
+      <header>
+        <span class="wave"><i></i><i></i><i></i><i></i><i></i></span><strong>Hearlate</strong>
+        <div class="space"></div>
+        <button id="min" aria-label="最小化">−</button><button id="close" aria-label="关闭">×</button>
+      </header>
+      <main>
+        <div id="onboard" hidden>
+          <div class="symbol">
+            <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <h1>配置 API 密钥</h1>
+          <p>请使用自己的服务账号。语音识别、翻译和纪要可能产生费用。</p>
+          <label for="xKey">xAI 语音识别</label>
+          <input
+            id="xKey"
+            type="password"
+            autocomplete="off"
+            maxlength="2048"
+            placeholder="输入 xAI API 密钥"
+          />
+          <label for="dKey">DeepSeek 翻译和纪要</label>
+          <input
+            id="dKey"
+            type="password"
+            autocomplete="off"
+            maxlength="2048"
+            placeholder="输入 DeepSeek API 密钥"
+          />
+          <button id="saveKeys" class="primary">保存到本机</button>
+          <button id="cancel" hidden>返回</button>
+          <p class="fine">
+            密钥经系统加密后保存在当前 Windows 用户的应用数据目录。开始会议时才连接服务。
+          </p>
+        </div>
+        <div id="setup" hidden>
+          <div class="row">
+            <h1>新会议</h1>
+            <button id="manage" class="text">管理密钥</button>
+          </div>
+          <div class="grid">
+            <div>
+              <label for="name">会议名称</label
+              ><input id="name" placeholder="例如，季度项目沟通" maxlength="80" />
+            </div>
+            <div>
+              <label for="lang">会议语言</label
+              ><select id="lang">
+                <option value="auto">自动识别</option>
+                <option value="pt">葡萄牙语</option>
+                <option value="en">英语</option>
+                <option value="es">西班牙语</option>
+                <option value="zh">中文</option>
+              </select>
+            </div>
+          </div>
+          <label for="terms">本场词表 <small>可选</small></label
+          ><input id="terms" placeholder="人名、公司名或专业术语，用逗号分隔" maxlength="1200" />
+          <label class="check"
+            ><input id="mic" type="checkbox" checked />同时录制麦克风，用于会后整理</label
+          >
+          <p class="disclose">
+            将采集电脑播放的全部声音。系统可能提示共享屏幕，不保存或上传画面。声音发往 xAI，文字发往
+            DeepSeek。请先获得参会者同意。
+          </p>
+          <button id="start" class="primary">开始会议　→</button>
+          <div class="row recent">
+            <strong>会议记录</strong><button id="folder" class="text">打开文件夹 ↗</button>
+          </div>
+          <div id="meetings"></div>
+        </div>
+        <div id="settings" hidden>
+          <h1>管理密钥</h1>
+          <p>可更换密钥或从本机移除密钥。移除不会删除已经保存的会议。</p>
+          <button id="change" class="primary">更换密钥</button><button id="forget">从本机移除密钥</button
+          ><button id="back">返回</button>
+        </div>
+        <div id="working" hidden>
+          <div class="symbol">
+            <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <h1 id="step">正在整理</h1>
+          <p>录音已保存到会议记录目录。请保持联网，整理完成后可打开会议记录。</p>
+        </div>
+        <div id="message" role="status" hidden></div>
+      </main>
+    </section>
+    <section id="overlay" hidden>
+      <header>
+        <span id="signal" class="wave"><i></i><i></i><i></i><i></i><i></i></span><b id="clock">00:00</b
+        ><span id="language"></span><span id="state">连接中</span>
+        <div class="space"></div>
+        <button id="compact">精简</button><button id="history">回看 ↗</button
+        ><button id="end">结束</button>
+      </header>
+      <div id="sub">
+        <div id="last"></div>
+        <div id="current">正在听对方说话…</div>
+      </div>
+      <div id="source"></div>
+      <div id="log" hidden></div>
+    </section>
+    <script src="renderer.js"></script>
+  </body>
+</html>

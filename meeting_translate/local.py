@@ -1,0 +1,158 @@
+"""本地模型定位、噪声过滤和 Whisper 识别。"""
+
+import difflib
+import re
+from pathlib import Path
+
+import numpy as np
+
+from .config import data_path
+
+
+def model_path(cfg, *, download=False):
+    """只有安装时允许下载模型。正常运行时只使用指定目录或本地缓存。"""
+    name = cfg["whisper_model"]
+    if name.startswith(("/", "~", ".")):
+        folder = data_path(name)
+    else:
+        from huggingface_hub import snapshot_download
+
+        folder = Path(
+            snapshot_download(
+                repo_id=name,
+                cache_dir=str(data_path(cfg["model_cache"])),
+                token=False,
+                local_files_only=not download,
+            )
+        )
+    if not (folder / "config.json").is_file() or not any(
+        (folder / f).is_file() for f in ("weights.safetensors", "weights.npz")
+    ):
+        raise FileNotFoundError("未找到完整的 Whisper 模型，请检查 whisper_model 和 model_cache")
+    return str(folder)
+
+
+_BAD = [
+    r"^\W*[\w.-]+\.org\W*$",
+    r"legendas? (pela|por|da)\b",
+    r"^legendas?\s+(?-i:[A-ZÀ-Ö][a-zà-ö]+ [A-ZÀ-Ö][a-zà-ö]+)[.!]?$",
+    r"^\W*a cidade no brasil\W*$",
+    r"inscreva-se",
+    r"obrigad[oa] por assistir",
+    r"subt[ií]tulos",
+    r"thanks? (you )?for watching",
+    r"字幕",
+    r"www\.",
+    r"\.com\b",
+    r"^\W*$",
+]
+_BAD_RE = [re.compile(p, re.I) for p in _BAD]
+
+
+def is_hallucination(seg):
+    text = seg["text"].strip()
+    if any(r.search(text) for r in _BAD_RE):
+        return True
+    if seg.get("compression_ratio", 0) > 2.6:  # 一句话反复重复
+        return True
+    if seg.get("no_speech_prob", 0) > 0.6 and seg.get("avg_logprob", 0) < -0.8:
+        return True
+    if (
+        re.fullmatch(r"(e aí|obrigad[oa]|tchau)[.!?]*", text, re.I)
+        and seg.get("no_speech_prob", 0) > 0.3
+    ):
+        return True
+    return False
+
+
+UNCLEAR = "（听不清，请听录音）"
+# whisper 在杂音上最爱编的几句短话。真有人说时把握通常高得多，所以还要看把握
+_STOCK_RE = re.compile(
+    r"\W*(wow|thank you( very much| so much)?|thanks|bye([- ]bye)?|you|e aí|obrigad[oa]|tchau)\W*", re.I
+)
+
+
+def _echoes_prompt(text, prompt):
+    """把提示里的专业词表照抄出来，不是真听到的。"""
+    a, b = (re.findall(r"\w+", t.lower()) for t in (text, prompt))
+    if len(a) < 3:
+        return False
+    m = difflib.SequenceMatcher(None, a, b, autojunk=False).find_longest_match(0, len(a), 0, len(b))
+    return m.size >= max(3, 0.7 * len(a))
+
+
+def judge(seg, prompt=""):
+    """whisper 认出的一句能不能信：keep 留下，drop 是编的、扔掉，unclear 是有人说话但没认清。
+
+    看 avg_logprob（整句的把握）。turbo 模型的 no_speech_prob 几乎总是 0，靠它判断不了有没有人说话。
+    短句阈值更严格。改变阈值时需同时评估误删率和噪声误识别率。
+    """
+    if is_hallucination(seg):
+        return "drop"
+    text, sure = seg["text"].strip(), seg.get("avg_logprob", 0)
+    if len(re.findall(r"\w+", text)) <= 3 and (
+        sure < -0.8 or (sure < -0.45 and _STOCK_RE.fullmatch(text))
+    ):
+        return "drop"
+    if sure < -0.6 and _echoes_prompt(text, prompt):
+        return "drop"
+    return "unclear" if sure < -1.0 else "keep"
+
+
+def _same_words(a, b):
+    a, b = (" ".join(re.findall(r"\w+", t.lower())) for t in (a, b))
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.6
+
+
+def whisper(audio, language, prompt="", fast=False, dropped=None, *, model):
+    """返回 [{'start','end','text'}]（秒，相对这段音频的开头）。
+
+    没认清的长句不照抄（那多半是乱编的），换成 UNCLEAR 并带 unclear=True，连着的几句合成一条。
+    整段只认出几个词时，不给提示再认一遍，两次对不上就不要：提示里带着上一句话，
+    遇到杂音 whisper 会照着重复（「Wow. Wow. Wow.」），把握还显得很高。真话两次基本一样。
+    dropped 传一个列表进来，会记下被扔掉的时间段。
+    """
+    import mlx_whisper
+
+    lang = None if language in (None, "", "auto") else language
+    kw = dict(
+        path_or_hf_repo=model,
+        language=lang,
+        condition_on_previous_text=False,
+        initial_prompt=prompt or None,
+        verbose=None,
+    )
+    if fast:
+        kw["temperature"] = 0.0
+    r = mlx_whisper.transcribe(audio.astype(np.float32), **kw)
+    out = []
+    for s in r.get("segments", []):
+        t = s["text"].strip()
+        if not t:
+            continue
+        start, end, verdict = float(s["start"]), float(s["end"]), judge(s, prompt)
+        if verdict == "drop":
+            if dropped is not None:
+                dropped.append((start, end))
+        elif verdict == "keep":
+            out.append({"start": start, "end": end, "text": t})
+        elif out and out[-1].get("unclear"):
+            out[-1]["end"] = max(out[-1]["end"], end)
+        else:
+            out.append({"start": start, "end": end, "text": UNCLEAR, "unclear": True})
+    text = " ".join(p["text"] for p in out)
+    if (
+        prompt
+        and not fast
+        and out
+        and not any(p.get("unclear") for p in out)
+        and len(re.findall(r"\w+", text)) <= 4
+    ):
+        again = mlx_whisper.transcribe(
+            audio.astype(np.float32), **{**kw, "initial_prompt": None, "temperature": 0.0}
+        )
+        if not _same_words(text, " ".join(s["text"] for s in again.get("segments", []))):
+            if dropped is not None:
+                dropped.extend((p["start"], p["end"]) for p in out)
+            return []
+    return out

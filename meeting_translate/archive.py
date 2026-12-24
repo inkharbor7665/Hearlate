@@ -1,0 +1,236 @@
+"""生成双语文本、Word 文件、回听页面和经校验的双声道录音。"""
+
+import datetime as dt
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from . import quality
+from .audio import SR, wav_samples
+from .config import app_dir, data_path, executable, output_dir
+from .quality import fmt_time
+
+LANG_NAMES = {"pt": "葡萄牙语", "en": "英语", "es": "西班牙语", "zh": "中文", "auto": "自动识别"}
+
+
+STYLE = """<style>
+body { font-family: 'PingFang SC', 'Helvetica Neue', sans-serif; font-size: 12pt; }
+h1 { font-size: 18pt; } h2 { font-size: 14pt; margin-top: 14pt; }
+.meta { color: #555555; font-size: 10pt; }
+.who { font-weight: bold; margin-top: 10pt; margin-bottom: 0pt; }
+.them { color: #1F4E79; } .me { color: #7F4F00; }
+.src { color: #555555; margin-top: 2pt; margin-bottom: 0pt; }
+.zh { margin-top: 2pt; margin-bottom: 0pt; }
+</style>"""
+
+
+def md_to_html(md):
+    out = []
+    in_list = False
+    for line in md.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith("## "):
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<h2>{html.escape(s[3:])}</h2>")
+        elif s.startswith(("- ", "* ", "• ")):
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{html.escape(s[2:])}</li>")
+        else:
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<p>{html.escape(s.lstrip('#').strip())}</p>")
+    if in_list:
+        out.append("</ul>")
+    return "\n".join(out)
+
+
+def to_docx(html_text, path):
+    tmp = path[:-5] + ".html"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(html_text)
+    r = subprocess.run(
+        ["/usr/bin/textutil", "-convert", "docx", "-inputencoding", "UTF-8", "-output", path, tmp],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    os.remove(tmp)
+    if r.returncode != 0 or not os.path.exists(path):
+        raise RuntimeError("生成 Word 失败：" + r.stderr[:200])
+
+
+def write_outputs(cfg, meta, paras, summary, rec_dir, folder, duration):
+    os.makedirs(folder, exist_ok=True)
+    title = meta.get("name") or "会议"
+    info = (
+        f"日期：{meta['date_text']}　时长：{fmt_time(duration)}　会议语言：{html.escape(LANG_NAMES.get(meta['language'], meta['language']))}"
+        f"<br>由 Hearlate 自动整理：{html.escape(meta.get('engine_note', ''))}。语音识别会认错词，重要内容请对照录音。"
+    )
+    if meta.get("note"):
+        info += "<br>" + html.escape(meta["note"])
+
+    # 纪要
+    if summary:
+        doc = (
+            f"<html><head><meta charset='utf-8'>{STYLE}</head><body>"
+            f"<h1>{html.escape(title)} 会议纪要</h1><p class='meta'>{info}</p>{md_to_html(summary)}</body></html>"
+        )
+        to_docx(doc, os.path.join(folder, "会议纪要.docx"))
+
+    # 全文
+    body = []
+    for p in paras:
+        cls = "me" if p["speaker"] == "我" else "them"
+        body.append(
+            f"<p class='who {cls}'>[{fmt_time(p['start'])}] {html.escape(p['speaker'])}　{quality.warnings(p)}</p>"
+        )
+        zh = p.get("zh", "")
+        if zh and zh != p["text"]:
+            body.append(f"<p class='src'>{html.escape(p['text'])}</p>")
+            body.append(f"<p class='zh'>{html.escape(zh)}</p>")
+        else:
+            body.append(f"<p class='zh'>{html.escape(p['text'])}</p>")
+    doc = (
+        f"<html><head><meta charset='utf-8'>{STYLE}</head><body>"
+        f"<h1>{html.escape(title)} 全文（原文与中文）</h1><p class='meta'>{info}<br>"
+        f"「对方」是电脑里播放的声音，「我」是麦克风。</p>{''.join(body)}</body></html>"
+    )
+    to_docx(doc, os.path.join(folder, "全文_原文与中文.docx"))
+
+    # 给以后 AI 读的纯文本版
+    with open(os.path.join(folder, "全文.txt"), "w", encoding="utf-8") as f:
+        f.write(f"{title}　{meta['date_text']}　时长 {fmt_time(duration)}\n")
+        if meta.get("note"):
+            f.write(meta["note"] + "\n")
+        f.write("\n")
+        for p in paras:
+            f.write(f"[{fmt_time(p['start'])}] {p['speaker']}：{p['text']}\n")
+            if quality.warnings(p):
+                f.write("　　【" + quality.warnings(p) + "】\n")
+            if p.get("zh") and p["zh"] != p["text"]:
+                f.write(f"　　{p['zh']}\n")
+
+    with open(os.path.join(folder, "会议回听.html"), "w", encoding="utf-8") as f:
+        f.write(quality.playback(title, summary, paras, fmt_time))
+    export_audio(cfg, rec_dir, os.path.join(folder, "录音.m4a"))
+
+
+def export_audio(cfg, rec_dir, audio_out):
+    # 直接读取 AlignedWriter 固定格式的 PCM，绕过未正常关闭的 WAV 长度字段。
+    cmd = [executable(cfg["ffmpeg"]), "-nostdin", "-v", "error"]
+    lengths = []
+    for filename in ("mic.wav", "system.wav"):
+        path = os.path.join(rec_dir, filename)
+        n = wav_samples(path) if os.path.isfile(path) and os.path.getsize(path) > 44 else 0
+        lengths.append(n)
+        if n:
+            cmd += ["-skip_initial_bytes", "44", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", path]
+        else:
+            cmd += ["-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono"]
+    n = max(lengths)
+    if n <= 0:
+        raise ValueError("两路均无录音")
+    chain = "".join(
+        f"[{i}:a]apad=whole_len={n},atrim=end_sample={n},aformat=channel_layouts=mono[c{i}];"
+        for i in range(2)
+    )
+    cmd += [
+        "-filter_complex",
+        chain + "[c0][c1]amerge=inputs=2[a]",
+        "-map",
+        "[a]",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        "-movflags",
+        "+faststart",
+        audio_out,
+    ]
+    subprocess.run(cmd, check=True, capture_output=True)
+    probe = subprocess.check_output(
+        [
+            executable(cfg["ffprobe"]),
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=channels,duration",
+            "-of",
+            "json",
+            audio_out,
+        ]
+    )
+    stream = json.loads(probe)["streams"][0]
+    if stream["channels"] != 2 or abs(float(stream["duration"]) - n / SR) > 0.15:
+        raise RuntimeError("录音校验失败，已保留原始录音")
+
+
+def safe_name(s):
+    s = re.sub(r'[\\/:*?"<>|\n\r\t]+', " ", s).strip()
+    return re.sub(r"\s+", " ", s)[:60]
+
+
+def reserve_folder(base, meta, started, previous):
+    """只重用本次配置的存档目录下的原文件夹，避免并发任务重名。"""
+    if previous:
+        folder = Path(previous)
+        if (
+            folder.is_absolute()
+            and folder.is_dir()
+            and not folder.is_symlink()
+            and folder.resolve().parent == base.resolve()
+        ):
+            return folder
+    name = safe_name(meta.get("name") or "") or "会议"
+    stem = f"{name}_{started:%Y%m%d-%H%M}"
+    index = 1
+    while True:
+        candidate = base / (stem if index == 1 else f"{stem}_{index}")
+        try:
+            candidate.mkdir(mode=0o700)
+            return candidate
+        except FileExistsError:
+            index += 1
+
+
+def publish(cfg, meta, paras, summary, directory, started, duration, status, *, partial):
+    """全部输出通过校验后再替换存档。部分失败的重试不得覆盖之前的完整文件。"""
+    base = output_dir(cfg)
+    if base.resolve().is_relative_to(directory.resolve()):
+        raise ValueError("存档目录不能放在本场临时录音目录内")
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=base, prefix=".meeting-") as stage:
+        write_outputs(cfg, meta, paras, summary, directory, stage, duration)
+        folder = reserve_folder(base, meta, started, status.folder)
+        status.folder = str(folder)
+        status.set("running", "保存已校验的文件")
+        for item in Path(stage).iterdir():
+            dest = folder / item.name
+            if not partial or not dest.exists():
+                item.replace(dest)
+
+
+def retire_recording(cfg, directory):
+    """只移动应用管理的录音。命令行处理的外部目录原地保留。"""
+    if directory.resolve().parent != (app_dir() / "录制中").resolve():
+        return
+    day = dt.date.today().strftime("%Y%m%d")
+    root = data_path(cfg["trash_dir"]) / f"Hearlate_{day}"
+    if root.resolve().is_relative_to(directory.resolve()):
+        return
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    dest = root / directory.name
+    if not os.path.lexists(dest):
+        shutil.move(str(directory), str(dest))

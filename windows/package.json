@@ -1,0 +1,19 @@
+{
+  "name": "hearlate-win",
+  "version": "1.2.0",
+  "description": "Hearlate 会议翻译",
+  "main": "main.cjs",
+  "private": true,
+  "dependencies": {
+    "ws": "8.23.2"
+  },
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/credentials.cjs && node tests/engine.cjs && node tests/interface.cjs && electron tests/desktop.cjs"
+  },
+  "devDependencies": {
+    "electron": "40.10.2",
+    "playwright-core": "1.66.0"
+  }
+}

@@ -1,0 +1,133 @@
+"""组织单场会议。每次运行独立加锁，出错时保留可恢复的录音。"""
+
+import datetime as dt
+import fcntl
+import json
+import os
+import time
+from pathlib import Path
+
+from . import archive, config, quality, transcription, translation
+from .audio import SR, wav_samples
+from .config import report as log
+from .quality import fmt_time
+
+
+def status_path(rec_dir):
+    return config.app_dir() / "status" / (Path(rec_dir).name + ".json")
+
+
+class Status:
+    """供菜单栏轮询。状态在录音目录外，整理后仍可找到存档。"""
+
+    def __init__(self, directory):
+        self.path = status_path(directory)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.folder = None
+        try:
+            previous = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(previous, dict) and isinstance(previous.get("folder"), str):
+                self.folder = previous["folder"]
+        except (OSError, ValueError):
+            pass
+
+    def set(self, state, message):
+        obj = {"state": state, "message": message, "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
+        if self.folder:
+            obj["folder"] = self.folder
+        config.atomic_json(self.path, obj)
+        log(f"[{state}] {message}")
+
+
+def main(rec_dir):
+    directory = Path(rec_dir).resolve(strict=True)
+    with (directory / ".finalize.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 2
+        return organize(directory)
+
+
+def read_meeting(directory):
+    cfg = config.load_config()
+    meta = json.loads((directory / "meta.json").read_text(encoding="utf-8"))
+    # 只接收录制时的语言和本场词表。会议元数据不能指定服务地址、外部程序或目录。
+    meta["language"] = cfg["language"] = meta.get("language") or cfg["language"]
+    cfg["vocabulary"] = meta.get("vocabulary", cfg["vocabulary"])
+    started = dt.datetime.fromisoformat(meta["started"].replace("Z", "+00:00")).astimezone()
+    meta["date_text"] = f"{started:%Y-%m-%d %H:%M}"
+    return cfg, meta, started
+
+
+def transcribe(cfg, meta, directory, status):
+    state = transcription.RecognitionState(probe=meta.get("cloud_unavailable", False))
+    system, mic = directory / "system.wav", directory / "mic.wav"
+    duration = max(
+        (wav_samples(p) / SR for p in (system, mic) if p.is_file() and p.stat().st_size >= 44), default=0
+    )
+    theirs = transcription.transcribe_channel(cfg, system, cfg["language"], "对方", status, state)
+    mine = transcription.transcribe_channel(cfg, mic, cfg["language"], "我", status, state)
+    mine = quality.filter_speakers(mine, theirs, state.echo)
+    paras = quality.paragraphs(theirs + mine)
+    engines = {"xai": f"xAI（{cfg['stt_model']}）", "whisper": "本机 Whisper"}
+    asr = "、".join(name for key, name in engines.items() if key in state.engines) or "—"
+    meta["engine_note"] = f"{asr} 识别，{cfg['final_model']} 翻译，{cfg['summary_model']} 生成纪要"
+    log(f"{len(theirs)} + {len(mine)} segments -> {len(paras)} paragraphs, {duration:.0f}s")
+    return paras, duration
+
+
+def prepare_text(cfg, meta, paras, duration, status, transcript):
+    problems = []
+    try:
+        translation.translate_all(cfg, paras, status)
+    except Exception as exc:
+        log(f"translate failed: {config.describe(exc)}")
+        problems.append("翻译")
+    config.atomic_json(transcript, paras)
+
+    summary = ""
+    status.set("running", "写会议纪要")
+    try:
+        stamps = {fmt_time(p["start"]) for p in paras}
+        summary = quality.validate_summary(translation.summarize(cfg, meta, paras, duration), stamps)
+        if not summary.strip():
+            raise ValueError("纪要为空")
+    except Exception as exc:
+        log(f"summary failed: {config.describe(exc)}")
+        problems.append("纪要")
+    return summary, problems
+
+
+def organize(directory):
+    status = Status(directory)
+    cfg, meta, started = read_meeting(directory)
+    status.set("running", "准备中")
+    paras, duration = transcribe(cfg, meta, directory, status)
+    transcript = directory / "transcript.json"
+    config.atomic_json(transcript, paras)
+    if not paras:
+        status.set("failed", "整场都没认出说话声，可能没录到声音")
+        return 1
+    if all(p.get("unclear") for p in paras):
+        status.set("failed", "整场都没听清，录音已保留，联网后可以重新整理")
+        return 1
+
+    summary, problems = prepare_text(cfg, meta, paras, duration, status, transcript)
+    status.set("running", "保存会议记录")
+    if problems:
+        meta["note"] = "待补：" + "、".join(problems)
+    archive.publish(
+        cfg, meta, paras, summary, directory, started, duration, status, partial=bool(problems)
+    )
+    if problems:
+        status.set("failed", "、".join(problems) + "未完成，全文和录音已存好，可重新整理")
+        return 1
+
+    status.set("done", "整理完成")
+    if not cfg["keep_raw"] and os.getenv("MEETING_KEEP_RAW") != "1":
+        try:
+            archive.retire_recording(cfg, directory)
+        except OSError as exc:
+            log(f"raw recording retained: {config.describe(exc)}")
+    return 0
