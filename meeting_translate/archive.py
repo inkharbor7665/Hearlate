@@ -246,9 +246,17 @@ def publish(cfg, meta, paras, summary, directory, started, duration, status, *, 
         folder = reserve_folder(base, meta, started, status.folder)
         status.folder = str(folder)
         status.set("running", "保存已校验的文件")
-        for item in Path(stage).iterdir():
+        data = folder / records.DATA
+        written = data.stat().st_mtime if data.is_file() else None
+        again = meta.get("redo") is True
+        if again and written is not None:
+            shutil.copy2(data, folder / f"会议数据（{dt.datetime.now():%Y%m%d-%H%M%S} 重新识别前）.json")
+        for item in sorted(Path(stage).iterdir(), key=lambda f: f.name == records.DATA):
             dest = folder / item.name
+            if again and item.suffix == ".m4a" and dest.exists():
+                continue  # 再压缩一次只会更差，留着原来那份
             if not partial or not dest.exists():
+                keep_edited(dest, written)
                 item.replace(dest)
 
 

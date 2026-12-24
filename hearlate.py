@@ -41,6 +41,19 @@ def parse(argv):
     sub.add_argument("--name", default="")
     sub.add_argument("--language", default="")
     add("ask", "针对一场会议提问", "folder", "question")
+    sub = add("ask-all", "在全部会议里找答案", "question")
+    sub.add_argument("--days", type=int, default=0, help="只看最近几天")
+    sub = add("digest", "把最近几场会议合成一份汇总")
+    sub.add_argument("--days", type=int, default=7)
+    sub = add("assist", "开会时的帮手", "directory")
+    sub.add_argument("--mode", default="recap", choices=["recap", "reply", "say"])
+    sub.add_argument("--text", default="")
+    sub.add_argument("--minutes", type=int, default=5)
+    sub = add("correct", "改掉认错的词", "folder", "wrong", "right")
+    sub.add_argument("--remember", action="store_true", help="以后的会议也这么改")
+    sub = add("redo", "用存档的录音重新识别", "folder")
+    sub.add_argument("--language", default="")
+    add("mcp", "给 AI 工具用的 MCP 服务，从标准输入读")
     sub = add("summarize", "重写纪要", "folder")
     sub.add_argument("--template", default="")
     sub.add_argument("--instructions", default="")
@@ -60,7 +73,7 @@ def parse(argv):
 
 
 def run(args, listen):
-    from meeting_translate import library, records, templates
+    from meeting_translate import assistant, library, records, templates
 
     match args.command:
         case "list":
@@ -79,6 +92,18 @@ def run(args, listen):
             return {"folder": folder, "note": note}
         case "ask":
             return {"answer": library.ask(args.folder, args.question)}
+        case "ask-all":
+            return assistant.ask_all(args.question, max(0, args.days))
+        case "digest":
+            return assistant.digest(max(1, args.days))
+        case "assist":
+            return {
+                "answer": assistant.assist(args.directory, args.mode, args.text, max(1, args.minutes))
+            }
+        case "correct":
+            return {"changed": library.correct(args.folder, args.wrong, args.right, args.remember)}
+        case "redo":
+            return {"folder": str(library.redo(args.folder, args.language, listen))}
         case "summarize":
             return {"summary": library.summarize(args.folder, args.template, args.instructions)}
         case "translate":
@@ -104,6 +129,12 @@ def main(argv=None):
             emit("progress", message=message, percent=int(percent[1]) if percent else None)
 
     args = parse(argv)
+    if args.command == "mcp":
+        from meeting_translate import mcp
+
+        with contextlib.redirect_stdout(sys.stderr):
+            mcp.serve(out=out)
+        return 0
     try:
         with contextlib.redirect_stdout(sys.stderr):  # 日志不能混进 JSON
             result = run(args, listen)

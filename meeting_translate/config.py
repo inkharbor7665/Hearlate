@@ -34,10 +34,22 @@ def load_config() -> dict:
             raise ValueError(f"配置项 {key} 无效")
     if not all(isinstance(v, str) for v in cfg["customer_glossaries"].values()):
         raise ValueError("词库内容必须是字符串")
+    if not all(isinstance(v, str) for v in cfg["replacements"].values()):
+        raise ValueError("改错词的对照表必须是字符串")
     if not all(isinstance(v, str) for v in cfg["exports"]):
         raise ValueError("导出格式必须是字符串列表")
     providers.validate(cfg)
     return cfg
+
+
+def save_setting(key, value):
+    """只改一项，其余原样保留。配置文件坏了就报错，不拿默认值盖掉。"""
+    path = app_dir() / "config.json"
+    values = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if not isinstance(values, dict):
+        raise ValueError("config.json 顶层必须是对象")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_json(path, {**values, key: value})
 
 
 def local_packages() -> Path:

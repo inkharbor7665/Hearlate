@@ -7,7 +7,7 @@ import os
 import time
 from pathlib import Path
 
-from . import archive, config, providers, quality, transcription, translation
+from . import archive, cloud, config, fixes, providers, quality, transcription, translation
 from .audio import SR, wav_samples
 from .config import report as log
 from .quality import fmt_time
@@ -78,6 +78,9 @@ def transcribe(cfg, meta, directory, status):
     mine = transcription.transcribe_channel(cfg, mic, cfg["language"], "我", status, state)
     mine = quality.filter_speakers(mine, theirs, state.echo)
     paras = quality.paragraphs(theirs + mine)
+    fix = fixes.compile_table(cfg["replacements"])
+    for p in paras:
+        p["text"] = fix(p["text"])
     if meta.get("source") == "import":  # 导入的文件不分你我
         for p in paras:
             p["speaker"] = p["speaker"].replace("对方", "发言人")
@@ -134,6 +137,7 @@ def organize(directory, listen=None):
     status = Status(directory, listen)
     cfg, meta, started = read_meeting(directory)
     status.set("running", "准备中")
+    cloud.USAGE.clear()
     paras, duration = transcribe(cfg, meta, directory, status)
     transcript = directory / "transcript.json"
     config.atomic_json(transcript, paras)
@@ -145,9 +149,15 @@ def organize(directory, listen=None):
         return 1
 
     summary, problems = prepare_text(cfg, meta, paras, duration, status, transcript)
+    if problems and meta.get("redo"):  # 原来那份是完整的，不拿半成品去换
+        status.set("failed", "、".join(problems) + "未完成")
+        return 1
+    if summary and not meta.get("name") and cfg["auto_title"]:
+        meta["name"] = translation.title(cfg, summary)
     status.set("running", "保存会议记录")
     if problems:
         meta["note"] = "待补：" + "、".join(problems)
+    meta["usage"] = cloud.USAGE.report()
     archive.publish(
         cfg, meta, paras, summary, directory, started, duration, status, partial=bool(problems)
     )

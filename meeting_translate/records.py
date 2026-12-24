@@ -30,6 +30,7 @@ def build(meta, paras, summary, started, duration):
         "note": meta.get("note", ""),
         "template": meta.get("template", "general"),
         "speakers": meta.get("speakers", {}),
+        "usage": meta.get("usage", {}),
         "summary": summary,
         "paragraphs": [{k: p[k] for k in KEEP if k in p} for p in paras],
     }
@@ -56,7 +57,7 @@ def save(folder, meeting):
     atomic_json(Path(folder) / DATA, meeting)
 
 
-def _seconds(stamp):
+def seconds(stamp):
     return float(sum(int(x) * 60**i for i, x in enumerate(reversed(stamp.split(":")))))
 
 
@@ -70,7 +71,7 @@ def _from_text(folder):
     paras = []
     for line in lines[1:]:
         if m := _LINE.match(line):
-            paras.append({"start": _seconds(m[1]), "end": 0.0, "speaker": m[2], "text": m[3], "zh": ""})
+            paras.append({"start": seconds(m[1]), "end": 0.0, "speaker": m[2], "text": m[3], "zh": ""})
         elif line.startswith("　　") and paras and not line.startswith("　　【"):
             paras[-1]["zh"] = line.strip()
     for p, after in zip(paras, [*paras[1:], None], strict=True):
@@ -82,7 +83,7 @@ def _from_text(folder):
         "name": "　".join(head[:-2]) if len(head) >= 3 else folder.name,
         "started": date.replace(" ", "T") + ":00" if date else "",
         "date_text": date,
-        "duration": _seconds(head[-1].removeprefix("时长 ")) if len(head) >= 3 else 0.0,
+        "duration": seconds(head[-1].removeprefix("时长 ")) if len(head) >= 3 else 0.0,
         "language": "auto",
         "target_language": "zh-Hans",
         "engine_note": "",

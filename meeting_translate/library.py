@@ -1,5 +1,6 @@
 """整理好之后的操作：导入录音、改名、换译文、重写纪要、提问、检查服务。界面和命令行共用。"""
 
+import contextlib
 import datetime as dt
 import json
 import shutil
@@ -11,7 +12,19 @@ from pathlib import Path
 
 import numpy as np
 
-from . import archive, cloud, config, exports, pipeline, providers, quality, records, speech, translation
+from . import (
+    archive,
+    cloud,
+    config,
+    exports,
+    fixes,
+    pipeline,
+    providers,
+    quality,
+    records,
+    speech,
+    translation,
+)
 from .audio import AFCONVERT, SR
 from .config import UserError
 
@@ -111,6 +124,7 @@ def show(folder):
     folder = records.locate(folder)
     meeting = records.load(folder)
     detail = {k: meeting[k] for k in ("engine_note", "template", "speakers")}
+    detail["usage"] = meeting.get("usage", {})
     detail["summary"] = records.shown(meeting)["summary"]
     detail["paragraphs"] = [
         {
@@ -152,6 +166,121 @@ def rename(folder, speakers=None, name=None):
         meeting["name"] = name.strip()[:100]
     archive.rewrite(folder, meeting, config.load_config()["exports"])
     return folder
+
+
+def correct(folder, wrong, right, remember=False):
+    """把认错的词在这场会议里全部改掉。remember 表示以后的会议也这么改。返回改了几段。"""
+    folder = records.locate(folder)
+    if not wrong.strip():
+        raise UserError("请填要改的词")
+    fix = fixes.compile_table({wrong: right})
+    meeting = records.load(folder)
+    count = 0
+    for p in meeting["paragraphs"]:
+        old = (p["text"], p.get("zh", ""))
+        p["text"] = fix(p["text"])
+        if "zh" in p:
+            p["zh"] = fix(p["zh"])
+        count += old != (p["text"], p.get("zh", ""))
+    summary = fix(meeting["summary"])
+    if count or summary != meeting["summary"]:
+        meeting["summary"] = summary
+        archive.rewrite(folder, meeting, config.load_config()["exports"])
+    if remember:
+        table = {**config.load_config()["replacements"], wrong.strip(): right.strip()}
+        config.save_setting("replacements", table)
+    return count
+
+
+def redo(folder, language="", listen=None):
+    """用存档里的录音重新识别、翻译和写纪要，比如换了识别服务，或者当时选错了语言。
+
+    原来的会议数据另存一份，录音不动。录音是压缩过的，效果会比第一次用原始录音略差。
+    没有全部做完时不动原来的记录，可以像普通录音一样重试。
+    """
+    folder = records.locate(folder)
+    meeting = records.load(folder)
+    if language and language != "auto" and language not in providers.LANGUAGE_NAMES:
+        raise UserError("会议语言无效")
+    if not (folder / "录音.m4a").is_file():
+        raise UserError("这场会议没有留下录音")
+    cfg = config.load_config()
+    imported = any(p["speaker"].startswith("发言人") for p in meeting["paragraphs"])
+    with tempfile.TemporaryDirectory(dir=config.app_dir(), prefix=".redo-") as stage:
+        if listen:
+            listen("running", "读取录音")
+        raw, ready = Path(stage, "raw.wav"), Path(stage, "meeting")
+        ready.mkdir(mode=0o700)
+        command = [AFCONVERT, "-f", "WAVE", "-d", f"LEI16@{SR}", str(folder / "录音.m4a"), str(raw)]
+        try:
+            subprocess.run(command, check=True, capture_output=True, timeout=3600)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise UserError("录音打不开，可能已经损坏") from exc
+        # 左声道是麦克风，右声道是电脑里的声音，见 archive.export_audio
+        _split_stereo(raw, None if imported else ready / "mic.wav", ready / "system.wav")
+        meta = {
+            "name": meeting["name"],
+            "started": meeting["started"]
+            or dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "language": language or meeting["language"],
+            "target_language": meeting["target_language"],
+            "summary_template": meeting["template"],
+            "vocabulary": cfg["vocabulary"],
+            "redo": True,
+            # 重新识别后「对方 1」不一定还是同一个人，只有不编号的名字能沿用
+            "speakers": {k: v for k, v in meeting["speakers"].items() if k in ("我", "对方")},
+            **({"source": "import"} if imported else {}),
+        }
+        (ready / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        directory = _place(ready, "重新识别")
+    status = pipeline.Status(directory)
+    status.folder = str(folder)
+    status.set("running", "准备中")
+    code, status = _organize(directory, listen)
+    if code != 0:
+        raise UserError(status["message"] + "。原来的记录没有改动")
+    return folder
+
+
+def _organize(directory, listen):
+    try:
+        code = pipeline.main(str(directory), listen)
+    except Exception as exc:  # 不能让状态一直停在「整理中」
+        reason = str(exc) if isinstance(exc, UserError) else f"整理程序出错（{type(exc).__name__}）"
+        pipeline.Status(directory).set("failed", reason)
+        raise
+    return code, json.loads(pipeline.status_path(directory).read_text(encoding="utf-8"))
+
+
+def _split_stereo(source, left, right):
+    with wave.open(str(source), "rb") as r:
+        if (r.getnchannels(), r.getsampwidth(), r.getframerate()) != (2, 2, SR):
+            raise UserError("录音格式不对，不能重新识别")
+        with contextlib.ExitStack() as files:
+            out = []
+            for path in (left, right):
+                w = files.enter_context(wave.open(str(path), "wb")) if path else None
+                if w:
+                    w.setparams((1, 2, SR, 0, "NONE", "NONE"))
+                out.append(w)
+            while block := r.readframes(60 * SR):
+                both = np.frombuffer(block, dtype="<i2").reshape(-1, 2)
+                for channel, w in enumerate(out):
+                    if w:
+                        w.writeframes(both[:, channel].tobytes())
+
+
+def _place(ready, label):
+    """放进录音目录，撞名时加编号。"""
+    base = config.app_dir() / "录制中"
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stem = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{label}"
+    index, directory = 1, base / stem
+    while directory.exists():
+        index += 1
+        directory = base / f"{stem}{index}"
+    ready.rename(directory)
+    return directory
 
 
 def summarize(folder, template="", instructions=""):
@@ -270,8 +399,7 @@ def import_file(source, name="", language="", listen=None):
         raise UserError("会议语言无效")
     cfg = config.load_config()
     started = dt.datetime.fromtimestamp(source.stat().st_mtime).astimezone()
-    base = config.app_dir() / "录制中"
-    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    config.app_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
     # 先在旁边转换，成功后才放进录音目录，免得留下打不开的半成品
     with tempfile.TemporaryDirectory(dir=config.app_dir(), prefix=".import-") as stage:
         if listen:
@@ -288,14 +416,8 @@ def import_file(source, name="", language="", listen=None):
             "source": "import",
         }
         (ready / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        directory = base / f"{dt.datetime.now():%Y%m%d-%H%M%S}-导入"
-        index = 1
-        while directory.exists():
-            index += 1
-            directory = base / f"{dt.datetime.now():%Y%m%d-%H%M%S}-导入{index}"
-        ready.rename(directory)
-    code = pipeline.main(str(directory), listen)
-    status = json.loads(pipeline.status_path(directory).read_text(encoding="utf-8"))
+        directory = _place(ready, "导入")
+    code, status = _organize(directory, listen)
     if code != 0 and not status.get("folder"):
         raise UserError(status["message"])
     return status["folder"], status["message"] if code else ""

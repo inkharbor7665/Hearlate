@@ -302,7 +302,9 @@ def transcribe(cfg, audio, language, timeout=120, retries=1, stage="final"):
 
     def call():
         try:
-            return adapter(cfg, endpoint, key, audio, language or "auto", timeout)
+            words = adapter(cfg, endpoint, key, audio, language or "auto", timeout)
+            cloud.USAGE.add_audio(endpoint, len(audio) / SR)
+            return words
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ValueError("云端返回的内容不完整") from exc
 

@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -86,6 +87,45 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirect)
 
 
+class Usage:
+    """这场会议在每家用了多少：识别多少秒，读写多少 token。各家价格常变，所以只记用量，不算钱。"""
+
+    def __init__(self):
+        self.lock, self.audio, self.tokens = threading.Lock(), {}, {}
+
+    def clear(self):
+        with self.lock:
+            self.audio, self.tokens = {}, {}
+
+    def add_audio(self, endpoint, seconds):
+        name = f"{endpoint.name} · {endpoint.model}"
+        with self.lock:
+            self.audio[name] = self.audio.get(name, 0) + seconds
+
+    def add_tokens(self, endpoint, reply):
+        usage = reply.get("usage") if isinstance(reply, dict) else None
+        if not isinstance(usage, dict):
+            return
+        read = usage.get("prompt_tokens", usage.get("input_tokens"))
+        wrote = usage.get("completion_tokens", usage.get("output_tokens"))
+        name = f"{endpoint.name} · {endpoint.model}"
+        with self.lock:
+            before = self.tokens.get(name, [0, 0])
+            self.tokens[name] = [
+                old + (new if isinstance(new, int) else 0)
+                for old, new in zip(before, (read, wrote), strict=True)
+            ]
+
+    def report(self):
+        with self.lock:
+            return {
+                "audio_seconds": {k: round(v, 1) for k, v in self.audio.items()},
+                "tokens": {k: {"input": a, "output": b} for k, (a, b) in self.tokens.items()},
+            }
+
+
+USAGE = Usage()
+
 # ---------------------------------------------------------------- 翻译和纪要
 
 
@@ -130,6 +170,11 @@ def chat_text(endpoint, reply):
     return value
 
 
+def _read(endpoint, reply):
+    USAGE.add_tokens(endpoint, reply)  # 回答不能用也照样计费，先记下来
+    return chat_text(endpoint, reply)
+
+
 def ask(endpoint, messages, *, timeout, retries, json_mode, thinking, max_tokens):
     if not endpoint.model:
         raise PermanentError(f"请先为 {endpoint.name} 选择模型")
@@ -149,7 +194,7 @@ def ask(endpoint, messages, *, timeout, retries, json_mode, thinking, max_tokens
         )
         data = json.dumps(body).encode()
         return _with_retries(
-            lambda: chat_text(endpoint, fetch(url, headers, data, timeout=timeout)), retries
+            lambda: _read(endpoint, fetch(url, headers, data, timeout=timeout)), retries
         )
 
     try:

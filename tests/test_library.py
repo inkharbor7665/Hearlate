@@ -8,8 +8,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import Mock, patch
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
@@ -22,7 +25,9 @@ from meeting_translate import (  # noqa: E402
     cloud,
     config,
     exports,
+    fixes,
     library,
+    mcp,
     records,
     templates,
     translation,
@@ -289,7 +294,198 @@ class TestImport(Case):
         code, out = self.cli("import", str(bad))
         self.assertEqual((code, out[-1]["type"]), (1, "error"))
         self.assertIn("读不了这个文件", out[-1]["message"])
-        self.assertEqual(list((self.home / "录制中").iterdir()), [])
+        self.assertEqual(list(self.home.glob("录制中/*")), [])
+        self.assertEqual(list(self.home.glob(".import-*")), [])
+
+    def test_recognise_again(self):
+        """换服务重新识别：录音和旧数据留着，没做完时原来的记录一个字都不动。"""
+        folder = self.meeting(summary="## 旧纪要\n- [00:00] 旧的")
+        records.save(folder, {**records.load(folder), "speakers": {"对方": "王经理", "对方 1": "李"}})
+        source = self.speech_file()
+        library._to_wav(source, self.home / "talk.wav")
+        with wave.open(str(self.home / "talk.wav")) as r:
+            sound = np.frombuffer(r.readframes(r.getnframes()), dtype="<i2")
+        rec = self.home / "rec"
+        rec.mkdir()
+        for name, data in (("system.wav", sound), ("mic.wav", np.zeros_like(sound))):
+            with wave.open(str(rec / name), "wb") as w:
+                w.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+                w.writeframes(data.tobytes())
+        archive.export_audio(str(rec), str(folder / "录音.m4a"))
+        audio, before = (folder / "录音.m4a").read_bytes(), (folder / records.DATA).read_bytes()
+
+        self.server.replies["/audio/transcriptions"] = {"text": "The new price is 30 dollars."}
+        self.server.replies["/chat/completions"] = (500, {"error": "down"})
+        files = sorted(f.name for f in folder.iterdir())
+        code, out = self.cli("redo", str(folder), "--language", "en")
+        self.assertEqual(code, 1)
+        self.assertIn("原来的记录没有改动", out[-1]["message"])
+        self.assertEqual((folder / records.DATA).read_bytes(), before)
+        self.assertEqual(sorted(f.name for f in folder.iterdir()), files)
+
+        def chat(sent):
+            system = json.loads(sent["body"])["messages"][0]["content"]
+            text = (
+                "## 新纪要\n- [00:00] 新的" if "会议记录员" in system else '{"t":["新价格 30 美元。"]}'
+            )
+            return {**chat_reply(text), "usage": {"prompt_tokens": 100, "completion_tokens": 7}}
+
+        self.server.replies["/chat/completions"] = chat
+        code, out = self.cli("redo", str(folder), "--language", "en")
+        self.assertEqual((code, out[-1].get("folder")), (0, str(folder)), out[-1])
+        meeting = records.load(folder)
+        self.assertEqual([p["text"] for p in meeting["paragraphs"]], ["The new price is 30 dollars."])
+        self.assertEqual((meeting["name"], meeting["speakers"]), ("周会", {"对方": "王经理"}))
+        self.assertIn("王经理", (folder / "全文.txt").read_text(encoding="utf-8"))
+        self.assertEqual((folder / "录音.m4a").read_bytes(), audio)
+        (old,) = folder.glob("会议数据（*重新识别前）.json")
+        self.assertEqual(old.read_bytes(), before)
+        usage = library.show(folder)["usage"]
+        self.assertEqual(list(usage["tokens"].values()), [{"input": 200, "output": 14}])
+        (heard,) = usage["audio_seconds"].values()
+        self.assertGreater(heard, 1)
+
+    def test_title_from_summary(self):
+        cfg = config.load_config()
+        for reply, wanted in (("「跟王经理谈报价」\n", "跟王经理谈报价"), ("长" * 80, ""), ("", "")):
+            self.server.replies["/chat/completions"] = chat_reply(reply)
+            self.assertEqual(translation.title(cfg, "## 纪要"), wanted)
+
+
+class TestFixes(Case):
+    def test_whole_words_and_no_chaining(self):
+        fix = fixes.compile_table(
+            {"art": "Art", "hear late": "Hearlate", "小明": "晓明", "晓明": "错", "": "x"}
+        )
+        self.assertEqual(fix("start art, Hear  Late 小明"), "start Art, Hearlate 晓明")
+        self.assertEqual(fixes.compile_table({})("原样"), "原样")
+        self.assertEqual(fixes.compile_table({"C++": "Cpp"})("用c++写"), "用Cpp写")
+
+    def test_correct_a_meeting_and_remember(self):
+        folder = self.meeting(summary="## 讨论了什么\n- [00:00] 价格 20 美元")
+        code, out = self.cli("correct", str(folder), "USD", "美金", "--remember")
+        self.assertEqual((code, out[-1]["changed"]), (0, 1))
+        self.assertIn("20 美金", records.load(folder)["paragraphs"][0]["text"])
+        self.assertIn("20 美金", (folder / "全文.txt").read_text(encoding="utf-8"))
+        cfg = config.load_config()
+        self.assertEqual(cfg["replacements"], {"USD": "美金"})
+        self.assertEqual(cfg["chat_base_url"], self.server.url)  # 别的设置没动
+
+
+class TestAssistant(Case):
+    def test_ask_all_cites_real_lines_only(self):
+        self.meeting("旧会", day=1)
+        self.meeting("新会", day=2)
+        text = "报价 20 美元 [1|00:00]，旧的也是 [2|00:00] [1|00:00]，编的 [1|59:59] [9|00:00]"
+        self.server.replies["/chat/completions"] = chat_reply(text)
+        code, out = self.cli("ask-all", "报价多少")
+        self.assertEqual(code, 0, out)
+        done = out[-1]
+        self.assertEqual(done["answer"].count("[1]"), 2)
+        self.assertEqual(done["answer"].count("出处待核实"), 2)
+        self.assertEqual(
+            [(s["name"], s["start"]) for s in done["sources"]], [("新会", 0.0), ("旧会", 0.0)]
+        )
+        sent = self.server.json()["messages"][1]["content"]
+        self.assertLess(sent.index("# 会议 1：新会"), sent.index("[1|00:00] 对方 1：The price"))
+
+    def test_old_meetings_are_left_out(self):
+        self.meeting()
+        code, out = self.cli("ask-all", "报价", "--days", "1")
+        self.assertEqual((code, out[-1]["message"]), (1, "这段时间没有会议记录"))
+        self.assertEqual(self.server.requests, [])
+
+    def test_digest(self):
+        self.meeting("第一次", day=1)
+        self.meeting("第二次", summary="", day=2)
+        self.server.replies["/chat/completions"] = chat_reply("## 做出的决定\n- 定了 [1|00:00]")
+        code, out = self.cli("digest", "--days", "40000")
+        self.assertEqual((code, out[-1]["sources"][0]["name"]), (0, "第一次"), out)
+        sent = self.server.json()["messages"][1]["content"]
+        self.assertIn("- [1|00:00] 对方 1 报价", sent)  # 有纪要的用纪要
+        self.assertIn("[2|00:00] 对方 1：The price", sent)  # 没有的用原文
+
+    def test_help_during_a_meeting(self):
+        folder = self.home / "录制中" / "now"
+        folder.mkdir(parents=True)
+        rows = [
+            {"start": 0, "end": 2, "text": "long ago", "zh": ""},
+            {"start": 900, "end": 902, "text": "Can you confirm?", "zh": "能确认吗？"},
+        ]
+        body = "\n".join(json.dumps(r) for r in rows) + '\n{"start": 903, "te'  # 最后一行没写完
+        (folder / "live.jsonl").write_text(body)
+        self.server.replies["/chat/completions"] = chat_reply("他在等你确认。")
+        code, out = self.cli("assist", str(folder))
+        self.assertEqual((code, out[-1]["answer"]), (0, "他在等你确认。"))
+        sent = self.server.json()["messages"][1]["content"]
+        self.assertIn("Can you confirm?（能确认吗？）", sent)
+        self.assertNotIn("long ago", sent)
+        self.cli("assist", str(folder), "--mode", "say", "--text", "可以，下周给")
+        self.assertIn("可以，下周给", self.server.json()["messages"][1]["content"])
+        self.assertEqual(self.cli("assist", str(folder), "--mode", "say")[0], 1)
+        self.assertEqual(self.cli("assist", str(self.home))[1][-1]["message"], "没有正在进行的会议")
+
+
+class TestMCP(Case):
+    def ask(self, method, meta=True, **params):
+        if meta:
+            params["_meta"] = {mcp.VERSION_KEY: "2026-07-28"}
+        return mcp.respond({"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
+
+    def call(self, name, **arguments):
+        result = self.ask("tools/call", name=name, arguments=arguments)["result"]
+        return result["content"][0]["text"], result["isError"]
+
+    def test_both_protocol_generations(self):
+        found = self.ask("server/discover")["result"]
+        self.assertEqual((found["supportedVersions"], found["resultType"]), (["2026-07-28"], "complete"))
+        old = self.ask("initialize", meta=False, protocolVersion="2025-06-18")["result"]
+        self.assertEqual(old["protocolVersion"], "2025-06-18")
+        newer = self.ask("initialize", meta=False, protocolVersion="2099-01-01")["result"]
+        self.assertEqual(newer["protocolVersion"], "2025-11-25")
+        self.assertIsNone(mcp.respond({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        bad = mcp.respond(
+            {"id": 1, "method": "tools/list", "params": {"_meta": {mcp.VERSION_KEY: "1900-01-01"}}}
+        )
+        self.assertEqual(bad["error"]["code"], -32022)
+        self.assertEqual(self.ask("resources/list")["error"]["code"], -32601)
+        self.assertEqual(self.ask("tools/call", name="rm")["error"]["code"], -32602)
+
+    def test_tools(self):
+        folder = self.meeting()
+        self.meeting("月会", summary="", day=5)
+        text, _ = self.call("list_meetings")
+        self.assertLess(text.index("月会"), text.index("周会"))
+        self.assertNotIn(str(self.home), text)  # 不把本机路径给对方
+        self.assertNotIn("月会", self.call("list_meetings", until="2026-01-02")[0])
+        self.assertIn(f"编号：{folder.name}", self.call("search_meetings", query="usd price")[0])
+        self.assertIn("报价", self.call("read_meeting", meeting=folder.name)[0])
+        self.assertIn(
+            "[00:31] 我：好的。", self.call("read_meeting", meeting=folder.name, part="transcript")[0]
+        )
+        with patch.object(mcp, "PAGE", 30):
+            first, _ = self.call("read_meeting", meeting=folder.name, part="transcript")
+            self.assertIn("from_time=00:03", first)
+        for bad in ({"meeting": "../x"}, {"meeting": "没有"}, {}, {"meeting": folder.name, "part": "x"}):
+            self.assertTrue(self.call("read_meeting", **bad)[1], bad)
+        self.assertTrue(self.call("list_meetings", limit=0)[1])
+
+    def test_over_a_pipe(self):
+        lines = [
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            {"method": "notifications/cancelled"},
+        ]
+        done = subprocess.run(
+            [sys.executable, "-IB", str(ROOT / "hearlate.py"), "mcp"],
+            input="\n".join(map(json.dumps, lines)) + "\nnot json\n",
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        replies = [json.loads(line) for line in done.stdout.splitlines()]
+        self.assertEqual([t["name"] for t in replies[0]["result"]["tools"]], list(mcp.CALLS))
+        self.assertEqual((len(replies), replies[1]["error"]["code"]), (2, -32700))
 
 
 if __name__ == "__main__":

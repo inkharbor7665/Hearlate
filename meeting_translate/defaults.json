@@ -18,8 +18,10 @@
   "meeting_context": "",
   "vocabulary": "",
   "customer_glossaries": {},
+  "replacements": {},
   "summary_template": "general",
   "summary_instructions": "",
+  "auto_title": true,
   "exports": [
     "srt",
     "md"
