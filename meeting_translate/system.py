@@ -14,9 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
+from . import audio as pcm
 from . import cloud, providers
 from .audio import SR
-from .config import UserError
+from .config import UserError, describe, log
 
 
 class NotReady(UserError, cloud.PermanentError):
@@ -84,15 +85,64 @@ def install(language, listen=None):
     return last
 
 
-def transcribe(audio, language, vocabulary="", timeout=120):
-    """返回带时间的词，格式和云端识别一样。"""
-    samples = (np.clip(np.asarray(audio, dtype=np.float32), -1, 1) * 32767).astype("<i2")
+SURE = 0.7  # 猜语言的把握。实测真人说话在 0.75 以上，杂音和倒放的声音在 0.6 以下
+
+
+def _file(samples, language, vocabulary, timeout):
     with tempfile.TemporaryDirectory(prefix="hearlate-") as folder:
         path = Path(folder, "audio.wav")
         with wave.open(str(path), "wb") as w:
             w.setparams((1, 2, SR, 0, "NONE", "NONE"))
-            w.writeframes(samples.tobytes())
-        words = _run("file", language or "auto", str(path), vocabulary=vocabulary, timeout=timeout)[
-            "words"
-        ]
-    return [{"text": w["text"], "start": float(w["start"]), "end": float(w["end"])} for w in words]
+            w.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+        return _run("file", language or "auto", str(path), vocabulary=vocabulary, timeout=timeout)
+
+
+def _hits(w, a, b):
+    return w["start"] < b and w["end"] > a
+
+
+def _tidy(found, offset=0.0):
+    return [
+        {"text": w["text"], "start": offset + float(w["start"]), "end": offset + float(w["end"])}
+        for w in found
+    ]
+
+
+def _seconds(words):
+    return sum(w["end"] - w["start"] for w in words)
+
+
+def _guess(audio, chunks, vocabulary, timeout):
+    """让系统自己猜语言，逐段再认一次。把握够大才采用，免得把杂音当成话。返回（起点，终点，语言，词）。"""
+    for a, b in chunks:
+        try:
+            found = _file(audio[int(a * SR) : int(b * SR)], "auto", vocabulary, timeout)
+        except (OSError, ValueError, KeyError, UserError, subprocess.SubprocessError) as exc:
+            log("finalize", f"system speech second look failed: {describe(exc)}")
+            return
+        said = "".join(w["text"] for w in found["words"])
+        if found.get("sure", 0) >= SURE and sum(c.isalpha() for c in said) >= 4:
+            yield a, b, found.get("language"), _tidy(found["words"], a)
+
+
+def transcribe(audio, language, vocabulary="", timeout=120):
+    """返回带时间的词，格式和云端识别一样。
+
+    说的不是所选语言时，系统识别多半一声不响地什么都不给，偶尔给几个乱拼的词。所以有人说话却没字的地方，
+    用已装的其他语言再试；要是大半段都是别的语言，原来那几个词也重新认。
+    """
+    audio = np.asarray(audio, dtype=np.float32)
+    words = _tidy(_file(audio, language, vocabulary, timeout)["words"])
+    regions = [r for r in pcm.speech_regions(audio) if r[1] - r[0] >= 1.2]
+    empty = [r for r in regions if not any(_hits(w, *r) for w in words)]
+    more, other = [], []
+    for _, _, spoken, found in _guess(audio, pcm.group_chunks(empty, audio), vocabulary, timeout):
+        more += found
+        if spoken != language:
+            other += found
+    if words and _seconds(other) > _seconds(words):
+        rest = [r for r in regions if r not in empty]
+        for a, b, spoken, found in _guess(audio, pcm.group_chunks(rest, audio), vocabulary, timeout):
+            if spoken != language:
+                words = [w for w in words if not _hits(w, a, b)] + found
+    return sorted(words + more, key=lambda w: w["start"])

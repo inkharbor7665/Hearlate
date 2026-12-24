@@ -35,6 +35,16 @@ class RecognitionState:
     failures: int = 0
     echo: list = field(default_factory=list)
     engines: set[str] = field(default_factory=set)
+    blank: dict[str, tuple[float, float]] = field(default_factory=dict)  # 有声音没认出字的秒数、总秒数
+
+    def warning(self):
+        """一大半都没认出字，多半是语言选错了，要告诉用户。"""
+        found = [
+            f"{who}有 {max(1, round(lost / 60))} 分钟有声音但没认出字"
+            for who, (lost, total) in self.blank.items()
+            if lost >= 60 and lost >= 0.4 * total
+        ]
+        return "、".join(found) + "，如果说的是别的语言，可以换语言重新识别" if found else ""
 
 
 class Recognized:
@@ -96,7 +106,6 @@ def cloud_failure(exc, name):
 
 
 def transcribe_channel(cfg, path, language, speaker, status, state):
-    label = speaker
     if not os.path.exists(path) or os.path.getsize(path) <= 44:
         return []
     audio = pcm.read_wav(path)
@@ -127,6 +136,17 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     log(f"{speaker}: {len(audio) / SR:.0f}s audio, {len(regions)} regions, {total:.0f}s speech")
     if not regions:
         return []
+    out = recognize(cfg, path, audio, regions, language, speaker, status, state)
+    lost = sum(b - a for a, b in regions if not any(s["start"] < b and s["end"] > a for s in out))
+    state.blank[speaker] = (lost, total)
+    if lost >= 5:
+        log(f"{speaker}: {lost:.0f}s of {total:.0f}s has sound but no text")
+    return out
+
+
+def recognize(cfg, path, audio, regions, language, speaker, status, state):
+    """认一路声音里说话的部分。云端没认成的，由本机补。"""
+    label = speaker
     endpoint = providers.speech(cfg)
     only_local = endpoint.api == "local"
     if only_local and not local.installed():

@@ -290,6 +290,15 @@ class TestCloudPieces(unittest.TestCase):
         self.assertEqual(self.local.call_args.args[0], "system")
         self.assertEqual(self.state.engines, {"cloud", "system"})
 
+    def test_mostly_blank_track_is_reported(self):
+        self.plan = {3: [[]], 2: [[]]}  # 云端说这两段没有字：留空，不用本机补
+        self.assertEqual([s["text"] for s in self.run_channel()], ["olá."])
+        self.local.assert_not_called()
+        self.assertEqual(self.state.blank, {"我": (5.0, 6.0)})
+        self.assertEqual(self.state.warning(), "")  # 几秒钟的不用说
+        self.state.blank = {"对方": (70, 1000), "我": (150, 200)}
+        self.assertTrue(self.state.warning().startswith("我有 2 分钟有声音但没认出字，"))
+
     def test_one_piece_fails_only_that_piece_local(self):
         self.plan = {2: [TimeoutError(), TimeoutError()]}
         out = self.run_channel()

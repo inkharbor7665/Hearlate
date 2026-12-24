@@ -536,6 +536,18 @@ class TestAssistant(Case):
         self.assertEqual(self.cli("assist", str(self.home))[1][-1]["message"], "没有正在进行的会议")
 
 
+class TestPending(unittest.TestCase):
+    def test_only_the_finished_part_is_cleared(self):
+        for note, left in (
+            ("待补：纪要", ""),
+            ("待补：翻译、纪要；我有 2 分钟没认出字", "待补：翻译；我有 2 分钟没认出字"),
+            ("待补：纪要；其他", "其他"),
+            ("我有 2 分钟没认出字", "我有 2 分钟没认出字"),
+            ("", ""),
+        ):
+            self.assertEqual(library._settled(note, "纪要"), left)
+
+
 class TestNotes(Case):
     def test_reads_only_whole_lines(self):
         good = [{"at": 31.5, "text": " 要问\n交期 "}, {"at": 2, "text": ""}]

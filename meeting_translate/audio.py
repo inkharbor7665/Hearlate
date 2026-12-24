@@ -29,7 +29,9 @@ def wav_samples(path):
 
 def read_wav(path):
     n = wav_samples(path)
-    return np.fromfile(path, dtype="<i2", count=n, offset=44).astype(np.float32) / 32768.0
+    audio = np.fromfile(path, dtype="<i2", count=n, offset=44).astype(np.float32)
+    audio /= 32768.0  # 原地算，长会议少占一半内存
+    return audio
 
 
 def frame_db(audio):
@@ -38,8 +40,13 @@ def frame_db(audio):
     if n == 0:
         return np.zeros(0, dtype=np.float32)
     x = audio[: n * FRAME].reshape(n, FRAME)
-    rms = np.sqrt(np.mean(x * x, axis=1) + 1e-12)
-    return 20 * np.log10(rms + 1e-10)
+    out = np.empty(n, dtype=np.float32)
+    step = 20000  # 分段算，两小时的录音不用再占一份同样大的内存
+    for i in range(0, n, step):
+        part = x[i : i + step]
+        rms = np.sqrt(np.mean(part * part, axis=1) + 1e-12)
+        out[i : i + step] = 20 * np.log10(rms + 1e-10)
+    return out
 
 
 def speech_threshold(db_history):

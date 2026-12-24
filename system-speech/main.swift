@@ -4,10 +4,10 @@
 //   HearlateSpeech check <语言>          查语音包：{"status":"installed","locale":"pt-BR"}
 //   HearlateSpeech list                  列出支持的语言：{"languages":{"en":"installed","pt":"supported"}}
 //   HearlateSpeech install <语言>        下载语音包，边下边报 {"progress":0.4}
-//   HearlateSpeech file <语言> <WAV>     认一个文件：{"words":[{"text","start","end"}]}
+//   HearlateSpeech file <语言> <WAV>     认一个文件：{"language","sure","words":[{"text","start","end"}]}
 //   HearlateSpeech live <语言>           从标准输入收 16kHz 单声道 float32，事件格式和 live_worker.py 一样
 //
-// file 和 live 的语言可以写 auto，在已经装好的几种里猜。
+// file 和 live 的语言可以写 auto，在已经装好的几种里猜，sure 是猜的把握，0 到 1。
 // 词表放在环境变量 MEETING_VOCAB。退出码：2 用法不对，3 不支持这种语言，4 没装语音包，1 其他错误。
 
 import AVFoundation
@@ -124,12 +124,12 @@ func buffer(_ samples: [Int16]) -> AVAudioPCMBuffer? {
 }
 
 /// 系统识别要先定语言。没指定时，拿开头一小段让已装的几种语言各认一遍，挑把握最高的。
-func guess(_ samples: [Int16]) async throws -> String {
+func guess(_ samples: [Int16]) async throws -> (language: String, score: Double) {
     let installed = Set(await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) })
     let candidates = regions.filter { installed.contains($0.value) }.keys.sorted()
     guard candidates.count > 1 else {
         guard let only = candidates.first else { throw Stop(code: 4, message: "not installed") }
-        return only
+        return (only, (try? await confidence(only, samples)) ?? 0)
     }
     var best = (language: "", score: -1.0)
     for language in candidates {
@@ -138,7 +138,7 @@ func guess(_ samples: [Int16]) async throws -> String {
         if score > best.score { best = (language, score) }
     }
     guard best.score >= 0 else { throw Stop(code: 4, message: "not installed") }
-    return best.language
+    return best
 }
 
 /// 平均把握，按每段字的时长加权。
@@ -184,13 +184,14 @@ func opening(_ file: AVAudioFile) throws -> [Int16] {
 // MARK: - 文件
 
 func recognize(_ language: String, _ path: String) async throws {
-    var language = language
+    var language = language, sure: Double?
     if language == "auto" {
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: path), commonFormat: .pcmFormatInt16, interleaved: true)
         guard file.processingFormat == pcm else { throw Stop(code: 2, message: "format") }
         let sample = try opening(file)
         guard !sample.isEmpty else { return emit(["words": [Any]()]) }
-        language = try await guess(sample)
+        let best = try await guess(sample)
+        (language, sure) = (best.language, best.score)
     }
     let module = try await ready(try await locale(language), live: false)
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
@@ -214,7 +215,7 @@ func recognize(_ language: String, _ path: String) async throws {
     } else {
         await analyzer.cancelAndFinishNow()
     }
-    emit(["language": language, "words": loudness.clean(try await collected.value, atStart: true).map { ["text": $0.text, "start": $0.start, "end": $0.end] as [String: Any] }])
+    emit(["language": language, "sure": sure ?? 1, "words": loudness.clean(try await collected.value, atStart: true).map { ["text": $0.text, "start": $0.start, "end": $0.end] as [String: Any] }])
 }
 
 // MARK: - 实时
@@ -309,7 +310,7 @@ func listen(_ wanted: String) async throws {
             for case .speech(let heard) in detector.feed(samples) { speech += heard }
         }
         guard !speech.isEmpty else { return }
-        language = try await guess(speech)
+        language = try await guess(speech).language
     }
 
     let module = try await ready(try await locale(language), live: true)

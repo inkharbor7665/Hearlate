@@ -454,6 +454,41 @@ class TestSpeech(Case):
         with patch.dict(os.environ, {"MEETING_SPEECH_TOOL": "/nonexistent"}):
             self.assertIsNone(system.tool())
 
+    def test_missed_speech_is_tried_in_other_languages(self):
+        """说的不是所选语言时系统什么都不给。把握大的补上，杂音不能当成话。"""
+        sound = np.random.default_rng(0).normal(0, 0.0005, 30 * SR).astype(np.float32)
+        for a in (2, 12, 22):  # 三处有声音，各 3 秒
+            sound[a * SR : (a + 3) * SR] *= 200
+        tries = []
+
+        def tool(samples, language, vocabulary, timeout):
+            if language != "auto":
+                return {"words": [{"text": "Hello", "start": 2.1, "end": 4.9}]}
+            tries.append(len(samples) / SR)
+            sure = 0.95 if len(tries) == 1 else 0.58
+            return {"sure": sure, "words": [{"text": "今天先到这里", "start": 0.2, "end": 2.0}]}
+
+        with patch.object(system, "_file", tool):
+            out = system.transcribe(sound, "en")
+        self.assertEqual([w["text"] for w in out], ["Hello", "今天先到这里"])
+        self.assertAlmostEqual(out[1]["start"], 12, delta=0.3)
+        self.assertEqual(len(tries), 2)
+        self.assertTrue(all(3 <= t <= 4 for t in tries))  # 只送没认出来的那几秒
+
+        def foreign(samples, language, vocabulary, timeout):
+            if language != "auto":
+                return {"words": [{"text": "Bung", "start": 2.1, "end": 4.9}]}
+            return {
+                "sure": 0.95,
+                "language": "pt",
+                "words": [{"text": "Bom dia", "start": 0.2, "end": 3}],
+            }
+
+        with patch.object(system, "_file", foreign):  # 大半段是别的语言，乱拼出来的也换掉
+            self.assertEqual([w["text"] for w in system.transcribe(sound, "en")], ["Bom dia"] * 3)
+        with patch.object(system, "_file", side_effect=[{"words": []}, OSError()]):
+            self.assertEqual(system.transcribe(sound, "en"), [])  # 再试一次失败不影响原来的结果
+
     def test_silence_is_blank_and_broken_reply_is_an_error(self):
         self.assertEqual(self.ask("openai", "/audio/transcriptions", {"text": ""})[0], [])
         self.assertEqual(self.ask("groq", "/audio/transcriptions", {"text": " ", "segments": []})[0], [])

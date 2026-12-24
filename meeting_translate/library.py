@@ -298,6 +298,15 @@ def _place(ready, label):
     return directory
 
 
+def _settled(note, done):
+    """补好了一样，从「待补：翻译、纪要；其他说明」里去掉它。"""
+    head, _, rest = note.partition("；")
+    if not head.startswith("待补："):
+        return note
+    left = [x for x in head.removeprefix("待补：").split("、") if x != done]
+    return "；".join(filter(None, ["待补：" + "、".join(left) if left else "", rest]))
+
+
 def summarize(folder, template="", instructions=""):
     folder = records.locate(folder)
     meeting = records.load(folder)
@@ -314,7 +323,7 @@ def summarize(folder, template="", instructions=""):
         meeting = records.load(folder)  # 写纪要要几十秒，这期间可能改过名字
         meeting["summary"] = quality.validate_summary(text, records.stamps(meeting))
         meeting["template"] = cfg["summary_template"]
-        meeting["note"] = "" if meeting["note"] == "待补：纪要" else meeting["note"]
+        meeting["note"] = _settled(meeting["note"], "纪要")
         archive.rewrite(folder, meeting, cfg["exports"])
     return records.shown(meeting)["summary"]
 
@@ -350,7 +359,7 @@ def translate(folder, target, listen=None):
         if now["paragraphs"] != meeting["paragraphs"]:
             raise UserError("翻译的时候这场会议的文字改过了，请再翻一次")
         now["paragraphs"], now["target_language"] = paras, target
-        now["note"] = "" if now["note"] == "待补：翻译" else now["note"]
+        now["note"] = _settled(now["note"], "翻译")
         archive.rewrite(folder, now, cfg["exports"])
     return folder
 

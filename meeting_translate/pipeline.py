@@ -93,6 +93,7 @@ def transcribe(cfg, meta, directory, status):
     }
     asr = "、".join(name for key, name in engines.items() if key in state.engines) or "—"
     asr += "" if asr.endswith("识别") else " 识别"
+    meta["note"] = state.warning()
     meta["engine_note"] = f"{asr}，{final.model} 翻译，{summary.model} 生成纪要"
     log(f"{len(theirs)} + {len(mine)} segments -> {len(paras)} paragraphs, {duration:.0f}s")
     return paras, duration
@@ -162,7 +163,7 @@ def organize(directory, listen=None):
         meta["name"] = translation.title(cfg, summary)
     status.set("running", "保存会议记录")
     if problems:
-        meta["note"] = "待补：" + "、".join(problems)
+        meta["note"] = "；".join(filter(None, ["待补：" + "、".join(problems), meta["note"]]))
     meta["usage"] = cloud.USAGE.report()
     archive.publish(
         cfg, meta, paras, summary, directory, started, duration, status, partial=bool(problems)

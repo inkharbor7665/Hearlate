@@ -42,6 +42,8 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 
 会议语言设为自动识别时，Mac 自带识别会用已经下载的几种语言各听一小段，挑最像的一种。**一场会议里换语言时它不会跟着换。** 语音包可以在设置里下载，也可以用 `hearlate speech-pack --install pt`。
 
+用 Mac 自带识别时，如果有人说的不是所选语言，会后整理会用已下载的其他语音包再试一次，所以常用的几种语言都下载比较好。开会时的字幕不会这样换，会上要说几种语言的，请选「自动识别」或改用云端服务。
+
 ## 翻译与纪要
 
 `chat_provider` 可以填：`deepseek`、`openai`、`anthropic`、`gemini`、`xai`、`groq`、`mistral`、`openrouter`、`qwen`、`zhipu`、`moonshot`、`siliconflow`、`ollama`、`lmstudio`、`custom`。
