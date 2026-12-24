@@ -23,6 +23,8 @@
   "summary_instructions": "",
   "auto_title": true,
   "notes_dir": "",
+  "detect_meetings": true,
+  "record_hotkey": "",
   "exports": [
     "srt",
     "md"

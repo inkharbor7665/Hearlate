@@ -75,11 +75,13 @@ def mark(folder, keys, done=True):
     with records.editing(folder):
         meeting = records.load(folder)
         lines = meeting["summary"].splitlines()
-        known = {key: (line, text) for line, key, _, text in _keyed(meeting["summary"])}
-        if not keys or not set(keys) <= set(known):
+        items = list(_keyed(meeting["summary"]))
+        if not keys or not set(keys) <= {key for _, key, _, _ in items}:
             raise UserError("纪要改过了，请刷新待办后再试")
-        for line, text in (known[key] for key in keys):
-            lines[line] = f"- [{'x' if done else ' '}] {text}"
+        # 旧纪要要一次补上全部方框。只补勾的那条，其余的下次就认不出来了
+        for line, key, was, text in items:
+            indent = lines[line][: len(lines[line]) - len(lines[line].lstrip())]
+            lines[line] = f"{indent}- [{'x' if (done if key in keys else was) else ' '}] {text}"
         meeting["summary"] = "\n".join(lines)
         archive.rewrite(folder, meeting, config.load_config()["exports"])
     return of(meeting)

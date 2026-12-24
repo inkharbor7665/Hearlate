@@ -437,6 +437,47 @@ class TestAssistant(Case):
         self.assertIn("- [1|00:00] 对方 1 报价", sent)  # 有纪要的用纪要
         self.assertIn("[2|00:00] 对方 1：The price", sent)  # 没有的用原文
 
+    def test_draft_flags_invented_numbers(self):
+        folder = self.meeting(summary="## 下一步\n- [ ] 我 3 月 5 日前确认 300 件 [00:31]")
+        letter = "Subject: Next steps\n\nDear ___,\nThe price is 20 USD for 300 pieces, 7% off.\n___\n=====\n单价 20 美元"
+        self.server.replies["/chat/completions"] = chat_reply(letter)
+        code, out = self.cli("draft", str(folder))
+        self.assertEqual(
+            (code, out[-1]["subject"], out[-1]["meaning"]), (0, "Next steps", "单价 20 美元")
+        )
+        self.assertTrue(out[-1]["body"].startswith("Dear ___") and "=====" not in out[-1]["body"])
+        self.assertEqual(len(out[-1]["check"]), 1)
+        self.assertIn("7", out[-1]["check"][0])  # 折扣是编的，20 和 300 都有依据
+        self.assertIn("用英语写", self.server.json()["messages"][0]["content"])
+        self.server.replies["/chat/completions"] = chat_reply("情况说明\n\n谈定了单价。")
+        _, out = self.cli("draft", str(folder), "--kind", "update")
+        self.assertEqual((out[-1]["meaning"], out[-1]["check"]), ("", []))
+        self.assertNotIn("=====", self.server.json()["messages"][0]["content"])
+        self.server.replies["/chat/completions"] = chat_reply("只有一行")
+        self.assertEqual(self.cli("draft", str(folder))[0], 1)
+
+    def test_guessed_names_need_evidence(self):
+        folder = self.meeting()
+        meeting = records.load(folder)
+        meeting["paragraphs"][0]["text"] = "Hi, this is Maria from sales."
+        records.save(folder, meeting)
+        names = [
+            {"speaker": "对方 1", "name": "Maria", "time": "00:00"},
+            {"speaker": "对方 10", "name": "John", "time": "00:03"},  # 记录里没有 John
+            {"speaker": "对方 7", "name": "Maria", "time": "00:00"},  # 没有这个发言人
+            {"speaker": "我", "name": "Maria", "time": "00:00"},
+        ]
+        self.server.replies["/chat/completions"] = chat_reply(json.dumps({"names": names}))
+        code, out = self.cli("guess-names", str(folder))
+        self.assertEqual(code, 0, out)
+        [one] = out[-1]["names"]
+        self.assertEqual((one["speaker"], one["name"], one["start"]), ("对方 1", "Maria", 0.0))
+        self.assertEqual(records.load(folder)["speakers"], {})  # 只建议，不自动改
+        library.rename(folder, {"对方 1": "Maria", "对方 10": "李四"})
+        before = len(self.server.requests)
+        self.assertEqual(self.cli("guess-names", str(folder))[1][-1]["names"], [])
+        self.assertEqual(len(self.server.requests), before)  # 都改过名了就不用问
+
     def test_help_during_a_meeting(self):
         folder = self.home / "录制中" / "now"
         folder.mkdir(parents=True)
@@ -497,6 +538,19 @@ class TestTodos(Case):
         self.assertIn(
             "## 行动项（负责人）\n- [x] 发合同 [00:31]\n## 风险", records.load(folder)["summary"]
         )
+
+    def test_marking_one_keeps_the_rest(self):
+        old = "## 接下来要做的事\n- 发合同 [00:31]\n  - 附上报价\n- 约下次会\n## 风险\n- 交期"
+        folder = self.meeting(summary=old)
+        first = library.show(folder)["todos"][0]["id"]
+        left = todos.mark(folder, [first])
+        self.assertEqual(
+            [(x["text"], x["done"]) for x in left],
+            [("发合同", True), ("附上报价", False), ("约下次会", False)],
+        )
+        summary = records.load(folder)["summary"]
+        self.assertIn("\n  - [ ] 附上报价\n- [ ] 约下次会\n## 风险\n- 交期", summary)
+        self.assertEqual([x["done"] for x in todos.mark(folder, [first], done=False)], [False] * 3)
 
     def test_two_edits_at_once(self):
         folder = self.meeting(summary=self.BOXES)

@@ -49,6 +49,11 @@ def parse(argv):
     sub.add_argument("--mode", default="recap", choices=["recap", "reply", "say"])
     sub.add_argument("--text", default="")
     sub.add_argument("--minutes", type=int, default=5)
+    sub = add("draft", "起草会后要发的邮件或情况说明，不会发送", "folder")
+    sub.add_argument("--kind", default="email", choices=["email", "update"])
+    sub.add_argument("--language", default="", help="默认：邮件用对方的语言，情况说明用译文语言")
+    sub.add_argument("--instructions", default="")
+    add("guess-names", "猜发言人叫什么，只给建议", "folder")
     sub = add("correct", "改掉认错的词", "folder", "wrong", "right")
     sub.add_argument("--remember", action="store_true", help="以后的会议也这么改")
     sub = add("redo", "用存档的录音重新识别", "folder")
@@ -111,6 +116,10 @@ def run(args, listen):
             return {
                 "answer": assistant.assist(args.directory, args.mode, args.text, max(1, args.minutes))
             }
+        case "draft":
+            return assistant.draft(args.folder, args.kind, args.language, args.instructions)
+        case "guess-names":
+            return {"names": assistant.guess_names(args.folder)}
         case "correct":
             return {"changed": library.correct(args.folder, args.wrong, args.right, args.remember)}
         case "redo":

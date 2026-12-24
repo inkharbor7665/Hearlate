@@ -27,6 +27,8 @@ hearlate() { "$APP/python/bin/python3.12" -IB "$APP/py/hearlate.py" "$@"; }
 | `hearlate digest --days 7` | 把最近几场会议合成一份汇总 |
 | `hearlate todos` | 列出各场会议没做完的待办。`--days 7` 只看最近几天，`--all` 连做完的也列 |
 | `hearlate todo-done <文件夹> <编号>…` | 勾掉待办，`--undo` 改回来。重写纪要后要重新勾 |
+| `hearlate draft <文件夹>` | 起草给对方的跟进邮件，用对方的语言写，附译文核对。`--kind update` 改写成给同事的情况说明。只起草，不发送 |
+| `hearlate guess-names <文件夹>` | 按自我介绍猜「对方 1」是谁，给出依据。只建议，不自动改名 |
 | `hearlate push <文件夹> --to feishu` | 把纪要发到群里：`feishu`、`dingtalk`、`wecom`、`slack`，或发到自己的服务 `webhook` |
 | `hearlate push-targets` | 列出能发到哪里，以及地址填好没有 |
 | `hearlate speech-pack` | 列出 Mac 自带识别支持的语言。加 `--install pt` 下载一种 |

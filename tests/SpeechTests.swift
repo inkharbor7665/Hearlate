@@ -168,6 +168,22 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await onThisMac()
         meetings()
         hotKeys()
+        calendar()
+    }
+
+    static func calendar() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func event(_ name: String, _ from: Double, _ to: Double, meeting: Bool = true) -> CalendarMeeting {
+            CalendarMeeting(name: name, start: now.addingTimeInterval(from * 60), end: now.addingTimeInterval(to * 60), attendees: [], looksLikeMeeting: meeting)
+        }
+        func pick(_ events: CalendarMeeting...) -> String? { MeetingCalendar.pick(events, now: now)?.name }
+        precondition(pick() == nil && pick(event("还早", 20, 50), event("开完了", -60, 0), event("", -5, 30)) == nil)
+        precondition(pick(event("马上开始", 5, 35)) == "马上开始")
+        precondition(pick(event("写报告", -1, 60, meeting: false), event("周会", -30, 30)) == "周会")
+        precondition(pick(event("上一场拖堂", -60, 10), event("这一场", -2, 30)) == "这一场")
+        precondition(MeetingCalendar.names([" 张三 ", "a@example.com", "张三", "", "Maria"]) == ["张三", "Maria"])
+        precondition(MeetingCalendar.hasLink("https://us02web.Zoom.us/j/1") && !MeetingCalendar.hasLink("三楼会议室"))
+        print("PASS calendar")
     }
 
     static func meetings() {
