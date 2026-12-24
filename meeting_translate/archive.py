@@ -1,6 +1,8 @@
 """生成双语文本、Word 文件、回听页面和经校验的双声道录音。"""
 
 import datetime as dt
+import errno
+import hashlib
 import html
 import os
 import re
@@ -14,7 +16,8 @@ import numpy as np
 
 from . import exports, playback, providers, quality, records
 from .audio import AFCONVERT, AFINFO, SR, wav_samples
-from .config import app_dir, data_path, output_dir
+from .config import app_dir, data_path, describe, load_config, output_dir
+from .config import report as log
 from .quality import fmt_time
 
 LANG_NAMES = {**providers.LANGUAGE_NAMES, "auto": "自动识别"}
@@ -148,10 +151,38 @@ def rewrite(folder, meeting, formats=()):
     folder = Path(folder)
     with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".meeting-") as stage:
         write_documents(meeting, stage, formats)
+        copy_note(folder, meeting)
         written = data.stat().st_mtime if (data := folder / records.DATA).is_file() else None
         for item in sorted(Path(stage).iterdir(), key=lambda f: f.name == records.DATA):
             keep_edited(folder / item.name, written)
             item.replace(folder / item.name)
+
+
+def copy_note(folder, meeting):
+    """在笔记文件夹（比如 Obsidian 的库）里也放一份 Markdown。放不进去不影响存档。
+
+    文件名跟存档文件夹一样，重写纪要时会更新同一份。在笔记里改过的不覆盖，挪走或删掉的不再放回去。
+    """
+    target = load_config()["notes_dir"].strip()
+    if not target:
+        return
+    note = data_path(target) / f"{Path(folder).name}.md"
+    text = exports.render(records.shown(meeting), "md")
+    mark = Path(folder) / ".note"  # 上次放在哪、内容的指纹
+    tmp = note.with_name(f".{note.name}.tmp")
+    try:
+        last = mark.read_text(encoding="utf-8").split("\n") if mark.is_file() else ["", ""]
+        now = hashlib.sha256(note.read_bytes()).hexdigest() if note.exists() else ""
+        if (now or last[1] == str(note)) and now != last[0]:
+            log("note was edited or moved, left as is")
+            return
+        if not note.parent.is_dir():
+            raise FileNotFoundError(errno.ENOENT, "notes folder is missing")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(note)
+        mark.write_text(f"{hashlib.sha256(text.encode()).hexdigest()}\n{note}", encoding="utf-8")
+    except OSError as exc:
+        log(f"note not saved: {describe(exc)}")
 
 
 def keep_edited(path, written):
@@ -258,6 +289,8 @@ def publish(cfg, meta, paras, summary, directory, started, duration, status, *, 
             if not partial or not dest.exists():
                 keep_edited(dest, written)
                 item.replace(dest)
+        if not partial:
+            copy_note(folder, records.load(folder))
 
 
 def retire_recording(cfg, directory):

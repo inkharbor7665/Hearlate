@@ -110,6 +110,31 @@ class TestExports(Case):
             pieces = exports.chop("一二三，四五六。七八", count)
             self.assertEqual((len(pieces), "".join(pieces)), (count, "一二三，四五六。七八"))
 
+    def test_copy_to_notes_folder(self):
+        notes = self.home / "Notes"
+        folder = self.meeting()
+        self.configure(notes_dir=str(notes))
+        library.rename(folder, {"对方 1": "Alex"})
+        self.assertFalse(notes.exists())  # 文件夹不在（比如外接盘没插）时不擅自新建，存档照常改好
+        self.assertEqual(records.load(folder)["speakers"], {"对方 1": "Alex"})
+        notes.mkdir()
+        library.rename(folder, {"对方 1": "Alex"})
+        note = notes / f"{folder.name}.md"
+        self.assertIn("Alex", note.read_text(encoding="utf-8"))
+        library.rename(folder, {"对方 1": "Sam"})
+        self.assertIn("Sam", note.read_text(encoding="utf-8"))
+        note.write_text("我的批注", encoding="utf-8")
+        library.rename(folder, {"对方 1": "Kim"})
+        self.assertEqual(note.read_text(encoding="utf-8"), "我的批注")
+        note.unlink()
+        library.rename(folder, {"对方 1": "Lee"})
+        self.assertEqual(list(notes.iterdir()), [])
+        other = self.home / "Other"
+        other.mkdir()
+        self.configure(notes_dir=str(other))  # 换了笔记文件夹，就在新的里面放一份
+        library.rename(folder, {"对方 1": "Lee"})
+        self.assertEqual([f.name for f in other.iterdir()], [note.name])
+
     def test_table_markdown_and_text(self):
         table = exports.render(self.view(), "csv")
         rows = list(csv.reader(io.StringIO(table.removeprefix("\ufeff"))))

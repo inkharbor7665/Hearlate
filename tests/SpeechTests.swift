@@ -163,6 +163,41 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await fallback()
         try selection()
         try await onThisMac()
+        meetings()
+        hotKeys()
+    }
+
+    static func meetings() {
+        var w = MeetingWatch()
+        let zoom = ["us.zoom.xos"], chrome = ["com.google.Chrome.helper"]
+        precondition(w.update(using: ["com.apple.VoiceMemos"], now: 0) == nil && w.current == nil)
+        precondition(w.update(using: zoom, now: 0) == nil)
+        precondition(w.update(using: [], now: 4) == nil)            // 只试了一下麦克风
+        precondition(w.update(using: zoom, now: 8) == nil)
+        precondition(w.update(using: zoom, now: 12) == nil)
+        precondition(w.update(using: chrome + zoom, now: 16) == .began("Zoom"))
+        precondition(w.update(using: zoom, now: 20) == nil)         // 只提醒一次
+        precondition(w.update(using: [], now: 24) == nil)
+        precondition(w.update(using: zoom, now: 40) == nil)         // 断开一小会儿不算结束
+        precondition(w.update(using: chrome, now: 44) == nil)
+        precondition(w.update(using: chrome, now: 64) == .ended("Zoom") && w.current == nil)
+        precondition(w.update(using: chrome, now: 68) == nil)
+        precondition(w.update(using: chrome, now: 76) == .began("浏览器"))
+        w = MeetingWatch()
+        let chat = ["com.tencent.xinWeChat"]
+        precondition(w.update(using: chat, now: 0) == nil && w.update(using: chat, now: 60) == nil)   // 发语音消息
+        precondition(w.update(using: chat, now: 66) == .began("微信"))
+        precondition(MeetingWatch.name("com.microsoft.teams2") == "Teams" && MeetingWatch.name("com.tencent.meeting") == "腾讯会议")
+        print("PASS meeting detection")
+    }
+
+    @MainActor static func hotKeys() {
+        let combo = KeyCombo("Option+control+m")
+        precondition(combo?.text == "control+option+M" && combo?.symbols == "⌃⌥M" && combo.flatMap { KeyCombo($0.text) } == combo)
+        precondition(KeyCombo("F5")?.symbols == "F5" && KeyCombo("command+shift+Space")?.symbols == "⇧⌘Space")
+        // 单个字母、只带 shift、没有主键、多个主键、认不出的键都不收
+        precondition(["M", "shift+M", "control", "control+M+N", "control+?", "", "F"].allSatisfy { KeyCombo($0) == nil })
+        print("PASS hot keys")
     }
 
     static func sentences() {

@@ -74,6 +74,7 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 | `summary_template`、`summary_instructions` | 纪要模板和补充要求 |
 | `auto_title` | 没填会议名时，按纪要自动起一个 |
 | `replacements` | 改错词。`{"认错的写法": "正确写法"}`，实时字幕和会后整理都会改 |
+| `notes_dir` | 整理后在这个文件夹里也放一份 Markdown，比如 Obsidian 的库。文件夹要先建好。在那里改过、挪走或删掉的笔记不会再动 |
 | `exports` | 整理后自动多存哪些格式，见[命令行说明](command-line.md) |
 
 密钥存在 macOS 钥匙串里，不写进配置。从命令行启动时也可以用环境变量，名字见 [providers.json](../meeting_translate/providers.json) 里的 `env`。

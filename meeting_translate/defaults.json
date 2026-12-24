@@ -22,6 +22,7 @@
   "summary_template": "general",
   "summary_instructions": "",
   "auto_title": true,
+  "notes_dir": "",
   "exports": [
     "srt",
     "md"
