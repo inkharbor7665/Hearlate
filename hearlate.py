@@ -53,6 +53,15 @@ def parse(argv):
     sub.add_argument("--remember", action="store_true", help="以后的会议也这么改")
     sub = add("redo", "用存档的录音重新识别", "folder")
     sub.add_argument("--language", default="")
+    sub = add("todos", "列出全部会议里没做完的待办")
+    sub.add_argument("--days", type=int, default=0, help="只看最近几天的会议")
+    sub.add_argument("--all", action="store_true", help="做完的也列出来")
+    sub = add("todo-done", "勾掉待办", "folder")
+    sub.add_argument("id", nargs="+")
+    sub.add_argument("--undo", action="store_true", help="改回没做完")
+    add("push-targets", "列出能发到哪里，以及地址填好没有")
+    sub = add("push", "把纪要发到群里", "folder")
+    sub.add_argument("--to", required=True, choices=["feishu", "dingtalk", "wecom", "slack", "webhook"])
     sub = add("speech-pack", "Mac 自带识别的语音包：列出，或下载一种")
     sub.add_argument("--install", default="", help="语言代码")
     add("mcp", "给 AI 工具用的 MCP 服务，从标准输入读")
@@ -75,7 +84,7 @@ def parse(argv):
 
 
 def run(args, listen):
-    from meeting_translate import assistant, library, records, system, templates
+    from meeting_translate import assistant, library, push, records, system, templates, todos
 
     match args.command:
         case "list":
@@ -106,6 +115,14 @@ def run(args, listen):
             return {"changed": library.correct(args.folder, args.wrong, args.right, args.remember)}
         case "redo":
             return {"folder": str(library.redo(args.folder, args.language, listen))}
+        case "todos":
+            return {"todos": todos.every(max(0, args.days), args.all)}
+        case "todo-done":
+            return {"todos": todos.mark(args.folder, args.id, not args.undo)}
+        case "push-targets":
+            return {"targets": push.ready()}
+        case "push":
+            return {"sent": push.send(args.folder, args.to)}
         case "speech-pack":
             if args.install:
                 system.install(args.install, listen)

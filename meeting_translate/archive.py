@@ -49,7 +49,7 @@ def md_to_html(md):
             if not in_list:
                 out.append("<ul>")
                 in_list = True
-            out.append(f"<li>{html.escape(s[2:])}</li>")
+            out.append(f"<li>{html.escape(quality.box(s[2:].strip()))}</li>")
         else:
             if in_list:
                 out.append("</ul>")

@@ -192,6 +192,11 @@ def warnings(p):
     return "、".join(notes)
 
 
+def box(text):
+    """给人看时，把待办的「[ ] 」换成方框符号。"""
+    return re.sub(r"^\[([ xX])\]\s+", lambda m: "☐ " if m[1] == " " else "☑ ", text)
+
+
 def validate_summary(summary, stamps):
     # 仅将全文中实际存在的时间设为可点击，不猜时间。
     lines = []

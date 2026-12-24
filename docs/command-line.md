@@ -25,6 +25,10 @@ hearlate() { "$APP/python/bin/python3.12" -IB "$APP/py/hearlate.py" "$@"; }
 | `hearlate ask 会议文件夹 "交期定了吗"` | 针对一场会议提问 |
 | `hearlate ask-all "上次报价多少" --days 30` | 在全部会议里找答案，标出是哪一场、哪一分钟 |
 | `hearlate digest --days 7` | 把最近几场会议合成一份汇总 |
+| `hearlate todos` | 列出各场会议没做完的待办。`--days 7` 只看最近几天，`--all` 连做完的也列 |
+| `hearlate todo-done <文件夹> <编号>…` | 勾掉待办，`--undo` 改回来。重写纪要后要重新勾 |
+| `hearlate push <文件夹> --to feishu` | 把纪要发到群里：`feishu`、`dingtalk`、`wecom`、`slack`，或发到自己的服务 `webhook` |
+| `hearlate push-targets` | 列出能发到哪里，以及地址填好没有 |
 | `hearlate speech-pack` | 列出 Mac 自带识别支持的语言。加 `--install pt` 下载一种 |
 
 `redo` 没有全部做完时，原来的记录不变。做完后，旧的会议数据另存在同一个文件夹里，录音不会重新压缩。

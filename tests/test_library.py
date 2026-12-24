@@ -1,6 +1,9 @@
+import base64
 import contextlib
 import csv
 import datetime as dt
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -9,8 +12,10 @@ import sys
 import tempfile
 import unittest
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qsl
 
 import numpy as np
 
@@ -28,8 +33,10 @@ from meeting_translate import (  # noqa: E402
     fixes,
     library,
     mcp,
+    push,
     records,
     templates,
+    todos,
     translation,
 )
 
@@ -451,6 +458,160 @@ class TestAssistant(Case):
         self.assertEqual(self.cli("assist", str(self.home))[1][-1]["message"], "没有正在进行的会议")
 
 
+class TestTodos(Case):
+    BOXES = (
+        "## 讨论\n- [00:00] 对方 1 报价\n## 接下来要做的事\n"
+        "- [ ] 对方 1 周五前发报价 [00:00]\n- [x] 我确认数量 [00:31]\n- [ ] 我确认数量 [00:31]"
+    )
+
+    def test_collect_and_mark(self):
+        folder = self.meeting(summary=self.BOXES)
+        library.rename(folder, {"对方 1": "Alex"})
+        items = library.show(folder)["todos"]
+        self.assertEqual(
+            [(x["text"], x["done"], x["time"]) for x in items],
+            [("Alex 周五前发报价", False, 0.0), ("我确认数量", True, 31.0), ("我确认数量", False, 31.0)],
+        )
+        self.assertEqual(len({x["id"] for x in items}), 3)
+        code, out = self.cli("todo-done", str(folder), items[0]["id"], items[2]["id"])
+        self.assertEqual((code, [x["done"] for x in out[-1]["todos"]]), (0, [True] * 3))
+        self.assertIn("- [x] 对方 1 周五前发报价 [00:00]", records.load(folder)["summary"])
+        self.assertIn("☑ Alex 周五前发报价", (folder / "会议回听.html").read_text())
+        self.assertEqual(self.cli("todos")[1][-1]["todos"], [])
+        self.assertEqual(len(self.cli("todos", "--all")[1][-1]["todos"]), 3)
+        self.cli("todo-done", str(folder), items[0]["id"], "--undo")
+        [left] = self.cli("todos")[1][-1]["todos"]
+        self.assertEqual((left["text"], left["name"]), ("Alex 周五前发报价", "周会"))
+        before = records.load(folder)
+        self.assertEqual(self.cli("todo-done", str(folder), items[1]["id"], "没有这条")[0], 1)
+        self.assertEqual(records.load(folder), before)
+        self.assertEqual(self.cli("todos", "--days", "3")[1][-1]["todos"], [])  # 1 月的会不在最近 3 天
+
+    def test_old_summary_without_boxes(self):
+        folder = self.meeting(
+            summary="## 讨论\n- 报价\n## 行动项（负责人）\n- 发合同 [00:31]\n## 风险\n- 交期"
+        )
+        [item] = library.show(folder)["todos"]
+        self.assertEqual((item["text"], item["done"]), ("发合同", False))
+        self.cli("todo-done", str(folder), item["id"])
+        self.assertIn(
+            "## 行动项（负责人）\n- [x] 发合同 [00:31]\n## 风险", records.load(folder)["summary"]
+        )
+
+    def test_two_edits_at_once(self):
+        folder = self.meeting(summary=self.BOXES)
+        ids = [x["id"] for x in library.show(folder)["todos"]]
+        jobs = [
+            lambda: todos.mark(folder, ids[:1]),
+            lambda: todos.mark(folder, ids[2:]),
+            lambda: library.rename(folder, name="新名字"),
+            lambda: library.correct(folder, "报价", "价格"),
+        ]
+        with ThreadPoolExecutor(4) as pool:
+            [f.result() for f in [pool.submit(job) for job in jobs[:3]]]
+        jobs[3]()
+        meeting = records.load(folder)
+        self.assertEqual((meeting["name"], meeting["summary"].count("- [x]")), ("新名字", 3))
+        self.assertIn("周五前发价格", meeting["summary"])
+
+    def test_rename_while_summary_is_written(self):
+        folder = self.meeting()
+
+        def reply(_):
+            library.rename(folder, name="改过的名字")
+            return chat_reply("## 下一步\n- [ ] 发报价 [00:00]")
+
+        self.server.replies["/chat/completions"] = reply
+        library.summarize(folder)
+        meeting = records.load(folder)
+        self.assertEqual((meeting["name"], len(todos.of(meeting))), ("改过的名字", 1))
+
+
+class TestPush(Case):
+    SUMMARY = "## 讨论\n- <at id=all></at> 报价 & 交期 [00:00]\n## 下一步\n- [ ] 发合同 [00:31]"
+
+    def push(self, target, address="/hook?token=t0ken", summary=SUMMARY, **env):
+        url = address if "://" in address else self.server.url + address
+        with patch.dict(os.environ, {f"HEARLATE_PUSH_{target.upper()}": url, **env}):
+            code, out = self.cli("push", str(self.meeting(summary=summary)), "--to", target)
+        return code, out[-1]
+
+    def test_feishu(self):
+        self.server.replies["/hook"] = {"code": 0, "msg": "success"}
+        with patch.object(push.time, "time", return_value=1599360473.5):
+            self.assertEqual(self.push("feishu", HEARLATE_PUSH_FEISHU_SECRET="demo")[1]["sent"], 1)
+        body = self.server.json()
+        # 用飞书文档里的算法另算一遍
+        sign = hmac.new(b"1599360473\ndemo", digestmod=hashlib.sha256).digest()
+        self.assertEqual(
+            (body["timestamp"], body["sign"]), ("1599360473", base64.b64encode(sign).decode())
+        )
+        self.assertEqual(body["card"]["header"]["title"]["content"], "周会 会议纪要")
+        text = body["card"]["body"]["elements"][0]["content"]
+        self.assertIn("**下一步**\n- ☐ 发合同", text)
+        self.assertNotIn("<at", text)  # 会议里的字不能变成 @所有人
+        self.assertNotIn("[00:", text)
+        self.server.replies["/hook"] = {"code": 19024, "msg": "Key Words Not Found"}
+        code, out = self.push("feishu")
+        self.assertEqual((code, "会议纪要" in out["message"]), (1, True))
+        self.assertNotIn("sign", self.server.json())
+
+    def test_dingtalk_signs_the_address(self):
+        self.server.replies["/hook"] = {"errcode": 0, "errmsg": "ok"}
+        with patch.object(push.time, "time", return_value=1700000000.123):
+            self.push("dingtalk", HEARLATE_PUSH_DINGTALK_SECRET="SECdemo")
+        query = dict(parse_qsl(self.server.requests[-1]["query"]))
+        sign = hmac.new(b"SECdemo", b"1700000000123\nSECdemo", hashlib.sha256).digest()
+        self.assertEqual(
+            query,
+            {"token": "t0ken", "timestamp": "1700000000123", "sign": base64.b64encode(sign).decode()},
+        )
+        self.assertEqual(self.server.json()["markdown"]["title"], "周会 会议纪要")
+
+    def test_long_summary_is_split(self):
+        self.server.replies["/hook"] = {"errcode": 0}
+        lines = [f"- 第 {i} 条，" + "内容" * 40 for i in range(60)]
+        code, out = self.push("wecom", summary="## 讨论\n" + "\n".join(lines))
+        sent = [json.loads(r["body"])["markdown"]["content"] for r in self.server.requests]
+        self.assertEqual((code, out["sent"]), (0, len(sent)))
+        self.assertTrue(len(sent) > 2 and all(len(x.encode()) <= 4096 for x in sent))
+        self.assertTrue(all(line in "\n".join(sent) for line in lines))
+        self.assertEqual("".join(push.split("一" * 3000, 4096)), "一" * 3000)
+        self.server.replies["/hook"] = [{"errcode": 0}, {"errcode": 45009}]
+        code, out = self.push("wecom", summary="## 讨论\n" + "\n".join(lines))
+        self.assertIn("只发出去前 1 条", out["message"])
+
+    def test_slack_and_webhook(self):
+        self.server.replies["/hook"] = "ok"
+        self.push("slack")
+        text = self.server.json()["text"]
+        self.assertIn("*下一步*", text)
+        self.assertIn("&lt;at id=all&gt;&lt;/at&gt; 报价 &amp; 交期", text)
+        self.push("webhook")
+        body = self.server.json()
+        self.assertEqual((body["name"], body["todos"][0]["text"]), ("周会", "发合同"))
+        self.assertNotIn("The price", json.dumps(body))  # 只发纪要，不发逐字记录
+
+    def test_wrong_addresses_never_leak(self):
+        for address in (
+            "http://open.feishu.cn/x",
+            "https://example.com/x?token=t0ken",
+            "https://a@open.feishu.cn/",
+        ):
+            self.assertEqual(self.push("feishu", address)[0], 1)
+        self.assertEqual(self.push("feishu", "")[0], 1)  # 地址指到根路径，假服务器回 404
+        self.server.close()
+        code, out = self.push("feishu")
+        self.assertIn("不确定有没有发出去", out["message"])
+        written = "".join(f.read_text() for f in (self.home / "Logs").glob("*.log"))
+        self.assertNotIn("t0ken", written + json.dumps(out))
+        with patch.object(cloud, "keychain_key", return_value=""):
+            self.assertIn(
+                "还没填飞书", self.cli("push", str(self.meeting()), "--to", "feishu")[1][-1]["message"]
+            )
+            self.assertFalse(any(t["ready"] for t in self.cli("push-targets")[1][-1]["targets"]))
+
+
 class TestMCP(Case):
     def ask(self, method, meta=True, **params):
         if meta:
@@ -485,6 +646,10 @@ class TestMCP(Case):
         self.assertNotIn("月会", self.call("list_meetings", until="2026-01-02")[0])
         self.assertIn(f"编号：{folder.name}", self.call("search_meetings", query="usd price")[0])
         self.assertIn("报价", self.call("read_meeting", meeting=folder.name)[0])
+        self.assertIn("没有未完成", self.call("list_todos")[0])
+        self.meeting("评审", summary="## 下一步\n- [ ] 发合同 [00:31]", day=6)
+        self.assertIn("- 发合同 [00:31]", self.call("list_todos")[0])
+        self.assertIn("没有未完成", self.call("list_todos", days=2)[0])
         self.assertIn(
             "[00:31] 我：好的。", self.call("read_meeting", meeting=folder.name, part="transcript")[0]
         )

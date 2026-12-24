@@ -25,7 +25,7 @@ def page(meeting, second="中文"):
         if line.startswith("#"):
             summary.append("<h2>" + html.escape(line.lstrip("# ")) + "</h2>")
         elif line:
-            text = html.escape(re.sub(r"^[-*•]\s+", "", line))
+            text = html.escape(quality.box(re.sub(r"^[-*•]\s+", "", line)))
             summary.append("<p>" + STAMP.sub(_jump, text) + "</p>")
     rows = []
     for p in meeting["paragraphs"]:

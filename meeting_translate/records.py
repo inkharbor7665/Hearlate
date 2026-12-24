@@ -4,7 +4,10 @@
 改名、重写纪要、换译文语言时重新生成一遍就行。旧存档没有这份文件，从「全文.txt」里读出能读的部分。
 """
 
+import contextlib
+import fcntl
 import json
+import os
 import re
 from pathlib import Path
 
@@ -110,6 +113,17 @@ def load(folder):
     raise FileNotFoundError("这个文件夹里没有会议记录")
 
 
+@contextlib.contextmanager
+def editing(folder):
+    """改一场会议时先占住，免得两处同时改，后写的盖掉先写的。读出来、改、写回去都要在里面。"""
+    handle = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)  # 关掉就放开了
+
+
 def locate(folder):
     """只处理存档目录下的会议文件夹，不碰别处的文件。"""
     path = Path(folder)
@@ -168,7 +182,8 @@ def search(query, limit=100):
             hits.append({**base, **blank, "text": base["name"], "where": "name"})
         for line in meeting["summary"].splitlines():
             if match(line):
-                hits.append({**base, **blank, "text": line.lstrip("#- ").strip(), "where": "summary"})
+                text = quality.box(line.lstrip("#- ").strip())
+                hits.append({**base, **blank, "text": text, "where": "summary"})
         for p in meeting["paragraphs"]:
             if match(p["text"], p.get("zh", ""), p["speaker"]):
                 hits.append(

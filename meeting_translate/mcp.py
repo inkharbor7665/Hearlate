@@ -6,7 +6,7 @@
 import json
 import sys
 
-from . import records
+from . import records, todos
 from .config import describe, load_config, log, output_dir
 from .quality import fmt_time
 
@@ -54,6 +54,12 @@ TOOLS = [
         ["query"],
         query=_TEXT,
         limit={**_COUNT, "description": "最多几条，默认 40"},
+    ),
+    _tool(
+        "list_todos",
+        "列出待办",
+        "列出各场会议纪要里还没勾掉的待办，新的会议在前。",
+        days={**_COUNT, "description": "只看最近几天的会议，默认不限"},
     ),
     _tool(
         "read_meeting",
@@ -109,6 +115,17 @@ def search_meetings(query, limit=40):
     return "\n".join(out).strip() or "没有找到。"
 
 
+def list_todos(days=0):
+    out, last = [], None
+    for item in todos.every(days):
+        if item["folder"] != last:
+            last = item["folder"]
+            out.append(f"\n## {item['name']}（{item['started'][:10]}）编号：{last.rsplit('/', 1)[-1]}")
+        when = f" [{fmt_time(item['time'])}]" if item["time"] is not None else ""
+        out.append(f"- {item['text']}{when}")
+    return "\n".join(out).strip() or "没有未完成的待办。"
+
+
 def read_meeting(meeting, part="summary", from_time=""):
     folder, m = _find(meeting)
     head = f"{m['name'] or folder.name}，{m['date_text']}，时长 {fmt_time(m['duration'])}\n\n"
@@ -136,6 +153,7 @@ def read_meeting(meeting, part="summary", from_time=""):
 CALLS = {
     "list_meetings": list_meetings,
     "search_meetings": search_meetings,
+    "list_todos": list_todos,
     "read_meeting": read_meeting,
 }
 KINDS = {"string": str, "integer": int}

@@ -24,6 +24,7 @@ from . import (
     records,
     speech,
     system,
+    todos,
     translation,
 )
 from .audio import AFCONVERT, SR
@@ -131,6 +132,7 @@ def show(folder):
     detail = {k: meeting[k] for k in ("engine_note", "template", "speakers")}
     detail["usage"] = meeting.get("usage", {})
     detail["summary"] = records.shown(meeting)["summary"]
+    detail["todos"] = todos.of(meeting)
     detail["paragraphs"] = [
         {
             "start": p["start"],
@@ -157,19 +159,22 @@ def export(folder, kind, mode="both", out=""):
 def rename(folder, speakers=None, name=None):
     """只改显示的名字，原始的「对方 1」保留在数据里，随时能改回来。"""
     folder = records.locate(folder)
-    meeting = records.load(folder)
-    if speakers is not None:
-        known = {p["speaker"] for p in meeting["paragraphs"]}
-        if not isinstance(speakers, dict) or not all(isinstance(v, str) for v in speakers.values()):
-            raise UserError("发言人名字格式不对")
-        merged = {
-            **meeting["speakers"],
-            **{k: v.strip()[:40] for k, v in speakers.items() if k in known},
-        }
-        meeting["speakers"] = {k: v for k, v in merged.items() if v and v != k}
-    if name is not None:
-        meeting["name"] = name.strip()[:100]
-    archive.rewrite(folder, meeting, config.load_config()["exports"])
+    if speakers is not None and (
+        not isinstance(speakers, dict) or not all(isinstance(v, str) for v in speakers.values())
+    ):
+        raise UserError("发言人名字格式不对")
+    with records.editing(folder):
+        meeting = records.load(folder)
+        if speakers is not None:
+            known = {p["speaker"] for p in meeting["paragraphs"]}
+            merged = {
+                **meeting["speakers"],
+                **{k: v.strip()[:40] for k, v in speakers.items() if k in known},
+            }
+            meeting["speakers"] = {k: v for k, v in merged.items() if v and v != k}
+        if name is not None:
+            meeting["name"] = name.strip()[:100]
+        archive.rewrite(folder, meeting, config.load_config()["exports"])
     return folder
 
 
@@ -179,18 +184,19 @@ def correct(folder, wrong, right, remember=False):
     if not wrong.strip():
         raise UserError("请填要改的词")
     fix = fixes.compile_table({wrong: right})
-    meeting = records.load(folder)
     count = 0
-    for p in meeting["paragraphs"]:
-        old = (p["text"], p.get("zh", ""))
-        p["text"] = fix(p["text"])
-        if "zh" in p:
-            p["zh"] = fix(p["zh"])
-        count += old != (p["text"], p.get("zh", ""))
-    summary = fix(meeting["summary"])
-    if count or summary != meeting["summary"]:
-        meeting["summary"] = summary
-        archive.rewrite(folder, meeting, config.load_config()["exports"])
+    with records.editing(folder):
+        meeting = records.load(folder)
+        for p in meeting["paragraphs"]:
+            old = (p["text"], p.get("zh", ""))
+            p["text"] = fix(p["text"])
+            if "zh" in p:
+                p["zh"] = fix(p["zh"])
+            count += old != (p["text"], p.get("zh", ""))
+        summary = fix(meeting["summary"])
+        if count or summary != meeting["summary"]:
+            meeting["summary"] = summary
+            archive.rewrite(folder, meeting, config.load_config()["exports"])
     if remember:
         table = {**config.load_config()["replacements"], wrong.strip(): right.strip()}
         config.save_setting("replacements", table)
@@ -300,10 +306,12 @@ def summarize(folder, template="", instructions=""):
         text = translation.summarize(cfg, meeting, meeting["paragraphs"], meeting["duration"])
     except Exception as exc:
         raise explain(exc, endpoint.name) from exc
-    meeting["summary"] = quality.validate_summary(text, records.stamps(meeting))
-    meeting["template"] = cfg["summary_template"]
-    meeting["note"] = "" if meeting["note"] == "待补：纪要" else meeting["note"]
-    archive.rewrite(folder, meeting, cfg["exports"])
+    with records.editing(folder):
+        meeting = records.load(folder)  # 写纪要要几十秒，这期间可能改过名字
+        meeting["summary"] = quality.validate_summary(text, records.stamps(meeting))
+        meeting["template"] = cfg["summary_template"]
+        meeting["note"] = "" if meeting["note"] == "待补：纪要" else meeting["note"]
+        archive.rewrite(folder, meeting, cfg["exports"])
     return records.shown(meeting)["summary"]
 
 
@@ -333,9 +341,13 @@ def translate(folder, target, listen=None):
     except Exception as exc:
         # 半途而废的译文不写进存档，原来的保持不动
         raise UserError("有几句没翻成，存档没有改动，请稍后再试") from exc
-    meeting["paragraphs"] = paras
-    meeting["note"] = "" if meeting["note"] == "待补：翻译" else meeting["note"]
-    archive.rewrite(folder, meeting, cfg["exports"])
+    with records.editing(folder):
+        now = records.load(folder)
+        if now["paragraphs"] != meeting["paragraphs"]:
+            raise UserError("翻译的时候这场会议的文字改过了，请再翻一次")
+        now["paragraphs"], now["target_language"] = paras, target
+        now["note"] = "" if now["note"] == "待补：翻译" else now["note"]
+        archive.rewrite(folder, now, cfg["exports"])
     return folder
 
 

@@ -82,3 +82,17 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 ## 想加一家服务
 
 兼容 OpenAI 的服务只要在 `providers.json` 里加一项。其他接口还要在 `speech.py` 写会后识别的收发格式；有流式接口的，再在 `LiveSpeech.swift` 加一个 `SpeechDialect`。Mac 自带识别的小程序在 `system-speech/`，编译它需要 macOS 26 以上的 SDK。`tests/test_providers.py` 和 `tests/SpeechTests.swift` 里有现成的模拟服务可以照着写测试。
+
+## 发到群里
+
+在群设置里加一个自定义机器人，把它给的地址填进来。地址里带着令牌，和密钥一样存在钥匙串。
+
+| 发到 | 钥匙串服务名 | 说明 |
+| --- | --- | --- |
+| 飞书 | `hearlate-push-feishu` | 开了签名校验的，把密钥存进 `hearlate-push-feishu-secret` |
+| 钉钉 | `hearlate-push-dingtalk` | 用加签的，把 `SEC` 开头的密钥存进 `hearlate-push-dingtalk-secret` |
+| 企业微信 | `hearlate-push-wecom` | 超过 4096 字节会分成几条 |
+| Slack | `hearlate-push-slack` | 用 Incoming Webhook 地址 |
+| 自己的服务 | `hearlate-push-webhook` | 收到 JSON：会议名、时间、时长、语言、纪要和待办 |
+
+机器人的安全设置选关键词时，填「会议纪要」。**只发纪要和待办，不发逐字记录和录音。**
