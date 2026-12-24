@@ -1,0 +1,66 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.17.8
+      - run: ruff check .
+      - run: ruff format --check .
+      - name: 两端版本号一致
+        run: |
+          mac="$(sed -n 's/.*CFBundleShortVersionString<\/key><string>\([^<]*\)<.*/\1/p' build.sh)"
+          win="$(python -c 'import json; print(json.load(open("windows/package.json"))["version"])')"
+          lock="$(python -c 'import json; print(json.load(open("windows/package-lock.json"))["version"])')"
+          echo "macOS=$mac Windows=$win lock=$lock"
+          test -n "$mac" && test "$mac" = "$win" && test "$win" = "$lock"
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install 'numpy>=1.26,<3'
+      - name: 安装 FFmpeg
+        run: command -v ffmpeg && command -v ffprobe || brew install ffmpeg
+      - name: Swift 与 Python 离线测试
+        run: MEETING_PYTHON="$(command -v python)" bash tests/run.sh
+      - name: 试构建
+        run: ./build.sh --dry
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm ci
+      - run: npm test

@@ -1,6 +1,6 @@
 {
   "name": "hearlate-win",
-  "version": "1.2.0",
+  "version": "1.2.3",
   "description": "Hearlate 会议翻译",
   "main": "main.cjs",
   "private": true,
