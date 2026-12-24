@@ -10,11 +10,12 @@ import shutil
 import subprocess
 import tempfile
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
-from . import exports, playback, providers, quality, records
+from . import exports, notes, playback, providers, quality, records
 from .audio import AFCONVERT, AFINFO, SR, wav_samples
 from .config import app_dir, data_path, describe, load_config, output_dir
 from .config import report as log
@@ -92,13 +93,17 @@ def write_documents(meeting, folder, formats=()):
     if meta.get("note"):
         info += "<br>" + html.escape(meta["note"])
 
-    # 纪要
+    # 纪要。生成 Word 要靠系统工具，一份约半秒，两份同时做
+    words = []
+    jotted = "".join(f"<li>{html.escape(line)}</li>" for line in notes.lines(view))
     if summary:
         doc = (
             f"<html><head><meta charset='utf-8'>{STYLE}</head><body>"
-            f"<h1>{html.escape(title)} 会议纪要</h1><p class='meta'>{info}</p>{md_to_html(summary)}</body></html>"
+            f"<h1>{html.escape(title)} 会议纪要</h1><p class='meta'>{info}</p>{md_to_html(summary)}"
+            + (f"<h2>我的笔记</h2><ul>{jotted}</ul>" if jotted else "")
+            + "</body></html>"
         )
-        to_docx(doc, os.path.join(folder, "会议纪要.docx"))
+        words.append((doc, os.path.join(folder, "会议纪要.docx")))
 
     # 全文
     body = []
@@ -118,7 +123,9 @@ def write_documents(meeting, folder, formats=()):
         f"<h1>{html.escape(title)} 全文（原文与{second}）</h1><p class='meta'>{info}<br>"
         f"「对方」是电脑里播放的声音，「我」是麦克风。</p>{''.join(body)}</body></html>"
     )
-    to_docx(doc, os.path.join(folder, f"全文_原文与{second}.docx"))
+    words.append((doc, os.path.join(folder, f"全文_原文与{second}.docx")))
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(to_docx, *zip(*words, strict=True)))
 
     # 给以后 AI 读的纯文本版
     with open(os.path.join(folder, "全文.txt"), "w", encoding="utf-8") as f:

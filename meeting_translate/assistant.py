@@ -124,7 +124,7 @@ def ask_all(question, days=0):
     meetings = _recent(days)
     lines = []
     for number, (_, meeting) in enumerate(meetings, 1):
-        for line in translation.transcript_lines(meeting["paragraphs"]):
+        for line in translation.transcript_lines(meeting["paragraphs"], meeting.get("notes", [])):
             lines.append(f"[{number}|{line[1:]}")
     limit = min(LIMIT, translation.LOCAL_CHARS if translation.is_local(cfg, "summary") else LIMIT)
     if sum(map(len, lines)) > limit:

@@ -6,7 +6,7 @@
 import json
 import sys
 
-from . import records, todos
+from . import notes, records, todos
 from .config import describe, load_config, log, output_dir
 from .quality import fmt_time
 
@@ -130,7 +130,9 @@ def read_meeting(meeting, part="summary", from_time=""):
     folder, m = _find(meeting)
     head = f"{m['name'] or folder.name}，{m['date_text']}，时长 {fmt_time(m['duration'])}\n\n"
     if part == "summary":
-        return head + (m["summary"] or "这场会议没有纪要，可以用 part=transcript 读逐字记录。")
+        text = m["summary"] or "这场会议没有纪要，可以用 part=transcript 读逐字记录。"
+        jotted = "\n".join("- " + line for line in notes.lines(m))
+        return head + text + (f"\n\n## 用户自己记的\n{jotted}" if jotted else "")
     try:
         start = records.seconds(from_time) if from_time else 0
     except ValueError as exc:

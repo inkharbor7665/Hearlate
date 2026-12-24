@@ -18,6 +18,7 @@ from . import (
     config,
     exports,
     fixes,
+    notes,
     pipeline,
     providers,
     quality,
@@ -133,6 +134,8 @@ def show(folder):
     detail["usage"] = meeting.get("usage", {})
     detail["summary"] = records.shown(meeting)["summary"]
     detail["todos"] = todos.of(meeting)
+    detail["notes"] = notes.shown(meeting)
+    detail["talk"] = records.talk(meeting)
     detail["paragraphs"] = [
         {
             "start": p["start"],
@@ -243,6 +246,7 @@ def redo(folder, language="", listen=None):
             **({"source": "import"} if imported else {}),
         }
         (ready / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        notes.write(ready, meeting.get("notes", []))
         directory = _place(ready, "重新识别")
     status = pipeline.Status(directory)
     status.folder = str(folder)

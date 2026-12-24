@@ -4,7 +4,7 @@ import concurrent.futures
 import json
 import threading
 
-from . import cloud, providers, quality, templates
+from . import cloud, notes, providers, quality, templates
 from .config import describe
 from .config import report as log
 from .quality import fmt_time
@@ -155,6 +155,11 @@ SUMMARY_PROMPT = """你是会议记录员。下面是一场会议的逐字记录
 {sections}
 {extra}"""
 
+NOTED = """
+有些行下面带「（用户记了：…）」或「（用户标了重点）」，是用户开会时自己记的，指的是那一行前后说的事。
+这些地方要写进纪要，写得比别处细。用户自己记的待办也列进去。笔记跟发言对不上时，两种说法都写明。
+笔记里对人的私下评价不要写进纪要。"""
+
 PART_PROMPT = """下面是一场长会议的一部分逐字记录。{context}
 {rules}
 请用{language}列出这一部分里的要点、决定、问题、答复、数字和待办，每条一行，以「- 」开头，
@@ -167,14 +172,15 @@ ASK_PROMPT = """你帮用户查一场会议里说过什么。下面是会议的�
 记录里没有的，直接说会议里没提到。"""
 
 
-def transcript_lines(paras):
-    lines = []
-    for p in paras:
+def transcript_lines(paras, jotted=()):
+    lines, beside = [], notes.beside(paras, jotted)
+    for i, p in enumerate(paras):
         zh = p.get("zh", "")
         note = quality.warnings(p)
         lines.append(
             f"[{fmt_time(p['start'])}] {p['speaker']}{'（' + note + '）' if note else ''}：{p['text']}"
             + (f"\n    （译文）{zh}" if zh and zh not in (p["text"], FAILED) else "")
+            + beside.get(i, "")
         )
     return lines
 
@@ -201,6 +207,9 @@ def summarize(cfg, meta, paras, duration):
         "language": providers.target_name(cfg),
     }
     extra = cfg.get("summary_instructions", "").strip()
+    jotted = meta.get("notes", [])
+    if jotted:
+        fill["rules"] += NOTED
     prompt = SUMMARY_PROMPT.format(
         **fill,
         sections="\n".join("## " + s for s in template["sections"]),
@@ -211,7 +220,7 @@ def summarize(cfg, meta, paras, duration):
         f"时长：{fmt_time(duration)}\n"
     )
     limit = LOCAL_CHARS if is_local(cfg, "summary") else CLOUD_CHARS
-    parts = split_lines(transcript_lines(paras), limit)
+    parts = split_lines(transcript_lines(paras, jotted), limit)
     if len(parts) > 1:
         log(f"summary in {len(parts)} parts")
         ask = PART_PROMPT.format(**fill)
@@ -257,7 +266,7 @@ def title(cfg, summary):
 
 def answer(cfg, meta, paras, question):
     """针对一场会议提问。记录太长时只留跟问题最相关的行，前后各带两行。"""
-    lines = transcript_lines(paras)
+    lines = transcript_lines(paras, meta.get("notes", []))
     limit = LOCAL_CHARS if is_local(cfg, "summary") else CLOUD_CHARS
     if sum(map(len, lines)) > limit:
         lines = relevant(lines, question, limit)

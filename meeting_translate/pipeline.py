@@ -7,7 +7,7 @@ import os
 import time
 from pathlib import Path
 
-from . import archive, cloud, config, fixes, providers, quality, transcription, translation
+from . import archive, cloud, config, fixes, notes, providers, quality, transcription, translation
 from .audio import SR, wav_samples
 from .config import report as log
 from .quality import fmt_time
@@ -62,6 +62,7 @@ def read_meeting(directory):
         cfg["target_language"] = meta["target_language"]
     if isinstance(meta.get("summary_template"), str):
         cfg["summary_template"] = meta["summary_template"]
+    meta["notes"] = notes.read(directory)
     meta["target_language"], meta["template"] = cfg["target_language"], cfg["summary_template"]
     started = dt.datetime.fromisoformat(meta["started"].replace("Z", "+00:00")).astimezone()
     meta["date_text"] = f"{started:%Y-%m-%d %H:%M}"

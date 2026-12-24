@@ -33,6 +33,7 @@ from meeting_translate import (  # noqa: E402
     fixes,
     library,
     mcp,
+    notes,
     push,
     records,
     templates,
@@ -332,7 +333,11 @@ class TestImport(Case):
     def test_recognise_again(self):
         """换服务重新识别：录音和旧数据留着，没做完时原来的记录一个字都不动。"""
         folder = self.meeting(summary="## 旧纪要\n- [00:00] 旧的")
-        records.save(folder, {**records.load(folder), "speakers": {"对方": "王经理", "对方 1": "李"}})
+        changed = {
+            "speakers": {"对方": "王经理", "对方 1": "李"},
+            "notes": [{"at": 1.0, "text": "记的"}],
+        }
+        records.save(folder, {**records.load(folder), **changed})
         source = self.speech_file()
         library._to_wav(source, self.home / "talk.wav")
         with wave.open(str(self.home / "talk.wav")) as r:
@@ -368,6 +373,7 @@ class TestImport(Case):
         meeting = records.load(folder)
         self.assertEqual([p["text"] for p in meeting["paragraphs"]], ["The new price is 30 dollars."])
         self.assertEqual((meeting["name"], meeting["speakers"]), ("周会", {"对方": "王经理"}))
+        self.assertEqual(meeting["notes"], [{"at": 1.0, "text": "记的"}])
         self.assertIn("王经理", (folder / "全文.txt").read_text(encoding="utf-8"))
         self.assertEqual((folder / "录音.m4a").read_bytes(), audio)
         (old,) = folder.glob("会议数据（*重新识别前）.json")
@@ -497,6 +503,69 @@ class TestAssistant(Case):
         self.assertIn("可以，下周给", self.server.json()["messages"][1]["content"])
         self.assertEqual(self.cli("assist", str(folder), "--mode", "say")[0], 1)
         self.assertEqual(self.cli("assist", str(self.home))[1][-1]["message"], "没有正在进行的会议")
+
+
+class TestNotes(Case):
+    def test_reads_only_whole_lines(self):
+        good = [{"at": 31.5, "text": " 要问\n交期 "}, {"at": 2, "text": ""}]
+        bad = [
+            '{"at": NaN, "text": "x"}',
+            '{"at": -1, "text": "x"}',
+            '{"text": "x"}',
+            "[]",
+            '{"at": 3, "te',
+        ]
+        raw = "\n".join([json.dumps(x) for x in good] + bad)
+        (self.home / notes.FILE).write_text(raw)
+        found = notes.read(self.home)
+        self.assertEqual(found, [{"at": 2.0, "text": ""}, {"at": 31.5, "text": "要问 交期"}])
+        self.assertEqual(notes.read(self.home / "没有"), [])
+
+    def test_notes_reach_summary_and_files(self):
+        folder = self.meeting()
+        meeting = records.load(folder)
+        meeting["notes"] = [{"at": 2.0, "text": ""}, {"at": 32.9, "text": "<要问>交期"}]
+        archive.rewrite(folder, meeting)
+        last = meeting["paragraphs"][-1]
+        shown = library.show(folder)["notes"]
+        self.assertEqual(
+            [(n["start"], n["text"]) for n in shown], [(0.0, ""), (last["start"], "<要问>交期")]
+        )
+        self.assertEqual(shown[0]["quote"], meeting["paragraphs"][0]["zh"])  # 只标了重点的，带上那句话
+        page = (folder / "会议回听.html").read_text()
+        self.assertIn("<h2>我的笔记</h2>", page)
+        self.assertIn("&lt;要问&gt;交期", page)
+        self.assertIn(
+            "## 我的笔记\n\n- [00:00] ★ ", exports.render(records.shown(records.load(folder)), "md")
+        )
+        [hit] = records.search("交期")
+        self.assertEqual((hit["where"], hit["start"]), ("note", last["start"]))
+        self.server.replies["/chat/completions"] = chat_reply("## 讨论了什么\n- 报价 [00:00]")
+        library.summarize(folder)
+        system, user = (m["content"] for m in self.server.json()["messages"])
+        self.assertIn("用户记了", system)
+        first, rest = user.split("（用户标了重点）")
+        self.assertIn("The price is 20 USD.", first)
+        self.assertTrue(rest.rstrip().endswith("（用户记了：<要问>交期）"))
+        self.assertEqual(len(records.load(folder)["notes"]), 2)  # 重写纪要后还在
+
+    def test_no_notes_no_extra_words(self):
+        folder = self.meeting()
+        self.server.replies["/chat/completions"] = chat_reply("## 讨论了什么\n- 报价 [00:00]")
+        library.summarize(folder)
+        self.assertNotIn("用户记了", self.server.json()["messages"][0]["content"])
+        self.assertNotIn("我的笔记", (folder / "会议回听.html").read_text())
+
+    def test_talk_time(self):
+        folder = self.meeting()
+        talk = library.show(folder)["talk"]
+        self.assertAlmostEqual(sum(x["share"] for x in talk), 1, places=2)
+        self.assertEqual(talk, sorted(talk, key=lambda x: -x["seconds"]))
+        library.rename(folder, {"对方 1": "Maria", "对方 10": "Maria"})  # 改成同一个人就合在一起算
+        merged = {x["speaker"]: x["seconds"] for x in library.show(folder)["talk"]}
+        theirs = sum(x["seconds"] for x in talk if x["speaker"] != "我")
+        self.assertAlmostEqual(merged["Maria"], theirs, places=1)
+        self.assertEqual(records.talk({**records.load(folder), "version": 0}), [])
 
 
 class TestTodos(Case):

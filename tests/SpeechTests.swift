@@ -169,6 +169,19 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         meetings()
         hotKeys()
         calendar()
+        notes()
+    }
+
+    static func notes() {
+        let dir = NSTemporaryDirectory() + "hearlate-notes-" + UUID().uuidString
+        precondition(!MeetingNotes.add(to: dir, at: 1))      // 目录不在时要说没记上
+        try! FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        precondition(MeetingNotes.add(to: dir, at: 12.345) && MeetingNotes.add(to: dir, at: -1, text: " 要问\n\"交期\" "))
+        let lines = try! String(contentsOfFile: dir + "/notes.jsonl", encoding: .utf8).split(separator: "\n").map { object(Data($0.utf8)) }
+        precondition(lines.count == 2 && lines[0]["at"] as? Double == 12.35 && lines[0]["text"] as? String == "")
+        precondition(lines[1]["at"] as? Double == 0 && lines[1]["text"] as? String == "要问\n\"交期\"")
+        print("PASS notes")
     }
 
     static func calendar() {

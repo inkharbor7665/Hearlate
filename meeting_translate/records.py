@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-from . import quality
+from . import notes, quality
 from .config import atomic_json, load_config, output_dir
 
 DATA = "会议数据.json"
@@ -35,6 +35,7 @@ def build(meta, paras, summary, started, duration):
         "speakers": meta.get("speakers", {}),
         "usage": meta.get("usage", {}),
         "summary": summary,
+        "notes": meta.get("notes", []),
         "paragraphs": [{k: p[k] for k in KEEP if k in p} for p in paras],
     }
 
@@ -184,6 +185,10 @@ def search(query, limit=100):
             if match(line):
                 text = quality.box(line.lstrip("#- ").strip())
                 hits.append({**base, **blank, "text": text, "where": "summary"})
+        for n in notes.shown(meeting):
+            if match(n["text"]):
+                own = {"start": n["start"], "text": n["text"], "where": "note"}
+                hits.append({**base, **blank, **own})
         for p in meeting["paragraphs"]:
             if match(p["text"], p.get("zh", ""), p["speaker"]):
                 hits.append(
@@ -199,6 +204,19 @@ def search(query, limit=100):
         if len(hits) >= limit:
             break
     return hits[:limit]
+
+
+def talk(meeting):
+    """各人说了多久，说得多的在前。旧存档没有每段的结束时间，算不出来。"""
+    total = {}
+    for p in shown(meeting)["paragraphs"] if meeting.get("version") else ():
+        total[p["speaker"]] = total.get(p["speaker"], 0) + max(0, p["end"] - p["start"])
+    whole = sum(total.values())
+    return [
+        {"speaker": who, "seconds": round(s, 1), "share": round(s / whole, 3)}
+        for who, s in sorted(total.items(), key=lambda x: -x[1])
+        if s
+    ]
 
 
 def stamps(meeting):
