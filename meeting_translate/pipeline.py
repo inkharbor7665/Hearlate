@@ -7,7 +7,7 @@ import os
 import time
 from pathlib import Path
 
-from . import archive, config, quality, transcription, translation
+from . import archive, config, providers, quality, transcription, translation
 from .audio import SR, wav_samples
 from .config import report as log
 from .quality import fmt_time
@@ -20,7 +20,8 @@ def status_path(rec_dir):
 class Status:
     """供菜单栏轮询。状态在录音目录外，整理后仍可找到存档。"""
 
-    def __init__(self, directory):
+    def __init__(self, directory, listen=None):
+        self.listen = listen
         self.path = status_path(directory)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.folder = None
@@ -37,16 +38,18 @@ class Status:
             obj["folder"] = self.folder
         config.atomic_json(self.path, obj)
         log(f"[{state}] {message}")
+        if self.listen:
+            self.listen(state, message)
 
 
-def main(rec_dir):
+def main(rec_dir, listen=None):
     directory = Path(rec_dir).resolve(strict=True)
     with (directory / ".finalize.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 2
-        return organize(directory)
+        return organize(directory, listen)
 
 
 def read_meeting(directory):
@@ -55,6 +58,11 @@ def read_meeting(directory):
     # 只接收录制时的语言和本场词表。会议元数据不能指定服务地址、外部程序或目录。
     meta["language"] = cfg["language"] = meta.get("language") or cfg["language"]
     cfg["vocabulary"] = meta.get("vocabulary", cfg["vocabulary"])
+    if meta.get("target_language") in providers.TARGETS:
+        cfg["target_language"] = meta["target_language"]
+    if isinstance(meta.get("summary_template"), str):
+        cfg["summary_template"] = meta["summary_template"]
+    meta["target_language"], meta["template"] = cfg["target_language"], cfg["summary_template"]
     started = dt.datetime.fromisoformat(meta["started"].replace("Z", "+00:00")).astimezone()
     meta["date_text"] = f"{started:%Y-%m-%d %H:%M}"
     return cfg, meta, started
@@ -70,17 +78,40 @@ def transcribe(cfg, meta, directory, status):
     mine = transcription.transcribe_channel(cfg, mic, cfg["language"], "我", status, state)
     mine = quality.filter_speakers(mine, theirs, state.echo)
     paras = quality.paragraphs(theirs + mine)
-    engines = {"xai": f"xAI（{cfg['stt_model']}）", "whisper": "本机 Whisper"}
+    if meta.get("source") == "import":  # 导入的文件不分你我
+        for p in paras:
+            p["speaker"] = p["speaker"].replace("对方", "发言人")
+    speech, final, summary = providers.speech(cfg), providers.chat(cfg), providers.chat(cfg, "summary")
+    engines = {"cloud": f"{speech.name}（{speech.model}）", "whisper": "本机 Whisper"}
     asr = "、".join(name for key, name in engines.items() if key in state.engines) or "—"
-    meta["engine_note"] = f"{asr} 识别，{cfg['final_model']} 翻译，{cfg['summary_model']} 生成纪要"
+    meta["engine_note"] = f"{asr} 识别，{final.model} 翻译，{summary.model} 生成纪要"
     log(f"{len(theirs)} + {len(mine)} segments -> {len(paras)} paragraphs, {duration:.0f}s")
     return paras, duration
 
 
+class Translated:
+    """已经翻好的句子，存在录音目录里。整理失败后重来时不重复翻译和计费。"""
+
+    def __init__(self, cfg, directory):
+        self.file, self.target = directory / "translated.json", cfg["target_language"]
+        try:
+            data = json.loads(self.file.read_text(encoding="utf-8"))
+            self.known = data["lines"] if data["target"] == self.target else {}
+        except (OSError, ValueError, KeyError, TypeError):
+            self.known = {}
+
+    def save(self, known):
+        try:
+            config.atomic_json(self.file, {"target": self.target, "lines": known})
+        except OSError as exc:
+            log(f"translations not saved: {config.describe(exc)}")
+
+
 def prepare_text(cfg, meta, paras, duration, status, transcript):
     problems = []
+    done = Translated(cfg, transcript.parent)
     try:
-        translation.translate_all(cfg, paras, status)
+        translation.translate_all(cfg, paras, status, done.known, done.save)
     except Exception as exc:
         log(f"translate failed: {config.describe(exc)}")
         problems.append("翻译")
@@ -99,8 +130,8 @@ def prepare_text(cfg, meta, paras, duration, status, transcript):
     return summary, problems
 
 
-def organize(directory):
-    status = Status(directory)
+def organize(directory, listen=None):
+    status = Status(directory, listen)
     cfg, meta, started = read_meeting(directory)
     status.set("running", "准备中")
     paras, duration = transcribe(cfg, meta, directory, status)

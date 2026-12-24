@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} · 会议回听</title>
+<style>
+:root{color-scheme:light dark;--bg:#f8fafb;--fg:#182f40;--dim:#596e7b;--line:#dce4e7;--chip:#dbf2ed;
+--chip-fg:#056557;--now:#e6f5f1;--mark:#ffebb3;--warn:#914000;--hit:#ffd54d}
+@media(prefers-color-scheme:dark){:root{--bg:#10191f;--fg:#e2ebef;--dim:#9fb2bc;--line:#263740;--chip:#17443c;
+--chip-fg:#a5eadb;--now:#16302f;--mark:#57461a;--warn:#ffb27a;--hit:#8a6d00}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:860px;padding:0 5vw 80px;font:16px/1.65 -apple-system,"PingFang SC",sans-serif;
+color:var(--fg);background:var(--bg)}
+header{position:sticky;top:0;background:var(--bg);padding:12px 0;border-bottom:1px solid var(--line);z-index:1}
+h1{font-size:21px;margin:0 0 8px}h2{font-size:18px;margin-top:28px}audio{width:100%}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px;color:var(--dim)}
+.bar input[type=search]{flex:1 1 180px;min-width:0;font:inherit;padding:6px 10px;border:1px solid var(--line);
+border-radius:8px;background:transparent;color:inherit}
+.bar select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px}
+button{cursor:pointer;font:600 14px ui-monospace,monospace;border:0;border-radius:6px;color:var(--chip-fg);
+background:var(--chip);padding:5px 9px}
+:focus-visible{outline:2px solid var(--chip-fg);outline-offset:2px}
+p{margin:8px 0}article{border-top:1px solid var(--line);padding:14px 10px;margin:0 -10px;scroll-margin:190px 0 40vh}
+article.now{background:var(--now)}article[hidden]{display:none}
+.src{color:var(--dim);font-size:15px}strong{color:var(--warn)}mark{background:var(--mark);color:inherit}
+mark.hit{background:var(--hit)}
+@media print{header audio,.bar{display:none}header{position:static}}
+</style>
+<header>
+<h1>{{title}}</h1>
+<audio controls preload="metadata" src="录音.m4a"></audio>
+<div class="bar">
+<input id="find" type="search" placeholder="在全文里找（按 / 跳到这里）" aria-label="在全文里找">
+<span id="count" aria-live="polite"></span>
+<label>速度 <select id="speed">
+<option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option>
+<option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+<label><input id="follow" type="checkbox" checked> 跟着录音滚动</label>
+</div>
+<small id="hint">点时间回听，空格播放或暂停，左右键退进 5 秒。录音与本页需放在同一文件夹。</small>
+</header>
+{{summary}}
+<h2>原文与{{second}}</h2>
+{{paragraphs}}
+<script>
+const player=document.querySelector('audio'),hint=document.getElementById('hint');
+const rows=[...document.querySelectorAll('article')],starts=rows.map(r=>Number(r.dataset.start));
+const box=document.getElementById('find'),count=document.getElementById('count');
+const follow=document.getElementById('follow'),speed=document.getElementById('speed');
+let now=-1;
+function jump(sec){
+ player.currentTime=sec;
+ player.play().catch(()=>hint.textContent='请检查同一文件夹内的录音.m4a，或点击播放键。');
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-sec]');
+ if(b)jump(Number(b.dataset.sec));
+});
+player.addEventListener('timeupdate',()=>{
+ let lo=0,hi=starts.length;
+ while(lo<hi){const m=(lo+hi)>>1;starts[m]<=player.currentTime+.05?lo=m+1:hi=m}
+ if(lo-1===now)return;
+ rows[now]?.classList.remove('now');now=lo-1;
+ const row=rows[now];
+ if(!row)return;
+ row.classList.add('now');
+ if(follow.checked&&!player.paused&&!row.hidden)
+  row.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+});
+speed.addEventListener('change',()=>player.playbackRate=Number(speed.value));
+box.addEventListener('input',()=>{
+ const words=box.value.toLowerCase().split(/\s+/).filter(Boolean);
+ let n=0;
+ for(const r of rows){const t=r.textContent.toLowerCase();r.hidden=!words.every(w=>t.includes(w));n+=!r.hidden}
+ count.textContent=words.length?`${n} 段`:'';
+});
+document.addEventListener('keydown',e=>{
+ if(e.target.matches('input,select,button,audio')||e.metaKey||e.ctrlKey||e.altKey)return;
+ if(e.key===' '){e.preventDefault();player.paused?jump(player.currentTime):player.pause()}
+ if(e.key==='ArrowLeft')player.currentTime-=5;
+ if(e.key==='ArrowRight')player.currentTime+=5;
+ if(e.key==='/'){e.preventDefault();box.focus()}
+});
+</script>
+</html>

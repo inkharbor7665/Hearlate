@@ -1,0 +1,125 @@
+"""会议记录的命令行入口，界面也用它。每行输出一个 JSON：先是若干 progress，最后一行是 result 或 error。
+
+例子：python hearlate.py list
+     python hearlate.py import 录音.mp3 --name 周会 --language en
+     python hearlate.py search "报价 交期"
+"""
+
+import argparse
+import contextlib
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from meeting_translate.config import UserError, describe, log, use_local_packages  # noqa: E402
+
+use_local_packages()  # 要在导入 NumPy 之前
+
+
+def parse(argv):
+    parser = argparse.ArgumentParser(description="查看、导出和重新整理 Hearlate 的会议记录")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def add(name, text, *folder):
+        sub = commands.add_parser(name, help=text)
+        for item in folder:
+            sub.add_argument(item)
+        return sub
+
+    add("list", "列出全部会议")
+    add("templates", "列出纪要模板")
+    add("show", "显示一场会议", "folder")
+    sub = add("search", "在全部会议里找", "query")
+    sub.add_argument("--limit", type=int, default=100)
+    sub = add("export", "导出", "folder")
+    sub.add_argument("--format", required=True, choices=["srt", "vtt", "md", "json", "csv", "txt"])
+    sub.add_argument("--text", default="both", choices=["both", "source", "target"])
+    sub.add_argument("--out", default="")
+    sub = add("import", "整理已有的录音或视频", "file")
+    sub.add_argument("--name", default="")
+    sub.add_argument("--language", default="")
+    add("ask", "针对一场会议提问", "folder", "question")
+    sub = add("summarize", "重写纪要", "folder")
+    sub.add_argument("--template", default="")
+    sub.add_argument("--instructions", default="")
+    sub = add("translate", "换一种译文语言，或补上没翻成的", "folder")
+    sub.add_argument("--target", required=True)
+    sub = add("rename", "改会议名或发言人名字", "folder")
+    sub.add_argument("--speakers", type=json.loads)
+    sub.add_argument("--name")
+    for name, text in (("models", "列出能用的模型"), ("check", "测试服务能不能用")):
+        sub = add(name, text)
+        sub.add_argument("--kind", required=True, choices=["chat", "speech"])
+        sub.add_argument("--provider", required=True)
+        sub.add_argument("--base-url", default="")
+        if name == "check":
+            sub.add_argument("--model", default="")
+    return parser.parse_args(argv)
+
+
+def run(args, listen):
+    from meeting_translate import library, records, templates
+
+    match args.command:
+        case "list":
+            return {"meetings": [records.brief(folder, m) for folder, m in records.every()]}
+        case "templates":
+            keys = ("id", "name", "description")
+            return {"templates": [{k: t[k] for k in keys} for t in templates.load().values()]}
+        case "show":
+            return {"meeting": library.show(args.folder)}
+        case "search":
+            return {"hits": records.search(args.query, max(1, args.limit))}
+        case "export":
+            return {"path": str(library.export(args.folder, args.format, args.text, args.out))}
+        case "import":
+            folder, note = library.import_file(args.file, args.name, args.language, listen)
+            return {"folder": folder, "note": note}
+        case "ask":
+            return {"answer": library.ask(args.folder, args.question)}
+        case "summarize":
+            return {"summary": library.summarize(args.folder, args.template, args.instructions)}
+        case "translate":
+            return {"folder": str(library.translate(args.folder, args.target, listen))}
+        case "rename":
+            return {"folder": str(library.rename(args.folder, args.speakers, args.name))}
+        case "models":
+            return {"models": library.models(args.kind, args.provider, args.base_url)}
+        case "check":
+            return library.check(args.kind, args.provider, args.base_url, args.model)
+
+
+def main(argv=None):
+    out = sys.stdout
+
+    def emit(kind, **values):
+        out.write(json.dumps({"type": kind, **values}, ensure_ascii=False) + "\n")
+        out.flush()
+
+    def listen(state, message):
+        if state == "running":
+            percent = re.search(r"(\d{1,3})%", message)
+            emit("progress", message=message, percent=int(percent[1]) if percent else None)
+
+    args = parse(argv)
+    try:
+        with contextlib.redirect_stdout(sys.stderr):  # 日志不能混进 JSON
+            result = run(args, listen)
+    except (UserError, FileNotFoundError, ValueError) as exc:
+        log("app", f"{args.command} failed: {describe(exc)}")
+        known = isinstance(exc, UserError) or type(exc) in (ValueError, FileNotFoundError)
+        text = str(exc) if known and re.search(r"[\u4e00-\u9fff]", str(exc)) else "操作没有完成"
+        emit("error", message=text)
+        return 1
+    except Exception as exc:
+        log("app", f"{args.command} failed: {describe(exc)}")
+        emit("error", message=f"操作没有完成（{type(exc).__name__}）")
+        return 1
+    emit("result", **result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

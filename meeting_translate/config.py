@@ -6,7 +6,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+
+from . import providers
 
 DEFAULT_CONFIG = json.loads(Path(__file__).with_name("defaults.json").read_text(encoding="utf-8"))
 
@@ -31,22 +32,11 @@ def load_config() -> dict:
             isinstance(default, str) and default and not cfg[key].strip()
         ):
             raise ValueError(f"配置项 {key} 无效")
-    if any(cfg[name] not in {"whisper", "xai"} for name in ("live_asr", "final_asr")):
-        raise ValueError("识别方式必须为 whisper 或 xai")
-    if cfg["language"] not in {"auto", "zh", "en", "pt", "es"}:
-        raise ValueError("会议语言无效")
     if not all(isinstance(v, str) for v in cfg["customer_glossaries"].values()):
         raise ValueError("词库内容必须是字符串")
-    url = urlsplit(cfg["chat_base_url"])
-    if (
-        url.scheme != "https"
-        or not url.hostname
-        or url.username is not None
-        or url.password is not None
-        or url.query
-        or url.fragment
-    ):
-        raise ValueError("chat_base_url 应为不含凭据和查询参数的 HTTPS 地址")
+    if not all(isinstance(v, str) for v in cfg["exports"]):
+        raise ValueError("导出格式必须是字符串列表")
+    providers.validate(cfg)
     return cfg
 
 

@@ -1,0 +1,349 @@
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+
+from fake_server import FakeServer, chat_reply  # noqa: E402
+
+from meeting_translate import cloud, config, library, providers, speech, text  # noqa: E402
+
+KEYS = {
+    preset["env"]: "test-key"
+    for group in providers.REGISTRY.values()
+    for preset in group.values()
+    if preset["env"]
+}
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.server = FakeServer()
+        self.addCleanup(self.server.close)
+        for patcher in (
+            patch.dict(os.environ, {**KEYS, "MEETING_HOME": home.name}),
+            patch.object(cloud.time, "sleep", Mock()),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def cfg(self, **values):
+        return {**config.DEFAULT_CONFIG, **values}
+
+
+class TestRegistry(unittest.TestCase):
+    def test_every_preset_is_complete(self):
+        for name, p in providers.CHAT.items():
+            with self.subTest(name):
+                self.assertIn(p.get("api", "openai"), ("openai", "anthropic"))
+                if p["base_url"]:
+                    self.assertEqual(providers.check_url(p["base_url"]), p["base_url"])
+                self.assertTrue(p["key_service"].startswith("hearlate-"))
+                self.assertTrue(p.get("key_optional") or p["key_url"].startswith("https://"))
+                self.assertTrue({"live_model", "final_model", "summary_model"} <= p.keys())
+        for name, p in providers.SPEECH.items():
+            with self.subTest(name):
+                self.assertTrue(p["api"] == "local" or p["api"] in speech.ADAPTERS)
+                self.assertIn(p["timing"], ("words", "segments", "none"))
+
+    def test_shared_key_uses_same_environment_name(self):
+        seen = {}
+        for group in providers.REGISTRY.values():
+            for p in group.values():
+                if p["key_service"]:
+                    self.assertEqual(seen.setdefault(p["key_service"], p["env"]), p["env"])
+
+    def test_old_config_still_works(self):
+        old = {
+            **config.DEFAULT_CONFIG,
+            "chat_base_url": "https://api.deepseek.com",
+            "chat_key_service": "my-key",
+            "final_model": "deepseek-flash",
+            "stt_model": "grok-voice-transcribe-2.0",
+            "keychain_service": "my-xai",
+        }
+        chat, stt = providers.chat(old), providers.speech(old)
+        self.assertEqual(
+            (chat.id, chat.key_service, chat.model), ("deepseek", "my-key", "deepseek-flash")
+        )
+        self.assertEqual((stt.id, stt.key_service), ("xai", "my-xai"))
+        other = providers.chat({**old, "chat_base_url": "https://llm.example.com/v1"})
+        self.assertEqual((other.id, other.base_url), ("custom", "https://llm.example.com/v1"))
+
+    def test_custom_address_is_not_used_for_another_provider(self):
+        """自定义地址只给「其他兼容服务」，别家的密钥不能跟着发过去。"""
+        cfg = {
+            **config.DEFAULT_CONFIG,
+            "live_asr": "custom",
+            "final_asr": "deepgram",
+            "stt_base_url": "https://mine.example.com/v1",
+        }
+        self.assertEqual(providers.speech(cfg, "live").base_url, "https://mine.example.com/v1")
+        self.assertEqual(providers.speech(cfg, "final").base_url, "https://api.deepgram.com/v1")
+        backup = providers.chat({**cfg, "chat_base_url": "https://mine.example.com"}, "final", "openai")
+        self.assertEqual(backup.base_url, "https://api.openai.com/v1")
+
+    def test_bad_addresses(self):
+        for url in (
+            "http://example.com",
+            "https://a:b@example.com",
+            "https://example.com/?key=1",
+            "ftp://localhost",
+            "http://localhost.example.com",
+        ):
+            with self.subTest(url), self.assertRaises(ValueError):
+                providers.check_url(url)
+        self.assertEqual(providers.check_url("http://localhost:11434/v1/"), "http://localhost:11434/v1")
+
+    def test_bad_config(self):
+        for key, value in (
+            ("chat_provider", "nope"),
+            ("live_asr", "nope"),
+            ("language", "xx"),
+            ("target_language", "zh"),
+            ("fallback_provider", "nope"),
+            ("stt_base_url", "http://example.com"),
+        ):
+            with self.subTest(key), self.assertRaises(ValueError):
+                providers.validate({**config.DEFAULT_CONFIG, key: value})
+        providers.validate(config.DEFAULT_CONFIG)
+
+
+class TestChat(Case):
+    MESSAGES = [{"role": "system", "content": "rules"}, {"role": "user", "content": "hi"}]
+
+    def test_openai_compatible_requests(self):
+        self.server.replies["/chat/completions"] = chat_reply("你好")
+        for name, preset in providers.CHAT.items():
+            if preset.get("api") == "anthropic":
+                continue
+            with self.subTest(name):
+                cfg = self.cfg(chat_provider=name, chat_base_url=self.server.url, final_model="m")
+                self.assertEqual(cloud.chat(cfg, "final", self.MESSAGES, json_mode=True), "你好")
+                body = self.server.json()
+                self.assertEqual((body["model"], body["messages"]), ("m", self.MESSAGES))
+                self.assertEqual(body[preset.get("limit_field", "max_tokens")], 8192)
+                self.assertEqual(body["response_format"], {"type": "json_object"})
+                for key, value in preset["fast"].items():
+                    self.assertEqual(body[key], value)
+                self.assertEqual(self.server.requests[-1]["headers"]["Authorization"], "Bearer test-key")
+
+    def test_anthropic_request(self):
+        self.server.replies["/messages"] = {
+            "content": [{"type": "thinking", "thinking": "…"}, {"type": "text", "text": "你好"}],
+            "stop_reason": "end_turn",
+        }
+        cfg = self.cfg(chat_provider="anthropic", chat_base_url=self.server.url)
+        self.assertEqual(cloud.chat(cfg, "final", self.MESSAGES), "你好")
+        body, headers = self.server.json(), self.server.requests[-1]["headers"]
+        self.assertEqual(body["system"], "rules")
+        self.assertEqual(body["messages"], [{"role": "user", "content": "hi"}])
+        self.assertEqual(body["thinking"], {"type": "disabled"})
+        self.assertNotIn("temperature", body)
+        self.assertEqual(headers["X-Api-Key"], "test-key")
+        self.assertEqual(headers["Anthropic-Version"], "2023-06-01")
+
+    def test_optional_parameters_are_dropped_when_rejected(self):
+        """有的型号不许关思考、不认 JSON 模式。去掉可选参数后应能用。"""
+
+        def strict(sent):
+            import json
+
+            extra = json.loads(sent["body"]).keys() - {"model", "messages", "max_tokens"}
+            return (400, {}) if extra else chat_reply("ok")
+
+        self.server.replies["/chat/completions"] = strict
+        cfg = self.cfg(chat_provider="openai", chat_base_url=self.server.url)
+        self.assertEqual(cloud.chat(cfg, "final", self.MESSAGES, json_mode=True), "ok")
+        self.assertEqual(len(self.server.requests), 2)
+
+    def test_truncated_or_empty_answer_is_an_error(self):
+        cfg = self.cfg(chat_provider="custom", chat_base_url=self.server.url, final_model="m")
+        for reply in (chat_reply("半截", finish_reason="length"), chat_reply(" "), chat_reply(None)):
+            self.server.replies["/chat/completions"] = reply
+            with self.assertRaises(ValueError):
+                cloud.chat(cfg, "final", self.MESSAGES, retries=1)
+
+    def test_backup_provider(self):
+        backup = FakeServer()
+        self.addCleanup(backup.close)
+        backup.replies["/chat/completions"] = chat_reply("备用")
+        self.server.replies["/chat/completions"] = (401, {})
+        presets = {**providers.CHAT, "groq": {**providers.CHAT["groq"], "base_url": backup.url}}
+        cfg = self.cfg(chat_provider="deepseek", chat_base_url=self.server.url)
+        with patch.object(providers, "CHAT", presets):
+            with self.assertRaises(cloud.PermanentError):
+                cloud.chat(cfg, "final", self.MESSAGES)
+            cfg.update(fallback_provider="groq", fallback_model="backup-model")
+            self.assertEqual(cloud.chat(cfg, "final", self.MESSAGES), "备用")
+        self.assertEqual(backup.json()["model"], "backup-model")
+
+    def test_redirect_does_not_carry_the_key_away(self):
+        other = FakeServer()
+        self.addCleanup(other.close)
+        self.server.replies["/chat/completions"] = (307, {"to": other.url + "/chat/completions"})
+        cfg = self.cfg(chat_provider="deepseek", chat_base_url=self.server.url)
+        with self.assertRaises(cloud.ServiceError):
+            cloud.chat(cfg, "final", self.MESSAGES, retries=1)
+        self.assertEqual(other.requests, [])
+
+    def test_missing_model_and_optional_key(self):
+        cfg = self.cfg(chat_provider="ollama", chat_base_url=self.server.url)
+        with self.assertRaisesRegex(cloud.PermanentError, "选择模型"):
+            cloud.chat(cfg, "final", self.MESSAGES)
+        self.server.replies["/chat/completions"] = chat_reply("ok")
+        with (
+            patch.dict(os.environ, OLLAMA_API_KEY=""),
+            patch.object(cloud.subprocess, "run", return_value=Mock(returncode=44)),
+        ):
+            cfg["final_model"] = "local"
+            self.assertEqual(cloud.chat(cfg, "final", self.MESSAGES), "ok")
+        self.assertNotIn("Authorization", self.server.requests[-1]["headers"])
+
+    def test_json_inside_a_code_block(self):
+        self.assertEqual(cloud.parse_json('```json\n{"t": ["a"]}\n```'), {"t": ["a"]})
+        self.assertEqual(cloud.parse_json('好的：{"t": []} 完成'), {"t": []})
+        with self.assertRaises(ValueError):
+            cloud.parse_json("没有")
+
+
+class TestSpeech(Case):
+    AUDIO = np.full(16000 * 2, 0.1, dtype=np.float32)
+
+    def ask(self, name, path, reply, language="en", **extra):
+        self.server.replies[path] = reply
+        cfg = self.cfg(
+            final_asr=name,
+            live_asr=name,
+            stt_base_url=self.server.url,
+            vocabulary="Demo Co, <b>",
+            **extra,
+        )
+        if name == "custom":
+            cfg["stt_model"] = "m"
+        return speech.transcribe(cfg, self.AUDIO, language), self.server.requests[-1]
+
+    def test_xai(self):
+        reply = {"text": "Hi.", "words": [{"text": "Hi.", "start": 0.1, "end": 0.5}]}
+        words, sent = self.ask("xai", "/stt", reply)
+        self.assertEqual(words, [{"text": "Hi.", "start": 0.1, "end": 0.5}])
+        self.assertIn(b'name="keyterm"\r\n\r\nDemo Co', sent["body"])
+
+    def test_openai_has_no_timestamps(self):
+        words, sent = self.ask("openai", "/audio/transcriptions", {"text": "One two. Three?"})
+        self.assertEqual([w["text"] for w in words], ["One two.", "Three?"])
+        self.assertEqual((words[0]["start"], words[-1]["end"]), (0.0, 2.0))
+        self.assertIn(b'name="languages[]"\r\n\r\nen', sent["body"])
+        self.assertNotIn(b'name="language"', sent["body"])
+        self.assertNotIn(b"<b>", sent["body"])  # 含尖括号时 OpenAI 会拒绝整个请求
+        self.assertNotIn(b"timestamp_granularities", sent["body"])
+
+    def test_whisper_style_services(self):
+        segments = [{"text": " One.", "start": 0, "end": 1}, {"text": " Two.", "start": 1, "end": 2}]
+        reply = {
+            "text": "One. Two.",
+            "segments": segments,
+            "words": [{"word": "One", "start": 0, "end": 1}],
+        }
+        for name in ("groq", "custom"):
+            words, sent = self.ask(name, "/audio/transcriptions", reply)
+            self.assertEqual([w["text"].strip() for w in words], ["One.", "Two."])
+            self.assertIn(b"verbose_json", sent["body"])
+            self.assertIn(b'name="prompt"', sent["body"])
+        only_words = {"text": "One", "words": [{"word": "One", "start": 0, "end": 1}]}
+        self.assertEqual(self.ask("groq", "/audio/transcriptions", only_words)[0][0]["text"], "One")
+
+    def test_mistral_keeps_timestamps(self):
+        reply = {"text": "Oi.", "segments": [{"text": "Oi.", "start": 0, "end": 1}]}
+        words, sent = self.ask("mistral", "/audio/transcriptions", reply)
+        self.assertEqual(words[0]["end"], 1.0)
+        self.assertNotIn(b'name="language"', sent["body"])
+        self.assertIn(b'name="context_bias"\r\n\r\nDemo_Co', sent["body"])
+
+    def test_deepgram(self):
+        def word(w, s, who):
+            return {"word": w.lower(), "punctuated_word": w, "start": s, "end": s + 0.4, "speaker": who}
+
+        best = {"transcript": "Hi. Yes.", "words": [word("Hi.", 0, 0), word("Yes.", 1, 1)]}
+        reply = {"results": {"channels": [{"alternatives": [best]}]}}
+        words, sent = self.ask("deepgram", "/listen", reply, language="auto", diarize=True)
+        self.assertEqual([(w["text"], w["who"]) for w in words], [("Hi.", "0"), ("Yes.", "1")])
+        query = parse_qs(sent["query"])
+        self.assertEqual((query["language"], query["diarize_model"]), (["multi"], ["latest"]))
+        self.assertEqual(sent["headers"]["Authorization"], "Token test-key")
+        self.assertNotIn("diarize", self.ask("deepgram", "/listen", reply)[1]["query"])
+
+    def test_elevenlabs(self):
+        words = [
+            {"text": "Hi", "type": "word", "start": 0, "end": 0.3, "speaker_id": "speaker_0"},
+            {"text": " ", "type": "spacing", "start": 0.3, "end": 0.4, "speaker_id": "speaker_0"},
+            {"text": "(laughs)", "type": "audio_event", "start": 0.5, "end": 1},
+        ]
+        reply = {"text": "Hi (laughs)", "words": words}
+        out, sent = self.ask("elevenlabs", "/speech-to-text", reply, diarize=True)
+        self.assertEqual(out, [{"text": "Hi", "start": 0.0, "end": 0.3, "who": "speaker_0"}])
+        self.assertEqual(sent["headers"]["Xi-Api-Key"], "test-key")
+        self.assertIn(b'name="diarize"\r\n\r\ntrue', sent["body"])
+
+    def test_silence_is_blank_and_broken_reply_is_an_error(self):
+        self.assertEqual(self.ask("openai", "/audio/transcriptions", {"text": ""})[0], [])
+        self.assertEqual(self.ask("groq", "/audio/transcriptions", {"text": " ", "segments": []})[0], [])
+        for name, path in (("openai", "/audio/transcriptions"), ("xai", "/stt")):
+            with self.assertRaises(ValueError):
+                self.ask(name, path, {})
+        with self.assertRaises(ValueError):
+            self.ask("deepgram", "/listen", {"results": {}})
+
+    def test_check_and_model_list(self):
+        self.server.replies["/models"] = {"data": [{"id": "models/b"}, {"id": "a"}]}
+        self.assertEqual(library.models("chat", "gemini", self.server.url), ["a", "b"])
+        self.server.replies["/chat/completions"] = chat_reply("你好")
+        result = library.check("chat", "openai", self.server.url)
+        self.assertIn("gpt-6-luna", result["message"])
+        self.server.replies["/audio/transcriptions"] = {"text": ""}
+        self.assertIn("可以用", library.check("speech", "openai", self.server.url)["message"])
+        for status, words in (
+            (401, "不认这个密钥"),
+            (404, "找不到这个模型"),
+            (429, "太频繁"),
+            (402, "余额"),
+        ):
+            self.server.replies["/chat/completions"] = (status, {})
+            with self.assertRaisesRegex(config.UserError, words):
+                library.check("chat", "openai", self.server.url)
+
+
+class TestText(unittest.TestCase):
+    def test_spacing(self):
+        def join(*parts):
+            return text.join_words([{"text": p} for p in parts])
+
+        self.assertEqual(join("你", "好", "，", "Hearlate", "很", "好", "。"), "你好， Hearlate 很好。")
+        self.assertEqual(join("こん", "にちは"), "こんにちは")
+        self.assertEqual(join("안녕", "하세요"), "안녕 하세요")
+        self.assertEqual(join("It", "is", "5", "%", "."), "It is 5%.")
+
+    def test_speaker_change_starts_a_new_segment(self):
+        words = [
+            {"text": "yes", "start": 0, "end": 0.3, "who": "a"},
+            {"text": "no", "start": 0.4, "end": 0.6, "who": "b"},
+        ]
+        self.assertEqual([s["who"] for s in text.words_to_segments(words)], ["a", "b"])
+
+    def test_spread_sentences(self):
+        out = speech.spread("价格是 3.5 元。可以吗？好", 10)
+        self.assertEqual([s["text"] for s in out], ["价格是 3.5 元。", "可以吗？", "好"])
+        self.assertAlmostEqual(out[-1]["end"], 10)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,11 +47,10 @@ class TestRuntime(unittest.TestCase):
     def test_custom_paths_and_overrides(self):
         config.atomic_json(
             self.file,
-            {"output_dir": "shared", "python": "runtime/bin/python", "ffmpeg": "tools/encoder"},
+            {"output_dir": "shared", "python": "runtime/bin/python"},
         )
         cfg = config.load_config()
         self.assertEqual(config.output_dir(cfg), self.home / "shared")
-        self.assertEqual(config.executable(cfg["ffmpeg"]), str(self.home / "tools/encoder"))
         self.assertEqual(config.data_path("~/test"), Path.home() / "test")
         with patch.dict(
             os.environ, MEETING_OUTPUT_DIR=str(self.base / "results"), MEETING_LOG_DIR="log"
@@ -119,7 +118,7 @@ class TestRuntime(unittest.TestCase):
             error = urllib.error.HTTPError("https://example.invalid", code, "x", {}, body)
             with (
                 patch.dict(os.environ, DEEPSEEK_API_KEY="simulated"),
-                patch.object(cloud.urllib.request, "urlopen", side_effect=error),
+                patch.object(cloud._opener, "open", side_effect=error),
                 self.assertRaises(RuntimeError),
             ):
                 translation.translate_all(cfg, [{"speaker": "我", "text": "private words"}], Mock())

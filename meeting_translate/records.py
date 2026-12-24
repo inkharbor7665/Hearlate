@@ -1,0 +1,189 @@
+"""存档里的会议数据。
+
+每个存档文件夹有一份「会议数据.json」，存原始的分段、译文和纪要。Word、网页、字幕都由它生成，
+改名、重写纪要、换译文语言时重新生成一遍就行。旧存档没有这份文件，从「全文.txt」里读出能读的部分。
+"""
+
+import json
+import re
+from pathlib import Path
+
+from . import quality
+from .config import atomic_json, load_config, output_dir
+
+DATA = "会议数据.json"
+VERSION = 1
+KEEP = ("start", "end", "speaker", "text", "zh", "unclear", "uncertain", "translation_failed")
+KEEP += ("mic_original",)
+
+
+def build(meta, paras, summary, started, duration):
+    return {
+        "version": VERSION,
+        "name": meta.get("name") or "",
+        "started": started.isoformat(timespec="seconds"),
+        "date_text": meta["date_text"],
+        "duration": round(duration, 2),
+        "language": meta.get("language", "auto"),
+        "target_language": meta.get("target_language", "zh-Hans"),
+        "engine_note": meta.get("engine_note", ""),
+        "note": meta.get("note", ""),
+        "template": meta.get("template", "general"),
+        "speakers": meta.get("speakers", {}),
+        "summary": summary,
+        "paragraphs": [{k: p[k] for k in KEEP if k in p} for p in paras],
+    }
+
+
+def shown(meeting):
+    """把用户改过的发言人名字套上去，给人看的文件都用这一份。"""
+    names = {k: v for k, v in meeting.get("speakers", {}).items() if v}
+    if not names:
+        return meeting
+    paras = [{**p, "speaker": names.get(p["speaker"], p["speaker"])} for p in meeting["paragraphs"]]
+    return {**meeting, "paragraphs": paras, "summary": rename(meeting.get("summary", ""), names)}
+
+
+def rename(text, names):
+    """纪要里也换名字。一次换完，避免甲改成乙、乙又改成丙。长的先换，「对方 10」不会被当成「对方 1」。"""
+    if not names:
+        return text
+    pattern = "|".join(re.escape(k) for k in sorted(names, key=len, reverse=True) if k != "我")
+    return re.sub(f"(?:{pattern})(?!\\d)", lambda m: names[m[0]], text) if pattern else text
+
+
+def save(folder, meeting):
+    atomic_json(Path(folder) / DATA, meeting)
+
+
+def _seconds(stamp):
+    return float(sum(int(x) * 60**i for i, x in enumerate(reversed(stamp.split(":")))))
+
+
+_LINE = re.compile(r"^\[(\d{1,3}:\d{2}(?::\d{2})?)\] ([^：]{1,40})：(.*)$")
+
+
+def _from_text(folder):
+    """旧存档：全文.txt 第一行是「名称　日期　时长」，之后每段一行原文、一行缩进的译文。"""
+    lines = (folder / "全文.txt").read_text(encoding="utf-8").splitlines()
+    head = lines[0].split("　") if lines else [folder.name]
+    paras = []
+    for line in lines[1:]:
+        if m := _LINE.match(line):
+            paras.append({"start": _seconds(m[1]), "end": 0.0, "speaker": m[2], "text": m[3], "zh": ""})
+        elif line.startswith("　　") and paras and not line.startswith("　　【"):
+            paras[-1]["zh"] = line.strip()
+    for p, after in zip(paras, [*paras[1:], None], strict=True):
+        p["end"] = max(p["start"] + 0.5, after["start"] if after else p["start"] + 5)
+        p["zh"] = p["zh"] or p["text"]
+    date = head[-2] if len(head) >= 3 else ""
+    return {
+        "version": 0,
+        "name": "　".join(head[:-2]) if len(head) >= 3 else folder.name,
+        "started": date.replace(" ", "T") + ":00" if date else "",
+        "date_text": date,
+        "duration": _seconds(head[-1].removeprefix("时长 ")) if len(head) >= 3 else 0.0,
+        "language": "auto",
+        "target_language": "zh-Hans",
+        "engine_note": "",
+        "note": "",
+        "template": "general",
+        "speakers": {},
+        "summary": "",
+        "paragraphs": paras,
+    }
+
+
+def load(folder):
+    folder = Path(folder)
+    path = folder / DATA
+    if path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("paragraphs"), list):
+            raise ValueError("会议数据损坏")
+        if data.get("version", 0) > VERSION:
+            raise ValueError("这份记录由更新版本的 Hearlate 生成，请先升级")
+        return data
+    if (folder / "全文.txt").is_file():
+        return _from_text(folder)
+    raise FileNotFoundError("这个文件夹里没有会议记录")
+
+
+def locate(folder):
+    """只处理存档目录下的会议文件夹，不碰别处的文件。"""
+    path = Path(folder)
+    base = output_dir(load_config()).resolve()
+    if path.is_symlink() or not path.is_dir() or path.resolve().parent != base:
+        raise ValueError("找不到这场会议的存档")
+    return path.resolve()
+
+
+def brief(folder, meeting):
+    return {
+        "folder": str(folder),
+        "name": meeting["name"] or folder.name,
+        "started": meeting["started"],
+        "duration": meeting["duration"],
+        "language": meeting["language"],
+        "target_language": meeting["target_language"],
+        "has_summary": bool(meeting["summary"]) or (folder / "会议纪要.docx").is_file(),
+        "has_audio": (folder / "录音.m4a").is_file(),
+        "note": meeting["note"],
+    }
+
+
+def every():
+    """列出全部存档，新的在前。读不出来的跳过，不让一份坏文件挡住整个列表。"""
+    base = output_dir(load_config())
+    found = []
+    if base.is_dir():
+        for folder in base.iterdir():
+            if folder.name.startswith(".") or folder.is_symlink() or not folder.is_dir():
+                continue
+            try:
+                found.append((folder.resolve(), load(folder)))
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                continue
+    return sorted(found, key=lambda item: item[1]["started"], reverse=True)
+
+
+def search(query, limit=100):
+    """每个词都要出现在同一段里，不分大小写。"""
+    words = query.casefold().split()
+    hits = []
+    if not words:
+        return hits
+
+    def match(*texts):
+        whole = "\n".join(texts).casefold()
+        return all(w in whole for w in words)
+
+    for folder, raw in every():
+        meeting = shown(raw)
+        base = {"folder": str(folder), "name": meeting["name"] or folder.name}
+        base["started"] = meeting["started"]
+        blank = {"start": None, "speaker": "", "zh": ""}
+        if match(base["name"]):
+            hits.append({**base, **blank, "text": base["name"], "where": "name"})
+        for line in meeting["summary"].splitlines():
+            if match(line):
+                hits.append({**base, **blank, "text": line.lstrip("#- ").strip(), "where": "summary"})
+        for p in meeting["paragraphs"]:
+            if match(p["text"], p.get("zh", ""), p["speaker"]):
+                hits.append(
+                    {
+                        **base,
+                        "start": p["start"],
+                        "speaker": p["speaker"],
+                        "text": p["text"],
+                        "zh": p.get("zh", ""),
+                        "where": "text",
+                    }
+                )
+        if len(hits) >= limit:
+            break
+    return hits[:limit]
+
+
+def stamps(meeting):
+    return {quality.fmt_time(p["start"]) for p in meeting["paragraphs"]}

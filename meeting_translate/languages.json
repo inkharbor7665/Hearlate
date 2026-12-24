@@ -1,0 +1,20 @@
+[
+  {"code": "zh", "name": "中文", "english": "Chinese"},
+  {"code": "en", "name": "英语", "english": "English"},
+  {"code": "ja", "name": "日语", "english": "Japanese"},
+  {"code": "ko", "name": "韩语", "english": "Korean"},
+  {"code": "pt", "name": "葡萄牙语", "english": "Portuguese"},
+  {"code": "es", "name": "西班牙语", "english": "Spanish"},
+  {"code": "fr", "name": "法语", "english": "French"},
+  {"code": "de", "name": "德语", "english": "German"},
+  {"code": "it", "name": "意大利语", "english": "Italian"},
+  {"code": "nl", "name": "荷兰语", "english": "Dutch"},
+  {"code": "ru", "name": "俄语", "english": "Russian"},
+  {"code": "pl", "name": "波兰语", "english": "Polish"},
+  {"code": "tr", "name": "土耳其语", "english": "Turkish"},
+  {"code": "ar", "name": "阿拉伯语", "english": "Arabic"},
+  {"code": "hi", "name": "印地语", "english": "Hindi"},
+  {"code": "th", "name": "泰语", "english": "Thai"},
+  {"code": "vi", "name": "越南语", "english": "Vietnamese"},
+  {"code": "id", "name": "印尼语", "english": "Indonesian"}
+]

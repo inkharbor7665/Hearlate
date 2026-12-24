@@ -1,22 +1,14 @@
-"""从环境或钥匙串读取访问凭据，调用语音识别和聊天接口。"""
+"""从环境或钥匙串读取访问凭据，调用聊天接口，并提供各家识别共用的网络和断句工具。"""
 
-import io
 import json
-import math
 import os
 import subprocess
-import tempfile
 import time
 import urllib.error
 import urllib.request
-import wave
-from pathlib import Path
 
-import numpy as np
-
-from .audio import AFCONVERT, SR
+from . import providers
 from .config import describe, log
-from .local import is_hallucination
 
 
 def keychain_key(service, env_name=""):
@@ -49,6 +41,18 @@ class MissingKeyError(PermanentError):
     """没有配置密钥。"""
 
 
+class RejectedError(PermanentError):
+    """服务说请求内容有问题（400、422）。去掉可选参数后也许能过。"""
+
+
+def read_key(endpoint):
+    """取这一家的密钥。本机服务可以没有密钥。"""
+    key = keychain_key(endpoint.key_service, endpoint.env)
+    if not key and not endpoint.key_optional:
+        raise MissingKeyError(f"请配置 {endpoint.name} 的密钥（钥匙串服务名 {endpoint.key_service}）")
+    return key
+
+
 def _with_retries(fn, retries):
     last = None
     for attempt in range(retries):
@@ -56,7 +60,9 @@ def _with_retries(fn, retries):
             return fn()
         except urllib.error.HTTPError as e:
             last = ServiceError(f"HTTP {e.code}", e.code)
-            if e.code in (400, 401, 402, 403, 404, 413, 422):
+            if e.code in (400, 422):
+                raise RejectedError(f"HTTP {e.code}", e.code) from e
+            if e.code in (401, 402, 403, 404, 413):
                 raise PermanentError(f"HTTP {e.code}", e.code) from e
         except (OSError, KeyError, IndexError, ValueError, TypeError) as e:
             last = e
@@ -65,178 +71,135 @@ def _with_retries(fn, retries):
     raise last
 
 
-# ---------------------------------------------------------------- 翻译和纪要（DeepSeek）
+def fetch(url, headers, data=None, timeout=120):
+    """发一次请求，返回 JSON。不跟着跳转走，免得把密钥带到别的地址。"""
+    request = urllib.request.Request(url, data=data, headers=headers)
+    with _opener.open(request, timeout=timeout) as r:
+        return json.load(r)
 
 
-def chat(cfg, model, messages, timeout=120, retries=3, json_mode=False, thinking=False, max_tokens=8192):
-    """调 OpenAI 兼容的聊天接口（现在是 DeepSeek）。thinking=False 时关掉「先思考」，求快。"""
-    service = cfg["chat_key_service"]
-    key = keychain_key(service, "DEEPSEEK_API_KEY")
-    if not key:
-        raise MissingKeyError(f"请配置翻译密钥（钥匙串服务名 {service}）")
-    body = {"model": model, "messages": messages, "max_tokens": max_tokens}
-    if "deepseek" in cfg["chat_base_url"]:
-        body["thinking"] = {"type": "enabled" if thinking else "disabled"}
-    if not thinking:
-        body["temperature"] = 0
-    if json_mode:
-        body["response_format"] = {"type": "json_object"}
-    data = json.dumps(body).encode()
-    url = cfg["chat_base_url"].rstrip("/") + "/chat/completions"
-
-    def call():
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            j = json.load(r)
-        choice = j["choices"][0]
-        value = choice["message"]["content"]
-        if choice.get("finish_reason") == "length" or not isinstance(value, str) or not value.strip():
-            raise ValueError("服务返回空白或截断内容")
-        return value
-
-    return _with_retries(call, retries)
-
-
-# ---------------------------------------------------------------- 认字（xAI）
-
-
-def keyterms(cfg):
-    terms = [t.strip() for t in cfg.get("vocabulary", "").split(",")]
-    return [t[:50] for t in terms if t][:100]
-
-
-def compress_audio(wav):
-    """把 WAV 压成 AAC（每 5 分钟不到 2 MB，WAV 要 9.6 MB）。压不成返回 None，调用方改发 WAV。
-
-    上传慢的时候，发 WAV 会超时，所以先压再发。用系统自带的 afconvert，它只认文件，不认管道。
-    """
-    try:
-        with tempfile.TemporaryDirectory(prefix="hearlate-") as folder:
-            source, target = Path(folder, "audio.wav"), Path(folder, "audio.m4a")
-            source.write_bytes(wav)
-            subprocess.run(
-                [AFCONVERT, "-f", "m4af", "-d", "aac", "-b", "48000", str(source), str(target)],
-                check=True,
-                capture_output=True,
-                timeout=60,
-            )
-            return target.read_bytes() or None
-    except (OSError, subprocess.SubprocessError) as e:
-        log("finalize", f"compress failed, sending WAV: {describe(e)}")
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
         return None
 
 
-def xai_stt(cfg, audio, language, timeout=120, retries=1):
-    """把一段 16kHz 单声道音频（float32）交给 xAI 认字。返回 [{'text','start','end'}]（秒，相对这段开头）。
+_opener = urllib.request.build_opener(_NoRedirect)
 
-    云端明确说没有字（text 是空的）时返回空列表；返回内容残缺时报 ValueError，那里面可能有真说过的话。
-    """
-    service = cfg["keychain_service"]
-    key = keychain_key(service, "XAI_API_KEY")
-    if not key:
-        raise MissingKeyError(f"请配置识别密钥（钥匙串服务名 {service}）")
-    pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(SR)
-        w.writeframes(pcm)
-    payload, filename, mime = compress_audio(buf.getvalue()), "audio.m4a", "audio/mp4"
-    if payload is None:
-        payload, filename, mime = buf.getvalue(), "audio.wav", "audio/wav"
-    fields = [("model", cfg["stt_model"])]
-    if language not in (None, "", "auto"):
-        fields.append(("language", language))
-    fields += [("keyterm", t) for t in keyterms(cfg)]
-    boundary = f"----hearlate{time.time_ns()}"
-    parts = []
-    for k, v in fields:
-        parts.append(
-            f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+
+# ---------------------------------------------------------------- 翻译和纪要
+
+
+def auth_headers(endpoint, key):
+    if endpoint.api == "anthropic":
+        return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    return {"Authorization": "Bearer " + key} if key else {}
+
+
+def chat_body(endpoint, messages, *, json_mode, thinking, max_tokens, plain=False):
+    """按服务商的格式拼请求。plain=True 时只留必需的字段，给不认识可选参数的服务用。"""
+    options = endpoint.options
+    extra = {} if plain else dict(options.get("deep" if thinking else "fast", {}))
+    if endpoint.api == "anthropic":
+        system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+        turns = [m for m in messages if m["role"] != "system"]
+        return {
+            "model": endpoint.model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": turns,
+            **extra,
+        }
+    limit = "max_tokens" if plain else options.get("limit_field", "max_tokens")
+    body = {"model": endpoint.model, "messages": messages, limit: max_tokens, **extra}
+    if json_mode and not plain:
+        body["response_format"] = {"type": "json_object"}
+    return body
+
+
+def chat_text(endpoint, reply):
+    """取出回答正文。被截断或空白都算失败，不能当成完整结果存下来。"""
+    if endpoint.api == "anthropic":
+        value = "".join(b["text"] for b in reply["content"] if b.get("type") == "text")
+        cut = reply.get("stop_reason") in ("max_tokens", "refusal")
+    else:
+        choice = reply["choices"][0]
+        value = choice["message"]["content"]
+        cut = choice.get("finish_reason") == "length"
+    if cut or not isinstance(value, str) or not value.strip():
+        raise ValueError("服务返回空白或截断内容")
+    return value
+
+
+def ask(endpoint, messages, *, timeout, retries, json_mode, thinking, max_tokens):
+    if not endpoint.model:
+        raise PermanentError(f"请先为 {endpoint.name} 选择模型")
+    if not endpoint.base_url:
+        raise PermanentError(f"请先填写 {endpoint.name} 的服务地址")
+    headers = {**auth_headers(endpoint, read_key(endpoint)), "Content-Type": "application/json"}
+    url = endpoint.base_url + ("/messages" if endpoint.api == "anthropic" else "/chat/completions")
+
+    def attempt(plain):
+        body = chat_body(
+            endpoint,
+            messages,
+            json_mode=json_mode,
+            thinking=thinking,
+            max_tokens=max_tokens,
+            plain=plain,
         )
-    parts.append(
-        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-        f"Content-Type: {mime}\r\n\r\n".encode()
-        + payload
-        + b"\r\n"
-    )  # file 必须放最后
-    parts.append(f"--{boundary}--\r\n".encode())
-    data = b"".join(parts)
-
-    def call():
-        req = urllib.request.Request(
-            "https://api.x.ai/v1/stt",
-            data=data,
-            headers={
-                "Authorization": "Bearer " + key,
-                "Content-Type": "multipart/form-data; boundary=" + boundary,
-            },
+        data = json.dumps(body).encode()
+        return _with_retries(
+            lambda: chat_text(endpoint, fetch(url, headers, data, timeout=timeout)), retries
         )
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)
 
-    j = _with_retries(call, retries)
-    words = []
-    for word in j.get("words") or []:
-        if not isinstance(word, dict) or not isinstance(word.get("text"), str):
-            raise ValueError("无效的词条")
-        if not word["text"].strip():
-            continue
-        try:
-            start, end = float(word["start"]), float(word["end"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("云端缺少逐词时间") from exc
-        if not (0 <= start <= end and math.isfinite(end)):
-            raise ValueError("逐词时间无效")
-        words.append({"text": word["text"], "start": start, "end": end})
-    if not words and (not isinstance(j.get("text"), str) or j["text"].strip()):
-        raise ValueError("云端返回的内容不完整")
-    return words
+    try:
+        return attempt(False)
+    except RejectedError:
+        # 同一家的不同型号能接受的参数不一样，自建服务更是如此。只带必需字段再试一次。
+        log("finalize", f"chat {endpoint.id}: optional parameters rejected, retrying without them")
+        return attempt(True)
 
 
-_NO_SPACE_BEFORE = set(",.;:!?…%)]}»”’。，、；：！？）")
+def chat(cfg, role, messages, timeout=120, retries=3, json_mode=False, thinking=False, max_tokens=8192):
+    """role 是 live、final 或 summary，决定用哪个模型。主服务商失败时改用备用服务商。"""
+    settings = {
+        "timeout": timeout,
+        "retries": retries,
+        "json_mode": json_mode,
+        "thinking": thinking,
+        "max_tokens": max_tokens,
+    }
+    main = providers.chat(cfg, role)
+    backup = cfg.get("fallback_provider", "")
+    try:
+        return ask(main, messages, **settings)
+    except (ServiceError, OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        if not backup or backup == main.id:
+            raise
+        log("finalize", f"chat {main.id} failed ({describe(e)}), using {backup}")
+        return ask(providers.chat(cfg, role, backup), messages, **settings)
 
 
-def join_words(words):
-    out = ""
-    for w in words:
-        t = w["text"].strip()
-        if not t:
-            continue
-        if out and t[0] not in _NO_SPACE_BEFORE:
-            out += " "
-        out += t
-    return out
+def parse_json(text):
+    """有的模型会把 JSON 包在代码块里，或在前后加一句话。取出里面的对象。"""
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except ValueError:
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            raise
+        return json.loads(text[start : end + 1])
 
 
-def _ends_sentence(t):
-    t = t.rstrip("\"'”’)")
-    return t.endswith((".", "?", "!", "。", "？", "！")) and not t.endswith(("...", "…"))
-
-
-def words_to_segments(words, max_gap=1.0, max_len=25.0):
-    """把逐词结果拼成一句一段：句号、问号处断开；停顿超过 1 秒、或一段超过 25 秒也断开。"""
-    segs, cur = [], []
-    for w in words:
-        if cur and (w["start"] - cur[-1]["end"] > max_gap or w["end"] - cur[0]["start"] > max_len):
-            segs.append(cur)
-            cur = []
-        cur.append(w)
-        if _ends_sentence(w["text"]):
-            segs.append(cur)
-            cur = []
-    if cur:
-        segs.append(cur)
-    out = []
-    for s in segs:
-        text = join_words(s)
-        if text and not is_hallucination({"text": text}):
-            out.append(
-                {"start": s[0]["start"], "end": max(s[-1]["end"], s[0]["start"] + 0.1), "text": text}
-            )
-    return out
+def list_models(endpoint, timeout=15):
+    """列出这个密钥能用的模型，给设置窗口的下拉框用。"""
+    reply = _with_retries(
+        lambda: fetch(
+            endpoint.base_url + "/models", auth_headers(endpoint, read_key(endpoint)), timeout=timeout
+        ),
+        1,
+    )
+    return sorted(
+        {m["id"].removeprefix("models/") for m in reply["data"] if isinstance(m.get("id"), str)}
+    )

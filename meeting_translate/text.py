@@ -1,0 +1,59 @@
+"""把识别出的词拼成句子。中文、日文、泰文的词之间不加空格。"""
+
+import re
+
+from .local import is_hallucination
+
+_NO_SPACE_BEFORE = set(",.;:!?…%)]}»”’。，、；：！？）")
+
+
+# 韩文的词之间要加空格，所以不在内
+_UNSPACED = re.compile(r"[\u0e00-\u0e7f\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]")
+
+
+def join(left, right):
+    left, right = left.rstrip(), right.strip()
+    if not left or not right:
+        return left or right
+    tight = right[0] in _NO_SPACE_BEFORE or (_UNSPACED.match(right) and _UNSPACED.match(left[-1]))
+    return left + right if tight else f"{left} {right}"
+
+
+def join_words(words):
+    out = ""
+    for w in words:
+        out = join(out, w["text"])
+    return out
+
+
+def _ends_sentence(t):
+    t = t.rstrip("\"'”’)")
+    return t.endswith((".", "?", "!", "。", "？", "！")) and not t.endswith(("...", "…"))
+
+
+def words_to_segments(words, max_gap=1.0, max_len=25.0):
+    """把逐词结果拼成一句一段：句号、问号处断开；停顿超过 1 秒、一段超过 25 秒、换人说话也断开。"""
+    segs, cur = [], []
+    for w in words:
+        if cur and (
+            w["start"] - cur[-1]["end"] > max_gap
+            or w["end"] - cur[0]["start"] > max_len
+            or w.get("who") != cur[-1].get("who")
+        ):
+            segs.append(cur)
+            cur = []
+        cur.append(w)
+        if _ends_sentence(w["text"]):
+            segs.append(cur)
+            cur = []
+    if cur:
+        segs.append(cur)
+    out = []
+    for s in segs:
+        text = join_words(s)
+        if text and not is_hallucination({"text": text}):
+            item = {"start": s[0]["start"], "end": max(s[-1]["end"], s[0]["start"] + 0.1), "text": text}
+            if s[0].get("who") is not None:
+                item["who"] = s[0]["who"]
+            out.append(item)
+    return out

@@ -1,12 +1,12 @@
 """会后本地分析。只在识别用的副本上处理回声，存档使用原始双声道。"""
 
 import difflib
-import html
 import re
 from collections import Counter
 
 import numpy as np
 
+from . import text
 from .audio import SR
 
 
@@ -203,65 +203,6 @@ def validate_summary(summary, stamps):
     return "\n".join(lines)
 
 
-def playback(title, summary, paras, fmt_time):
-    def jump(m):
-        parts = list(map(int, m[1].split(":")))
-        sec = sum(x * 60**i for i, x in enumerate(reversed(parts)))
-        return f'<button data-sec="{sec}">{m[1]}</button>'
-
-    page = [
-        """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>会议回听</title><style>
-body{margin:0 auto;max-width:840px;padding:0 5vw 60px;font:16px/1.65 -apple-system,sans-serif;color:#182f40;background:#f8fafb}
-header{position:sticky;top:0;background:#f8fafbf5;padding:12px 0;border-bottom:1px solid #cfdae0}
-h1{font-size:21px;margin:0 0 8px}h2{font-size:18px;margin-top:28px}audio{width:100%}
-button{cursor:pointer;font:600 14px monospace;border:0;border-radius:6px;color:#056557;background:#dbf2ed;padding:5px 9px}
-p{margin:8px 0}article{border-top:1px solid #dce4e7;padding:16px 0}
-small{color:#596e7b;font-size:14px}strong{color:#914000}mark{background:#ffebb3}
-</style><header><h1>"""
-        + html.escape(title)
-        + """</h1>
-<audio controls preload="metadata" src="录音.m4a"></audio><small id="hint">点时间回听，录音与本页需放在同一文件夹。</small></header>"""
-    ]
-    for line in summary.splitlines():
-        if line.startswith("## "):
-            page.append("<h2>" + html.escape(line[3:]) + "</h2>")
-        elif line.strip():
-            page.append("<p>" + STAMP.sub(jump, html.escape(line.lstrip("- *•"))) + "</p>")
-    page.append("<h2>原文与中文</h2>")
-
-    def highlight(s):
-        return NUMBER.sub(r"<mark>\g<0></mark>", html.escape(s))
-
-    for p in paras:
-        ref = STAMP.sub(jump, "[" + fmt_time(p["start"]) + "]")
-        page.append(
-            f"<article>{ref}　{html.escape(p['speaker'])}　<strong>{warnings(p)}</strong>"
-            + "<p><small>"
-            + highlight(p["text"])
-            + "</small></p>"
-        )
-        if p.get("zh") and p["zh"] != p["text"]:
-            page.append("<p>" + highlight(p["zh"]) + "</p>")
-        if p.get("mic_original"):
-            page.append(
-                "<details><summary>查看去重前的麦克风转写</summary>"
-                + html.escape(p["mic_original"])
-                + "</details>"
-            )
-        page.append("</article>")
-    page.append("""<script>
-const player=document.querySelector('audio'),hint=document.getElementById('hint');
-document.addEventListener('click',e=>{
- if(!e.target.matches('button[data-sec]'))return;
- player.currentTime=Number(e.target.dataset.sec);
- player.play().catch(()=>hint.textContent='请检查同一文件夹内的录音.m4a，或点击播放键。');
-});
-</script></html>""")
-    return "".join(page)
-
-
 def fmt_time(sec):
     sec = int(sec)
     h, m, s = sec // 3600, sec // 60 % 60, sec % 60
@@ -293,7 +234,7 @@ def paragraphs(segs, max_gap=1.5, max_chars=450):
             and s["start"] - last["end"] <= max_gap
             and len(last["text"]) + len(s["text"]) <= max_chars
         ):
-            last["text"] += " " + s["text"]
+            last["text"] = text.join(last["text"], s["text"])
             last["end"] = max(last["end"], s["end"])
         else:
             out.append(dict(s))

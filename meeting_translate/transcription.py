@@ -11,14 +11,16 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as pcm
-from . import cloud, local, quality
+from . import cloud, local, providers, quality, speech, text
 from .audio import SR
 from .config import UserError, atomic_json, describe
 from .config import report as log
 from .quality import fmt_time
 
-PIECE_LEN = 300.0  # 交给 xAI 时每段最长 5 分钟，只在停顿处切
-XAI_TIMEOUT = 120  # 每段最多等多久（秒）
+PIECE_LEN = 300.0  # 交给云端时每段最长 5 分钟，只在停顿处切
+SHORT_PIECE = 20.0  # 云端不给时间的，切成短段，用段落位置当时间
+WHOLE_PIECE = 4 * 3600.0  # 区分发言人时整场一次认完，不然每段的编号对不上
+CLOUD_TIMEOUT = 120  # 每段最多等多久（秒）
 PROBE_TIMEOUT = 30  # 会议结束时云端就连不上，先拿一段试的上限
 RETRY_WAIT = 3  # 一段失败后隔几秒重试（只重试一次）
 GIVE_UP_AFTER = 2  # 连着几段都失败（每段都重试过），才整场改用本机
@@ -40,7 +42,15 @@ class Recognized:
 
     def __init__(self, cfg, path, language):
         self.file = Path(path).with_name("recognized.json")
-        self.scope = [Path(path).stem, cfg["stt_model"], language, *cloud.keyterms(cfg)]
+        endpoint = providers.speech(cfg)
+        self.scope = [
+            Path(path).stem,
+            endpoint.id,
+            endpoint.model,
+            speech.can_diarize(cfg),
+            language,
+            *speech.keyterms(cfg),
+        ]
         try:
             self.items = json.loads(self.file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -69,17 +79,17 @@ def unrecognizable(exc, others_ok):
     return isinstance(exc, (ValueError, TypeError, KeyError, IndexError))
 
 
-def cloud_failure(exc):
-    """没装本机识别时，把云端失败的原因说清楚。"""
+def cloud_failure(exc, name):
+    """没装本机识别时，把云端失败的原因说清楚。name 是服务商名称。"""
     status = getattr(exc, "status", None)
     if isinstance(exc, cloud.MissingKeyError):
-        reason = "还没填 xAI 密钥，请在菜单「设置」里填好"
+        reason = f"还没填 {name} 的密钥，请在菜单「设置」里填好"
     elif status == 429:
-        reason = "xAI 请求太频繁或额度用完，请稍后再试"
+        reason = f"{name} 请求太频繁或额度用完，请稍后再试"
     elif isinstance(exc, cloud.PermanentError):
-        reason = f"xAI 拒绝了请求（HTTP {status}），请在菜单「设置」里检查密钥"
+        reason = f"{name} 拒绝了请求（HTTP {status}），请在菜单「设置」里检查密钥和模型"
     else:
-        reason = "连不上 xAI，请检查网络"
+        reason = f"连不上 {name}，请检查网络"
     return UserError(f"{reason}，再重新整理。已认好的部分不会重复上传")
 
 
@@ -116,15 +126,24 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     if not regions:
         return []
     use_local = local.installed()
-    only_local = cfg.get("final_asr", "xai") != "xai"
+    endpoint = providers.speech(cfg)
+    only_local = endpoint.api == "local"
     if only_local and not use_local:
         raise UserError("还没安装本机识别，请在菜单「设置」里安装，再重新整理")
     if only_local or state.offline:
         state.engines.add("whisper")
         return whisper_regions(audio, regions, language, cfg, speaker, status, label)
 
-    pieces = split_pieces(audio, regions)
-    log(f"{speaker}: {len(pieces)} pieces for xAI")
+    diarize = speaker == "对方" and speech.can_diarize(cfg)
+    if diarize:
+        pieces = split_pieces(audio, regions, WHOLE_PIECE)
+    elif speech.has_timing(cfg):
+        pieces = split_pieces(audio, regions)
+    else:
+        pieces = pcm.group_chunks(regions, audio, max_len=SHORT_PIECE, max_gap=1.0)
+    # 整场一次上传时，按长度放宽等待时间
+    limit = max(CLOUD_TIMEOUT, int(max(b - a for a, b in pieces) / 5))
+    log(f"{speaker}: {len(pieces)} pieces for {endpoint.id}")
     recognized = Recognized(cfg, path, language)
     results = {i: words for i, p in enumerate(pieces) if (words := recognized.get(p)) is not None}
     todo = [i for i in range(len(pieces)) if i not in results]
@@ -133,6 +152,7 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     failed, errors = [], {}
 
     guard = threading.Lock()
+    channel_cfg = {**cfg, "diarize": diarize}  # 麦克风一侧只有「我」，不用区分
 
     def piece_failed(i, exc):
         """一段彻底没认成。连着 GIVE_UP_AFTER 段都这样，才认定云端用不了，剩下的不再等云端。"""
@@ -142,7 +162,7 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
             if state.failures >= GIVE_UP_AFTER:
                 state.offline = True
 
-    def work(i, timeout=XAI_TIMEOUT, tries=2):
+    def work(i, timeout=limit, tries=2):
         """认一段，返回带时间的词。云端说没有字就返回空列表，这一段留空；没认成返回 None，改由本机补。"""
         a, b = pieces[i]
         for n in range(1, tries + 1):
@@ -150,12 +170,12 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
                 return None
             t = time.time()
             try:
-                words = cloud.xai_stt(
-                    cfg, audio[int(a * SR) : int(b * SR)], language, timeout=timeout, retries=1
+                words = speech.transcribe(
+                    channel_cfg, audio[int(a * SR) : int(b * SR)], language, timeout=timeout
                 )
             except Exception as e:
                 log(
-                    f"xai stt error {speaker} piece {i} try {n}: {describe(e)} after {time.time() - t:.0f}s"
+                    f"{endpoint.id} stt error {speaker} piece {i} try {n}: {describe(e)} after {time.time() - t:.0f}s"
                 )
                 if n < tries and not isinstance(e, cloud.PermanentError):
                     time.sleep(RETRY_WAIT)
@@ -166,10 +186,12 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
                 state.failures = 0
                 recognized.save(pieces[i], words)
             log(
-                f"xai stt {speaker} piece {i}: {b - a:.0f}s audio, {len(words)} words, took {time.time() - t:.1f}s"
+                f"{endpoint.id} stt {speaker} piece {i}: {b - a:.0f}s audio, {len(words)} words, took {time.time() - t:.1f}s"
             )
             if not words:  # 不让本机 whisper 补：它遇到杂音会编话
-                log(f"xai stt {speaker} piece {i}: no speech, left blank {fmt_time(a)}-{fmt_time(b)}")
+                log(
+                    f"{endpoint.id} stt {speaker} piece {i}: no speech, left blank {fmt_time(a)}-{fmt_time(b)}"
+                )
             return words
 
     status.set("running", f"认{label}说的话 0%")
@@ -177,7 +199,7 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
         # 会议结束时云端就连不上：先拿一段试，不行就不再试别的段，免得每段都等到超时
         state.probe = False
         i = todo[0]
-        words = work(i, timeout=PROBE_TIMEOUT, tries=1)
+        words = work(i, timeout=max(PROBE_TIMEOUT, limit if diarize else 0), tries=1)
         if words is not None:
             results[todo.pop(0)] = words
         elif use_local:
@@ -185,11 +207,13 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
             log("probe failed, using local recognition")
             if not results:
                 state.engines.add("whisper")
-                return whisper_regions(audio, regions, language, cfg, speaker, status, label + "（本机）")
+                return whisper_regions(
+                    audio, regions, language, cfg, speaker, status, label + "（本机）"
+                )
         elif unrecognizable(errors[i], bool(results)):
             failed.append(todo.pop(0))
         else:
-            raise cloud_failure(errors[i])
+            raise cloud_failure(errors[i], endpoint.name)
     done = len(pieces) - len(todo)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         futs = {pool.submit(work, i): i for i in todo}
@@ -205,7 +229,7 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     if failed and not use_local:
         for i in failed:
             if not unrecognizable(errors.get(i), bool(results)):
-                raise cloud_failure(errors.get(i) or next(iter(errors.values())))
+                raise cloud_failure(errors.get(i) or next(iter(errors.values())), endpoint.name)
         state.offline, state.failures = False, 0  # 云端是通的，另一路照常认
         log(f"{speaker}: {len(failed)} pieces marked unclear")
     elif state.offline:
@@ -215,13 +239,12 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     for i, (a, b) in enumerate(pieces):
         if i not in results:
             continue
-        words = [
-            {"text": w["text"], "start": a + w["start"], "end": min(b, a + w["end"])} for w in results[i]
-        ]
-        for s in cloud.words_to_segments(words):
+        words = [{**w, "start": a + w["start"], "end": min(b, a + w["end"])} for w in results[i]]
+        for s in text.words_to_segments(words):
             out.append({**s, "speaker": speaker})
+    number_speakers(out)
     if results:
-        state.engines.add("xai")
+        state.engines.add("cloud")
     if failed and not use_local:
         out += [
             {
@@ -234,7 +257,7 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
             for i in failed
         ]
     elif failed:
-        # xAI 没认成的几段（多半是断网），用本机 whisper 补上
+        # 云端没认成的几段（多半是断网），用本机 whisper 补上
         state.engines.add("whisper")
         sub = [
             (max(ra, pieces[i][0]), min(rb, pieces[i][1]))
@@ -246,19 +269,28 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     return sorted(out, key=lambda s: s["start"])
 
 
-def split_pieces(audio, regions):
-    """把说话段落拼成不超过 5 分钟的大段，只在停顿处断开；前后各留 0.3 秒。"""
+def number_speakers(segments):
+    """按先后顺序把发言人编成「对方 1」「对方 2」。只有一个人时不编号。"""
+    order = list(dict.fromkeys(s["who"] for s in segments if "who" in s))
+    for s in segments:
+        who = s.pop("who", None)
+        if who is not None and len(order) > 1:
+            s["speaker"] = f"{s['speaker']} {order.index(who) + 1}"
+
+
+def split_pieces(audio, regions, longest=PIECE_LEN):
+    """把说话段落拼成不超过 longest 秒的大段，只在停顿处断开；前后各留 0.3 秒。"""
     total = len(audio) / SR
     regs = []
-    for s, e in regions:  # 一口气说超过 5 分钟（几乎不会有），就在最安静的地方切
-        while e - s > PIECE_LEN:
-            cut = pcm.quietest_point(audio, s + PIECE_LEN * 0.8, s + PIECE_LEN)
+    for s, e in regions:  # 一口气说得太长（几乎不会有），就在最安静的地方切
+        while e - s > longest:
+            cut = pcm.quietest_point(audio, s + longest * 0.8, s + longest)
             regs.append((s, cut))
             s = cut
         regs.append((s, e))
     pieces = []
     for s, e in regs:
-        if pieces and e - pieces[-1][0] <= PIECE_LEN:
+        if pieces and e - pieces[-1][0] <= longest:
             pieces[-1][1] = e
         else:
             pieces.append([s, e])

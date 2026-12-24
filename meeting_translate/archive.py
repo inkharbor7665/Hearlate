@@ -12,13 +12,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import quality
+from . import exports, playback, providers, quality, records
 from .audio import AFCONVERT, AFINFO, SR, wav_samples
 from .config import app_dir, data_path, output_dir
 from .quality import fmt_time
 
-LANG_NAMES = {"pt": "葡萄牙语", "en": "英语", "es": "西班牙语", "zh": "中文", "auto": "自动识别"}
-
+LANG_NAMES = {**providers.LANGUAGE_NAMES, "auto": "自动识别"}
 
 STYLE = """<style>
 body { font-family: 'PingFang SC', 'Helvetica Neue', sans-serif; font-size: 12pt; }
@@ -73,11 +72,18 @@ def to_docx(html_text, path):
         raise RuntimeError("生成 Word 失败：" + r.stderr[:200])
 
 
-def write_outputs(meta, paras, summary, rec_dir, folder, duration):
+def write_documents(meeting, folder, formats=()):
+    """由会议数据生成给人看的全部文件，不含录音。"""
     os.makedirs(folder, exist_ok=True)
+    records.save(folder, meeting)
+    view = records.shown(meeting)
+    meta, paras, summary = view, view["paragraphs"], view["summary"]
+    duration = view["duration"]
+    target = providers.TARGETS[view["target_language"]][0]
+    second = "中文" if view["target_language"].startswith("zh") else "译文"
     title = meta.get("name") or "会议"
     info = (
-        f"日期：{meta['date_text']}　时长：{fmt_time(duration)}　会议语言：{html.escape(LANG_NAMES.get(meta['language'], meta['language']))}"
+        f"日期：{meta['date_text']}　时长：{fmt_time(duration)}　会议语言：{html.escape(LANG_NAMES.get(meta['language'], meta['language']))}　译文：{target}"
         f"<br>由 Hearlate 自动整理：{html.escape(meta.get('engine_note', ''))}。语音识别会认错词，重要内容请对照录音。"
     )
     if meta.get("note"):
@@ -93,8 +99,8 @@ def write_outputs(meta, paras, summary, rec_dir, folder, duration):
 
     # 全文
     body = []
-    for p in paras:
-        cls = "me" if p["speaker"] == "我" else "them"
+    for p, raw in zip(paras, meeting["paragraphs"], strict=True):
+        cls = "me" if raw["speaker"] == "我" else "them"
         body.append(
             f"<p class='who {cls}'>[{fmt_time(p['start'])}] {html.escape(p['speaker'])}　{quality.warnings(p)}</p>"
         )
@@ -106,10 +112,10 @@ def write_outputs(meta, paras, summary, rec_dir, folder, duration):
             body.append(f"<p class='zh'>{html.escape(p['text'])}</p>")
     doc = (
         f"<html><head><meta charset='utf-8'>{STYLE}</head><body>"
-        f"<h1>{html.escape(title)} 全文（原文与中文）</h1><p class='meta'>{info}<br>"
+        f"<h1>{html.escape(title)} 全文（原文与{second}）</h1><p class='meta'>{info}<br>"
         f"「对方」是电脑里播放的声音，「我」是麦克风。</p>{''.join(body)}</body></html>"
     )
-    to_docx(doc, os.path.join(folder, "全文_原文与中文.docx"))
+    to_docx(doc, os.path.join(folder, f"全文_原文与{second}.docx"))
 
     # 给以后 AI 读的纯文本版
     with open(os.path.join(folder, "全文.txt"), "w", encoding="utf-8") as f:
@@ -125,8 +131,39 @@ def write_outputs(meta, paras, summary, rec_dir, folder, duration):
                 f.write(f"　　{p['zh']}\n")
 
     with open(os.path.join(folder, "会议回听.html"), "w", encoding="utf-8") as f:
-        f.write(quality.playback(title, summary, paras, fmt_time))
+        f.write(playback.page(view, second))
+    for kind in formats:
+        if kind in exports.FORMATS:
+            path = Path(folder, exports.FORMATS[kind])
+            path.write_text(exports.render(view, kind), encoding="utf-8", newline="")
+
+
+def write_outputs(meta, paras, summary, rec_dir, folder, duration, started, formats=()):
+    write_documents(records.build(meta, paras, summary, started, duration), folder, formats)
     export_audio(rec_dir, os.path.join(folder, "录音.m4a"))
+
+
+def rewrite(folder, meeting, formats=()):
+    """改名、换纪要或换译文后重新生成文件。先在旁边写好再替换，中途失败不影响原来的。"""
+    folder = Path(folder)
+    with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".meeting-") as stage:
+        write_documents(meeting, stage, formats)
+        written = data.stat().st_mtime if (data := folder / records.DATA).is_file() else None
+        for item in sorted(Path(stage).iterdir(), key=lambda f: f.name == records.DATA):
+            keep_edited(folder / item.name, written)
+            item.replace(folder / item.name)
+
+
+def keep_edited(path, written):
+    """用户在 Word 里改过的文件先另存一份，不能被重新生成的盖掉。"""
+    if path.suffix != ".docx" or not path.is_file():
+        return
+    if written is not None and path.stat().st_mtime <= written + 5:
+        return
+    index = 1
+    while (copy := path.with_name(f"{path.stem}（改过的{index if index > 1 else ''}）.docx")).exists():
+        index += 1
+    path.rename(copy)
 
 
 def export_audio(rec_dir, audio_out):
@@ -205,7 +242,7 @@ def publish(cfg, meta, paras, summary, directory, started, duration, status, *, 
         raise ValueError("存档目录不能放在本场临时录音目录内")
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=base, prefix=".meeting-") as stage:
-        write_outputs(meta, paras, summary, directory, stage, duration)
+        write_outputs(meta, paras, summary, directory, stage, duration, started, cfg.get("exports", ()))
         folder = reserve_folder(base, meta, started, status.folder)
         status.folder = str(folder)
         status.set("running", "保存已校验的文件")

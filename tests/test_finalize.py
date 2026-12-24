@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
-from meeting_translate import archive, cloud, config, local, translation
+from meeting_translate import archive, cloud, config, local, playback, speech, translation
 from meeting_translate import audio as pcm
 from meeting_translate import pipeline as f
 from meeting_translate import quality as q
@@ -78,7 +78,8 @@ class TestMeeting(unittest.TestCase):
                 MEETING_OUTPUT_DIR=str(self.out),
             ),
             patch.object(config, "load_config", lambda: dict(self.cfg)),
-            patch.multiple(cloud, xai_stt=self.net, chat=self.chat),
+            patch.object(speech, "transcribe", self.net),
+            patch.object(cloud, "chat", self.chat),
             patch.multiple(
                 local,
                 whisper=self.local,
@@ -114,7 +115,8 @@ class TestMeeting(unittest.TestCase):
         self.assertEqual(json.loads(state.read_text())["state"], "failed")
         folder = Path(json.loads(state.read_text())["folder"])
         self.assertIn("翻译待补", (folder / "全文.txt").read_text())
-        self.chat.side_effect = ['{"t":["20公斤","20公斤"]}', "## 讨论\n- [00:00] 价格\n- [00:55] 其他"]
+        # 上次翻好的一句不重复翻译，只补缺的那句
+        self.chat.side_effect = ['{"t":["20公斤"]}', "## 讨论\n- [00:00] 价格\n- [00:55] 其他"]
         self.assertEqual(f.main(str(self.rec)), 0)
         self.assertEqual(json.loads(state.read_text())["state"], "done")
         self.assertEqual(len(list(self.out.iterdir())), 1)
@@ -147,7 +149,7 @@ class TestMeeting(unittest.TestCase):
                 f.main(str(self.rec))
             self.assertIn("检查网络", str(caught.exception))
             self.net.side_effect = [cloud.MissingKeyError("x")]
-            with self.assertRaisesRegex(config.UserError, "还没填 xAI 密钥"):
+            with self.assertRaisesRegex(config.UserError, "还没填 xAI Grok 的密钥"):
                 f.main(str(self.rec))
             self.chat.assert_not_called()
             self.assertTrue((self.rec / "system.wav").exists())
@@ -213,12 +215,14 @@ class TestMeeting(unittest.TestCase):
         self.assertEqual(q.warnings(dict(text="12,5 kg", zh="12.5公斤")), "")
         self.assertIn("数字待核实", q.warnings(dict(text="12,5 kg", zh="125公斤")))
         self.assertIn("单位或币种待核实", q.warnings(dict(text="R$ 12,50/kg", zh="每公斤 12.50 美元")))
-        page = q.playback(
-            "<title>",
-            "## 问题\n- [1:02:03] test",
-            [dict(text="<script>", speaker="我", start=0)],
-            f.fmt_time,
+        page = playback.page(
+            {
+                "name": "<title>",
+                "summary": "## 问题\n- [1:02:03] test",
+                "paragraphs": [dict(text="<script> {{title}}", speaker="我", start=0)],
+            }
         )
+        self.assertIn("{{title}}", page)
         self.assertIn('data-sec="3723"', page)
         self.assertIn("&lt;script&gt;", page)
 
@@ -244,7 +248,7 @@ class TestCloudPieces(unittest.TestCase):
             ]
         )
 
-        def net(cfg, audio, language, timeout, retries):
+        def net(cfg, audio, language, timeout):
             n = len(audio) // 16000
             self.calls.append((n, timeout))
             r = (self.plan.get(n) or [self.WORDS]).pop(0) if self.plan.get(n) else self.WORDS
@@ -253,7 +257,7 @@ class TestCloudPieces(unittest.TestCase):
             return r
 
         for patcher in [
-            patch.object(cloud, "xai_stt", net),
+            patch.object(speech, "transcribe", net),
             patch.object(local, "installed", lambda: self.has_local),
             patch.object(pcm, "speech_regions", lambda a: [(0.0, 1.0), (1.0, 3.0), (3.0, 6.0)]),
             patch.multiple(
@@ -283,8 +287,8 @@ class TestCloudPieces(unittest.TestCase):
         self.assertEqual(self.local_regions(), [(1.0, 3.0)])
         self.assertEqual([s["text"] for s in out], ["olá.", "local", "olá."])
         self.assertFalse(self.state.offline)
-        self.assertEqual(self.state.engines, {"xai", "whisper"})
-        self.assertTrue(all(t == stt.XAI_TIMEOUT for _, t in self.calls))
+        self.assertEqual(self.state.engines, {"cloud", "whisper"})
+        self.assertTrue(all(t == stt.CLOUD_TIMEOUT for _, t in self.calls))
         self.run_channel()  # 重新整理时只补没认成的那段
         self.assertEqual(self.counts(), {1: 1, 2: 3, 3: 1})
 
@@ -434,10 +438,10 @@ class TestUpload(unittest.TestCase):
         audio = (0.3 * np.sin(2 * np.pi * 220 * t)).astype("f")
         with (
             patch.dict(os.environ, XAI_API_KEY="offline-test"),
-            patch.object(cloud.urllib.request, "urlopen", urlopen),
-            patch.object(cloud, "log", Mock()),
+            patch.object(cloud._opener, "open", urlopen),
+            patch.object(speech, "log", Mock()),
         ):
-            words = cloud.xai_stt(dict(config.DEFAULT_CONFIG), audio, "pt")
+            words = speech.transcribe(dict(config.DEFAULT_CONFIG), audio, "pt")
         self.assertEqual(" ".join(w["text"] for w in words), expect)
         self.assertEqual(sent[0][1], 120)
         return sent[0][0].data
@@ -463,7 +467,7 @@ class TestUpload(unittest.TestCase):
                 self.send(broken)
 
     def test_falls_back_to_wav(self):
-        with patch.object(cloud, "AFCONVERT", "/missing/afconvert"):
+        with patch.object(speech, "AFCONVERT", "/missing/afconvert"):
             body = self.send()
         self.assertIn(b'filename="audio.wav"', body)
         self.assertGreater(len(body), 960_000)
