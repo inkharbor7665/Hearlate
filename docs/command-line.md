@@ -1,0 +1,60 @@
+# 命令行和接入 AI 工具
+
+界面能做的整理工作，命令行也能做。先在终端里设好两个变量：
+
+```bash
+APP="/Applications/Hearlate.app/Contents/Resources"
+hearlate() { "$APP/python/bin/python3.12" -IB "$APP/py/hearlate.py" "$@"; }
+```
+
+每行输出一个 JSON。处理中的是 `progress`，最后一行是 `result` 或 `error`。下面的「会议文件夹」要写完整路径，用 `hearlate list` 可以查到。
+
+## 常用命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `hearlate list` | 列出全部会议 |
+| `hearlate search "报价 交期"` | 在全部会议里找。多个词要同时出现 |
+| `hearlate import 录音.mp3 --name 周会 --language en` | 整理已有的录音或视频，只读原文件 |
+| `hearlate export 会议文件夹 --format srt --text target` | 导出。格式有 `srt`、`vtt`、`md`、`csv`、`json`、`txt`；内容可选双语 `both`、原文 `source`、译文 `target` |
+| `hearlate summarize 会议文件夹 --template sales` | 换模板重写纪要。`hearlate templates` 列出全部模板 |
+| `hearlate translate 会议文件夹 --target en` | 换一种译文语言，或补上没翻成的 |
+| `hearlate rename 会议文件夹 --name 新名字 --speakers '{"对方 1":"王经理"}'` | 改会议名和发言人名字 |
+| `hearlate correct 会议文件夹 错词 对词 --remember` | 改掉认错的词。`--remember` 表示以后的会议也这么改 |
+| `hearlate redo 会议文件夹 --language pt` | 用存档的录音重新识别，比如换了服务或选错了语言 |
+| `hearlate ask 会议文件夹 "交期定了吗"` | 针对一场会议提问 |
+| `hearlate ask-all "上次报价多少" --days 30` | 在全部会议里找答案，标出是哪一场、哪一分钟 |
+| `hearlate digest --days 7` | 把最近几场会议合成一份汇总 |
+
+`redo` 没有全部做完时，原来的记录不变。做完后，旧的会议数据另存在同一个文件夹里，录音不会重新压缩。
+
+`ask-all` 和 `digest` 会把多场会议的内容发给翻译服务。字数超过上限时，提问只带最相关的部分，汇总先舍掉最早的几场，结果里的 `skipped` 是舍掉的场数。
+
+### 自定义纪要模板
+
+在数据目录放一份 `templates.json`，格式和自带的 [templates.json](../meeting_translate/templates.json) 一样。编号相同时用你的。
+
+## 让 AI 工具查会议记录
+
+Hearlate 带一个 MCP 服务，Claude、ChatGPT 桌面版等支持 MCP 的工具可以用它列出、搜索和阅读会议记录。它只读，自己不联网。**但 AI 工具读到的会议内容，会发给那个工具背后的模型。**
+
+用 JSON 配置的工具，加上这一段：
+
+```json
+{
+  "mcpServers": {
+    "hearlate": {
+      "command": "/Applications/Hearlate.app/Contents/Resources/python/bin/python3.12",
+      "args": ["-IB", "/Applications/Hearlate.app/Contents/Resources/py/hearlate.py", "mcp"]
+    }
+  }
+}
+```
+
+改过数据目录时，再加上 `"env": {"MEETING_HOME": "你的数据目录"}`。
+
+| 工具 | 作用 |
+| --- | --- |
+| `list_meetings` | 按时间列出会议，可以限定日期 |
+| `search_meetings` | 在全部会议里找词 |
+| `read_meeting` | 读一场会议的纪要，或者带时间的逐字记录 |

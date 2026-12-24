@@ -11,7 +11,7 @@ There is a macOS menu bar app and a separate [Windows client](windows/). Both re
 
 ![Caption window with the previous line, the current translation and the original text](docs/caption-full.png)
 
-> **The interface is in Chinese, and Simplified Chinese is the only target language for now.** This page gives the Chinese label next to each English description.
+> **The interface is in Chinese.** On macOS you can translate into other languages, not only Simplified Chinese. This page gives the Chinese label next to each English description.
 
 **Get consent from the participants before you record.** System audio includes every app that is playing sound, so close other players and notifications, and use headphones if you can. No API keys, models, signing certificates or sample recordings are included.
 
@@ -73,10 +73,19 @@ npm start
 
 Enter your xAI and DeepSeek keys in the app. They are stored with Electron's `safeStorage`, and the app refuses to save them if system encryption is unavailable. Meetings are saved to `Hearlate` in your Documents folder. The Windows client does not read the macOS configuration and has no local Whisper fallback.
 
+## Providers and tools (macOS)
+
+- **Speech recognition:** xAI, OpenAI, Deepgram, ElevenLabs, AssemblyAI, Alibaba Cloud Model Studio, Groq, Mistral, SiliconFlow, any OpenAI-compatible endpoint, or local Whisper.
+- **Translation and minutes:** DeepSeek, OpenAI, Claude, Gemini, xAI, Groq, Mistral, OpenRouter, Qwen, GLM, Kimi, SiliconFlow, any OpenAI-compatible endpoint, or a local model through Ollama or LM Studio.
+- **After the meeting:** import recordings, search, ask questions across meetings with timestamps as sources, change the target language, rename speakers, fix misheard words, and export SRT, VTT, Markdown, CSV, JSON or text.
+- **For other AI tools:** a read-only MCP server lists, searches and reads your meetings.
+
+These integrations follow each provider's documentation as of December 2026 and are tested against local mock servers. They have not all been checked with real accounts. Details, in Chinese: [providers](docs/services.md) and [command line and MCP](docs/command-line.md).
+
 ## Where your data goes
 
 - With xAI, live recognition sends system audio and your glossary. Processing after the meeting sends speech segments from both tracks and the glossary. These services may charge you by usage.
-- **Switching recognition to local Whisper does not make the app fully offline.** Translation and minutes still go to the online translation service, which can receive the transcript, context, glossary, meeting name and times.
+- **Switching recognition to local Whisper does not make the app fully offline** unless you also choose Ollama or LM Studio for translation. Otherwise translation and minutes go to an online service, which can receive the transcript, context, glossary, meeting name and times.
 - Recordings, transcripts and archives stay on your computer. Hearlate does not encrypt them.
 - On macOS, if translation or minutes fail, the original recording is kept and you can process the meeting again from the menu.
 
