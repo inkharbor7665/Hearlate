@@ -1,0 +1,45 @@
+name: 问题反馈 / Bug report
+description: 字幕、录音、整理或安装出了问题 / Something is broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿粘贴真实会议的录音、转写、客户词库或密钥。用虚构内容复现即可。
+        Please do not post real recordings, transcripts, glossaries or API keys.
+        安全问题请看 / For security issues see [SECURITY.md](https://github.com/inkharbor7665/Hearlate/blob/main/SECURITY.md).
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台 / Platform
+      options: [macOS, Windows]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hearlate 版本或提交号，以及系统版本 / Hearlate version or commit, and OS version
+      placeholder: "1.2.3, macOS 15.5"
+    validations:
+      required: true
+  - type: dropdown
+    id: asr
+    attributes:
+      label: 语音识别方式 / Speech recognition
+      options: [xAI, 本机 Whisper / Local Whisper, 不确定 / Not sure]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎么复现，看到了什么，本来应该怎样 / Steps, what happened, what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / Logs
+      description: |
+        macOS：数据目录 Logs/ 下的 finalize.log 或 app.log。只贴相关几行，先检查有没有个人信息。
+        macOS: finalize.log or app.log under Logs/ in the data folder. Paste only the relevant lines.
+      render: text

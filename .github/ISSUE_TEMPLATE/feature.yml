@@ -1,0 +1,24 @@
+name: 功能建议 / Feature request
+description: 说说你开什么样的会，哪里不顺手 / Tell us about your meetings and what is missing
+labels: [enhancement]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景 / Your scenario
+      description: 会议语言、用什么开会软件、哪一步不顺手 / Meeting language, meeting app, and where it gets in the way
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 希望怎样 / What you would like
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台 / Platform
+      options: [macOS, Windows, 两者 / Both]
+    validations:
+      required: true

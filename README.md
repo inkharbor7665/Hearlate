@@ -1,5 +1,10 @@
 # Hearlate · 会议翻译
 
+[![tests](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml/badge.svg)](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+**简体中文** · [English](README.en.md)
+
 Hearlate 把电脑里播放的发言实时翻成简体中文。macOS 版在菜单栏显示「译」，会后可生成带时间的双语全文、中文纪要和回听页面。另有一个独立的 [Windows 客户端](windows/)。
 
 ![字幕窗，显示上一句、当前译文和原文](docs/caption-full.png)
@@ -156,6 +161,8 @@ npm start
 默认应用数据在 `%APPDATA%\Hearlate`，会议记录在当前用户「文档」下的 `Hearlate`。可分别用环境变量 `MEETING_HOME`、`MEETING_OUTPUT_DIR` 指定绝对目录。Windows 使用独立代码，不读取 macOS 的 JSON 配置，也没有本机 Whisper 后备。
 
 ## 开发与测试
+
+欢迎提问题和改进，先看[贡献指南](CONTRIBUTING.md)。安全问题按[安全说明](SECURITY.md)私下报告。版本变化见[更新日志](CHANGELOG.md)。推送到 `main` 或提 PR 时会自动运行下面的测试。
 
 - `./build.sh` 或 `./build.sh --dry` 只在新建的临时目录编译、签名、校验，最后输出应用路径。不会安装或启动。
 - `bash tests/run.sh` 在 macOS 桌面会话运行 Swift 与 Python 离线测试。需要 Swift、NumPy、FFmpeg、ffprobe 和系统自带的 textutil。测试使用临时数据目录、合成输入和模拟服务，无需密钥或模型。
