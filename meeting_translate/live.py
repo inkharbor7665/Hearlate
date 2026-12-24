@@ -164,8 +164,9 @@ def main(language=None, use_cloud=False):
         behind = len(waiting) > SR  # 正在补听，先赶上，不出草稿
         now = base + len(audio)
 
-        # 逐帧判断有没有人在说话
-        while vad_pos + FRAME <= now:
+        # 逐帧判断有没有人在说话。一停够就先收这一句，不能等看完整段，后面可能又开口了
+        paused = False
+        while vad_pos + FRAME <= now and not paused:
             fr = audio[vad_pos - base : vad_pos - base + FRAME]
             db = float(20 * np.log10(np.sqrt(np.mean(fr * fr) + 1e-12) + 1e-10))
             thr = (
@@ -181,8 +182,9 @@ def main(language=None, use_cloud=False):
                     last_partial_at = utt_start
                 last_speech = vad_pos + FRAME
             vad_pos += FRAME
+            paused = utt_start is not None and vad_pos - last_speech >= END_SILENCE * SR
 
-        if closed and not moved:
+        if closed and not moved and not paused:
             if utt_start is not None and last_speech - utt_start >= MIN_SPEECH * SR:
                 finalize(utt_start, min(now, last_speech + int(0.25 * SR)))
             log("stdin closed, exit")
@@ -190,9 +192,8 @@ def main(language=None, use_cloud=False):
 
         did = False
         if utt_start is not None:
-            silence = (now - last_speech) / SR
             length = (now - utt_start) / SR
-            if silence >= END_SILENCE:
+            if paused:
                 if (last_speech - utt_start) / SR >= MIN_SPEECH:
                     finalize(utt_start, min(now, last_speech + int(0.25 * SR)))
                 else:
