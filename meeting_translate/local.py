@@ -110,6 +110,12 @@ def _same_words(a, b):
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.6
 
 
+def prompt(vocab, previous):
+    """词表加上一句话。都没有就不给提示：只给一个句号，whisper 会吐出多余的标点和重复的字。"""
+    vocab = vocab.strip().rstrip(".。")
+    return " ".join(filter(None, [vocab and vocab + ".", previous[-150:].strip()]))
+
+
 def whisper(audio, language, prompt="", fast=False, dropped=None, *, model):
     """返回 [{'start','end','text'}]（秒，相对这段音频的开头）。
 

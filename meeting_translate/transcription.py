@@ -307,7 +307,7 @@ def whisper_regions(audio, regions, language, cfg, speaker, status, label):
     for i, (a, b) in enumerate(chunks):
         status.set("running", f"认{label}说的话 {int(done / max(total, 1) * 100)}%")
         seg = audio[int(a * SR) : int(b * SR)]
-        prompt = (vocab + ". " + prev[-150:]).strip()
+        prompt = local.prompt(vocab, prev)
         dropped = []
         try:
             parts = local.whisper(seg, language, prompt, dropped=dropped, model=model)

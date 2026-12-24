@@ -24,6 +24,7 @@ def emit(obj):
 
 
 END_SILENCE = 0.7  # 停顿这么久算一句说完
+EARLY = 0.25  # 刚停这么久就先认整句。等到确定说完时多半已经认好了，字幕能早出来一两秒
 MIN_SPEECH = 0.35  # 比这短的不认
 MAX_UTT = 14.0  # 一句最长这么久，超了就在安静处切
 SPLIT_AFTER = 5.0  # 说了这么久还没停，就把 whisper 已分好的整句先定下来
@@ -115,20 +116,19 @@ def main(language=None, use_cloud=False):
     uid = 1
     last_partial_at = 0  # 上次出草稿时的音频长度（绝对采样点）
     prev_text = ""
+    early = None  # 提前认好的（起点，终点，结果）
 
     def clip(a, b):
         return audio[max(0, a - base) : max(0, b - base)]
-
-    def prompt():
-        tail = prev_text[-150:]
-        return (vocab + ". " + tail).strip()
 
     def recognize(seg, **kw):
         if use_cloud:
             return upload(seg)
         # 没认清的多半是乱编的，实时字幕里不显示；会后整理会在记录里标出来
         return [
-            p for p in local.whisper(seg, language, prompt(), model=model, **kw) if not p.get("unclear")
+            p
+            for p in local.whisper(seg, language, local.prompt(vocab, prev_text), model=model, **kw)
+            if not p.get("unclear")
         ]
 
     def finalize(a, b):
@@ -137,7 +137,8 @@ def main(language=None, use_cloud=False):
         said = ""
         if len(seg) >= MIN_SPEECH * SR:
             try:
-                said = text.join_words(recognize(seg)).strip()
+                ready = early is not None and early[:2] == (a, b)
+                said = text.join_words(early[2] if ready else recognize(seg)).strip()
             except Exception as e:
                 log(f"final error {config.describe(e)}")
         if said:
@@ -161,7 +162,7 @@ def main(language=None, use_cloud=False):
             waiting = np.concatenate([waiting, *chunks])
         moved = len(waiting) > 0
         audio, waiting = np.concatenate([audio, waiting[:STEP]]), waiting[STEP:]
-        behind = len(waiting) > SR  # 正在补听，先赶上，不出草稿
+        behind = len(waiting) > 0  # 还有没处理的声音，先赶上，不出草稿
         now = base + len(audio)
 
         # 逐帧判断有没有人在说话。一停够就先收这一句，不能等看完整段，后面可能又开口了
@@ -186,7 +187,7 @@ def main(language=None, use_cloud=False):
 
         if closed and not moved and not paused:
             if utt_start is not None and last_speech - utt_start >= MIN_SPEECH * SR:
-                finalize(utt_start, min(now, last_speech + int(0.25 * SR)))
+                finalize(utt_start, min(now, last_speech + int(EARLY * SR)))
             log("stdin closed, exit")
             return
 
@@ -195,7 +196,7 @@ def main(language=None, use_cloud=False):
             length = (now - utt_start) / SR
             if paused:
                 if (last_speech - utt_start) / SR >= MIN_SPEECH:
-                    finalize(utt_start, min(now, last_speech + int(0.25 * SR)))
+                    finalize(utt_start, min(now, last_speech + int(EARLY * SR)))
                 else:
                     emit({"t": "drop", "uid": uid})
                     uid += 1
@@ -208,6 +209,24 @@ def main(language=None, use_cloud=False):
                 utt_start = cut
                 last_partial_at = cut
                 did = True
+            elif (
+                not use_cloud
+                and not behind
+                and now - last_speech >= EARLY * SR
+                and last_speech - utt_start >= MIN_SPEECH * SR
+            ):
+                # 停下来以后声音没有变，只认一次
+                end = last_speech + int(EARLY * SR)
+                if early is None or early[:2] != (utt_start, end):
+                    try:
+                        early = (utt_start, end, recognize(clip(utt_start, end)))
+                        if draft := text.join_words(early[2]).strip():
+                            emit({"t": "partial", "uid": uid, "text": draft})
+                    except Exception as e:
+                        log(f"early error {config.describe(e)}")
+                        early = None
+                    last_partial_at = now
+                    did = True
             elif not use_cloud and not behind and length >= 0.8 and now - last_partial_at >= 0.4 * SR:
                 last_partial_at = now
                 try:

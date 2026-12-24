@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -15,6 +16,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from fake_server import FakeServer  # noqa: E402
+
+from meeting_translate import live  # noqa: E402
 
 SR = 16000
 
@@ -96,6 +99,55 @@ class CloudWorker(unittest.TestCase):
         code, events = self.run_worker(np.concatenate([quiet(1), tone(1), quiet(1)]), "--cloud")
         self.assertNotEqual(code, 0)
         self.assertEqual([e["t"] for e in events], ["ready"])
+
+
+class LocalWorker(unittest.TestCase):
+    """本机识别每认一次要将近一秒，所以刚停下就先认整句，确认说完时直接用，不再认第二遍。"""
+
+    def listen(self, *parts):
+        """每次送 0.1 秒，像开会时一样。返回事件和每次拿去认的声音长度。"""
+        audio, heard = np.concatenate(parts), []
+        chunks = [([audio[i : i + 1600]], False) for i in range(0, len(audio), 1600)]
+        feed = Mock()
+        feed.take.side_effect = chunks + [([], True)] * 9
+
+        def whisper(seg, *_, **settings):
+            heard.append((round(len(seg) / SR, 1), settings.get("fast", False)))
+            return [{"start": 0, "end": 1, "text": f"heard {len(heard)}"}]
+
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch.dict(os.environ, {"MEETING_HOME": home, "MEETING_LOG_DIR": ""}),
+            patch.object(live, "Feed", return_value=feed),
+            patch.object(live, "emit") as emit,
+            patch.object(live.local, "model_path", return_value="model"),
+            patch.object(live.local, "whisper", side_effect=whisper),
+        ):
+            live.main("en")
+        return [c.args[0] for c in emit.call_args_list], heard[1:]  # 第一次是载入模型
+
+    def test_sentence_is_ready_before_the_pause_ends(self):
+        events, heard = self.listen(quiet(1), tone(1.5), quiet(2))
+        full = [h for h in heard if not h[1]]
+        self.assertEqual(len(full), 1, heard)
+        self.assertEqual(heard[-1], full[0])  # 停下来以后不再出草稿
+        final = [e for e in events if e["t"] == "final"]
+        self.assertEqual([e["text"] for e in final], [events[-2]["text"]])
+        self.assertAlmostEqual(final[0]["end"], 2.75, delta=0.1)
+
+    def test_prompt_is_empty_without_vocabulary(self):
+        self.assertEqual(live.local.prompt("", ""), "")
+        self.assertEqual(live.local.prompt("Demo, Acme.", ""), "Demo, Acme.")
+        self.assertEqual(live.local.prompt("Demo", "Hello."), "Demo. Hello.")
+        self.assertEqual(live.local.prompt(" ", "x" * 200), "x" * 150)
+
+    def test_speaker_goes_on_after_a_short_break(self):
+        # 只歇了 0.4 秒又接着说，提前认的那次不算数，整句重新认
+        events, heard = self.listen(quiet(1), tone(1), quiet(0.4), tone(1), quiet(1))
+        full = [h for h in heard if not h[1]]
+        self.assertEqual(len(full), 2, heard)
+        self.assertGreater(full[1][0], full[0][0] + 1)
+        self.assertEqual([e["t"] for e in events].count("final"), 1)
 
 
 if __name__ == "__main__":
