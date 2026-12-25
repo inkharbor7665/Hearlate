@@ -16,8 +16,16 @@ def keychain_key(service, env_name=""):
     """从钥匙串取 key；测试时可以用环境变量顶替。"""
     k = os.environ.get(env_name, "") if env_name else ""
     if not k:
+        file = os.environ.get("MEETING_KEYCHAIN", "")  # 开发和测试时用的临时钥匙串
         p = subprocess.run(
-            ["/usr/bin/security", "find-generic-password", "-s", service, "-w"],
+            [
+                "/usr/bin/security",
+                "find-generic-password",
+                "-s",
+                service,
+                "-w",
+                *([file] if file else []),
+            ],
             check=False,
             capture_output=True,
             text=True,

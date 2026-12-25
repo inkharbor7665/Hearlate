@@ -42,7 +42,7 @@ func locale(_ language: String) async throws -> Locale {
 
 func transcriber(_ locale: Locale, live: Bool) -> SpeechTranscriber {
     SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: live ? [.volatileResults, .fastResults] : [],
-                      attributeOptions: [.audioTimeRange])
+                      attributeOptions: live ? [.audioTimeRange, .transcriptionConfidence] : [.audioTimeRange])
 }
 
 /// 语音包由系统统一存放，各应用要先登记才能用，每个应用最多登记几种。别的应用装过的，登记一下就行，不用再下载。
@@ -123,22 +123,29 @@ func buffer(_ samples: [Int16]) -> AVAudioPCMBuffer? {
     return out
 }
 
-/// 系统识别要先定语言。没指定时，拿开头一小段让已装的几种语言各认一遍，挑把握最高的。
-func guess(_ samples: [Int16]) async throws -> (language: String, score: Double) {
+func installedLanguages() async -> [String] {
     let installed = Set(await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) })
-    let candidates = regions.filter { installed.contains($0.value) }.keys.sorted()
-    guard candidates.count > 1 else {
-        guard let only = candidates.first else { throw Stop(code: 4, message: "not installed") }
-        return (only, (try? await confidence(only, samples)) ?? 0)
+    return regions.filter { installed.contains($0.value) }.keys.sorted()
+}
+
+/// 系统识别要先定语言。拿一小段让已装的几种语言各认一遍，返回各自的把握。
+func scores(_ samples: [Int16]) async throws -> [String: Double] {
+    let candidates = await installedLanguages()
+    guard !candidates.isEmpty else { throw Stop(code: 4, message: "not installed") }
+    let found = await withTaskGroup(of: (String, Double).self) { group in
+        for language in candidates { group.addTask { (language, (try? await confidence(language, samples)) ?? -1) } }
+        return await group.reduce(into: [String: Double]()) { $0[$1.0] = $1.1 }
     }
-    var best = (language: "", score: -1.0)
-    for language in candidates {
-        let score = (try? await confidence(language, samples)) ?? -1
-        if verbose { FileHandle.standardError.write(Data("\(language) \(score)\n".utf8)) }
-        if score > best.score { best = (language, score) }
+    note("scores \(found)")
+    return found.filter { $0.value >= 0 }
+}
+
+/// 把握最高的一种。一样高时按字母顺序，免得每次不同。
+func guess(_ samples: [Int16]) async throws -> (language: String, score: Double) {
+    guard let best = try await scores(samples).sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }).first else {
+        throw Stop(code: 4, message: "not installed")
     }
-    guard best.score >= 0 else { throw Stop(code: 4, message: "not installed") }
-    return best
+    return (best.key, best.value)
 }
 
 /// 平均把握，按每段字的时长加权。
@@ -167,6 +174,9 @@ func confidence(_ language: String, _ samples: [Int16]) async throws -> Double {
 }
 
 let verbose = ProcessInfo.processInfo.environment["MEETING_SPEECH_VERBOSE"] != nil
+
+/// 只在调试时写，平时不留任何内容。
+func note(_ text: String) { if verbose { FileHandle.standardError.write(Data((text + "\n").utf8)) } }
 
 /// 开头几秒里有人说话的部分，最多 12 秒。
 func opening(_ file: AVAudioFile) throws -> [Int16] {
@@ -220,34 +230,151 @@ func recognize(_ language: String, _ path: String) async throws {
 
 // MARK: - 实时
 
+/// 边听边出字幕。
+///
 /// 系统自己会在英语等语言的句末定稿，中文不会，所以停顿时要叫它定稿。
-actor Captions {
+/// 说的不是所选语言时，系统要么没有字，要么给几个把握很低的词。这时让已装的几种语言各认一遍，
+/// 明显更像另一种就换过去，把那几秒重新认。把握低的句子先扣着，确认语言没错才放出去。
+actor Listener {
+    private struct Engine {
+        let language: String
+        let analyzer: SpeechAnalyzer
+        let input: AsyncStream<AnalyzerInput>.Continuation
+        let results: Task<Void, Error>
+    }
+    private struct Mark { let start: Double, end: Double, sure: Double }
+
+    // 实测对的语言多在 0.85 以上，用别的语言硬听也能到 0.75。口音重、声音差时对的语言也会偏低，
+    // 所以查过一次、确认语言没错之后，一分钟内放宽，不再每句都查
+    private static let strict = 0.8, loose = 0.65, trust = 60.0
+    static let switchTo = 0.7, lead = 0.1
+    private static let keep = 60 * 16000
+
+    private var engine: Engine?
+    private var generation = 0       // 换过引擎后，旧引擎迟到的结果不要
+    private var base = 0             // 当前引擎从第几个采样点开始听
+    private var total = 0
+    private var kept: [Int16] = []   // 最近一分钟的声音，换语言时重新认
+    private var detector = PauseDetector()
+    private var loudness = Loudness()
     private var builder = SentenceBuilder()
     private var draft = false
-    private var turn = -1.0        // 最近一次停顿的时间，认到这里就收尾
-    private var loudness = Loudness()
+    private var turn = -1.0          // 最近一次停顿的时间，认到这里就收尾
+    private var marks: [Mark] = []   // 每个词的把握
+    private var held: [[SpokenWord]] = []
+    private var choices = 1          // 装了几种语言，只有一种时没得换
+    private var suspect: Double?     // 从这一句起没听懂
+    private var unsure = 0.0         // 上次查语言后，又有几秒没听懂
+    private var misses = 0           // 连着查了几次都没有更像的，多半是音乐或杂音，查得慢一点
+    private var checking = false
+    private var confirmed = -60.0    // 上次确认语言没错是在第几秒
+    private var turns: [(start: Double, end: Double)] = []
 
-    func hear(_ samples: [Int16]) { loudness.feed(samples) }
+    // MARK: 引擎
 
-    func paused(at end: Double) { turn = end }
+    private func make(_ language: String, _ number: Int) async throws -> Engine {
+        let module = try await ready(try await locale(language), live: true)
+        let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        try await analyzer.setContext(hints())
+        let results = Task { for try await result in module.results { self.add(result, number) } }
+        let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
+        try await analyzer.start(inputSequence: stream)
+        return Engine(language: language, analyzer: analyzer, input: input, results: results)
+    }
 
-    func add(_ result: SpeechTranscriber.Result) {
+    func start(_ language: String) async throws {
+        choices = await installedLanguages().count
+        engine = try await make(language, generation)
+    }
+
+    private func change(to language: String, from start: Double) async {
+        guard let new = try? await make(language, generation + 1), let old = engine else { return }
+        // 从这里到换好为止不能等待，否则新来的声音会漏掉
+        generation += 1
+        engine = new
+        base = max(total - kept.count, Int((start - 0.3) * 16000))
+        for part in stride(from: kept.count - (total - base), to: kept.count, by: 16000) {
+            if let sound = buffer(Array(kept[part..<min(part + 16000, kept.count)])) { new.input.yield(AnalyzerInput(buffer: sound)) }
+        }
+        let again = turns.filter { $0.end > start }
+        builder = SentenceBuilder()
+        (held, marks, turn, suspect, unsure, misses, confirmed) = ([], [], -1, nil, 0, 0, -Self.trust)
+        settleDraft()
+        emit(["t": "language", "language": language])
+        note("switch to \(language) from \(start)")
+        let number = generation
+        Task {
+            old.input.finish()
+            await old.analyzer.cancelAndFinishNow()
+        }
+        Task { for t in again { await self.finalize(t, number, judge: false) } }
+    }
+
+    // MARK: 声音
+
+    func hear(_ samples: [Int16]) {
+        guard let engine, let sound = buffer(samples) else { return }
+        total += samples.count
+        kept += samples
+        if kept.count > Self.keep + 160000 { kept.removeFirst(kept.count - Self.keep) }
+        loudness.feed(samples)
+        engine.input.yield(AnalyzerInput(buffer: sound))
+        for case .pause(let start, let end) in detector.feed(samples) {
+            turns.append((start, end))
+            if turns.count > 40 { turns.removeFirst() }
+            let number = generation
+            Task { await self.finalize((start, end), number, judge: true) }
+        }
+    }
+
+    private func finalize(_ t: (start: Double, end: Double), _ number: Int, judge: Bool) async {
+        guard number == generation, let engine else { return }
+        turn = max(turn, t.end)
+        try? await engine.analyzer.finalize(through: CMTime(seconds: t.end - Double(base) / 16000, preferredTimescale: 16000))
+        try? await Task.sleep(for: .milliseconds(150))   // 等结果先到
+        guard number == generation else { return }
+        settle(t.end)
+        if judge { await self.judge(t) } else { release() }
+    }
+
+    func finish() async throws {
+        while checking { try await Task.sleep(for: .milliseconds(50)) }
+        guard let engine else { return }
+        engine.input.finish()
+        try await engine.analyzer.finalizeAndFinishThroughEndOfInput()
+        try await engine.results.value
+        send(builder.flush())
+        release()
+    }
+
+    // MARK: 结果
+
+    private func add(_ result: SpeechTranscriber.Result, _ number: Int) {
+        guard number == generation else { return }
+        let offset = Double(base) / 16000
         let text = String(result.text.characters).trimmingCharacters(in: .whitespaces)
         guard result.isFinal else {
             guard !text.isEmpty else { return }
             draft = true
-            emit(["t": "partial", "uid": 0, "text": SentenceBuilder.join(SentenceBuilder.text(builder.pending), text)])
+            let before = held.flatMap { $0 } + builder.pending
+            emit(["t": "partial", "uid": 0, "text": SentenceBuilder.join(SentenceBuilder.text(before), text)])
             return
         }
-        let ended = turn >= 0 && result.range.end.seconds >= turn - 0.5
+        for run in result.text.runs {
+            guard let sure = run.transcriptionConfidence, let range = run.audioTimeRange else { continue }
+            marks.append(Mark(start: offset + range.start.seconds, end: offset + range.end.seconds, sure: sure))
+        }
+        if marks.count > 2000 { marks.removeFirst(1000) }
+        let found = words(result).map { SpokenWord(text: $0.text, start: offset + $0.start, end: offset + $0.end) }
+        let ended = turn >= 0 && offset + result.range.end.seconds >= turn - 0.5
         if ended { turn = -1 }
-        send(builder.add(loudness.clean(words(result), atStart: builder.pending.isEmpty), turnEnd: ended))
+        send(builder.add(loudness.clean(found, atStart: builder.pending.isEmpty), turnEnd: ended))
         if ended { settleDraft() }
     }
 
     /// 定稿的要求已经处理完。前面没有收尾的，在这里收。
-    func settle() {
-        guard turn >= 0 else { return }
+    private func settle(_ end: Double) {
+        guard turn >= 0, turn <= end else { return }
         turn = -1
         send(builder.flush())
         settleDraft()
@@ -255,20 +382,75 @@ actor Captions {
 
     /// 出过草稿，最后却没有字，要告诉界面把草稿收走。
     private func settleDraft() {
-        guard draft else { return }
+        guard draft, held.isEmpty else { return }
         draft = false
         emit(["t": "drop", "uid": 0])
     }
 
-    func finish() { send(builder.flush()) }
-
     private func send(_ sentences: [[SpokenWord]]) {
-        for sentence in sentences {
-            guard let first = sentence.first, let last = sentence.last else { continue }
-            draft = false
-            emit(["t": "final", "uid": 0, "text": SentenceBuilder.text(sentence),
-                  "start": (first.start * 100).rounded() / 100, "end": (last.end * 100).rounded() / 100])
+        for sentence in sentences where !sentence.isEmpty {
+            if choices > 1, checking || !held.isEmpty || sure(sentence[0].start, sentence[sentence.count - 1].end) < good {
+                held.append(sentence)
+            } else {
+                show(sentence)
+            }
         }
+    }
+
+    private func release() {
+        guard !checking else { return }
+        held.forEach(show)
+        held = []
+        settleDraft()
+    }
+
+    private func show(_ sentence: [SpokenWord]) {
+        guard let first = sentence.first, let last = sentence.last else { return }
+        draft = false
+        emit(["t": "final", "uid": 0, "text": SentenceBuilder.text(sentence),
+              "start": (first.start * 100).rounded() / 100, "end": (last.end * 100).rounded() / 100])
+    }
+
+    // MARK: 语言
+
+    /// 一句话的把握到这里就算听懂了。
+    private var good: Double { Double(total) / 16000 - confirmed < Self.trust ? Self.loose : Self.strict }
+
+    /// 这段时间里认出来的词平均有多大把握。认出来的字占不到一半时间，也算没听懂。
+    private func sure(_ a: Double, _ b: Double) -> Double {
+        let inside = marks.filter { $0.start < b && $0.end > a }
+        let covered = inside.reduce(0) { $0 + $1.end - $1.start }
+        guard covered > 0 else { return 0 }
+        return inside.reduce(0) { $0 + $1.sure * ($1.end - $1.start) } / max(covered, 0.5 * (b - a))
+    }
+
+    private func judge(_ t: (start: Double, end: Double)) async {
+        let length = t.end - t.start, now = sure(t.start, t.end)
+        note(String(format: "%.1f-%.1f sure %.2f", t.start, t.end, now))
+        guard choices > 1, let engine, !checking, length >= 1.2, now < good else {
+            if now >= good { (suspect, unsure, misses) = (nil, 0, 0) }
+            return release()
+        }
+        let start = suspect ?? t.start
+        suspect = start
+        unsure += length
+        guard misses < 3 || unsure >= 10 else { return release() }
+        checking = true
+        unsure = 0
+        // 只拿最近没听懂的 12 秒去查
+        let first = max(total - kept.count, Int(max(start, t.end - 12) * 16000)), last = min(total, Int(t.end * 16000))
+        let sample = first < last ? Array(kept[(kept.count - (total - first))..<(kept.count - (total - last))]) : []
+        let found = (try? await scores(sample)) ?? [:]
+        let own = found[engine.language] ?? 0
+        if let best = found.max(by: { $0.value < $1.value }), best.key != engine.language,
+           best.value >= Self.switchTo, best.value >= own + Self.lead {
+            await change(to: best.key, from: max(start, Double(total - Self.keep) / 16000))
+        } else {
+            misses += 1
+            if own >= Self.loose { (suspect, confirmed) = (nil, Double(total) / 16000) }
+        }
+        checking = false
+        release()
     }
 }
 
@@ -313,34 +495,11 @@ func listen(_ wanted: String) async throws {
         language = try await guess(speech).language
     }
 
-    let module = try await ready(try await locale(language), live: true)
-    let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
-    try await analyzer.setContext(hints())
-    let captions = Captions()
-    let results = Task { for try await result in module.results { await captions.add(result) } }
-    let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
-    try await analyzer.start(inputSequence: stream)
-
-    var detector = PauseDetector()
-    func hear(_ samples: [Int16]) async {
-        guard let sound = buffer(samples) else { return }
-        await captions.hear(samples)
-        input.yield(AnalyzerInput(buffer: sound))
-        for case .pause(_, let end) in detector.feed(samples) {
-            await captions.paused(at: end)
-            Task {
-                try? await analyzer.finalize(through: CMTime(seconds: end, preferredTimescale: 16000))
-                try? await Task.sleep(for: .milliseconds(150))   // 等结果先到
-                await captions.settle()
-            }
-        }
-    }
-    for samples in held { await hear(samples) }
-    while let samples = await sound.next() { await hear(samples) }
-    input.finish()
-    try await analyzer.finalizeAndFinishThroughEndOfInput()
-    try await results.value
-    await captions.finish()
+    let listener = Listener()
+    try await listener.start(language)
+    for samples in held { await listener.hear(samples) }
+    while let samples = await sound.next() { await listener.hear(samples) }
+    try await listener.finish()
 }
 
 // MARK: - 语音包

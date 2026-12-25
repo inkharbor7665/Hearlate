@@ -24,6 +24,7 @@
   "auto_title": true,
   "notes_dir": "",
   "detect_meetings": true,
+  "use_calendar": false,
   "record_hotkey": "",
   "exports": [
     "srt",

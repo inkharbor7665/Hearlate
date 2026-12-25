@@ -170,6 +170,27 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         hotKeys()
         calendar()
         notes()
+        captionWatch()
+    }
+
+    static func captionWatch() {
+        var watch = CaptionWatch()
+        let quiet = [Float](repeating: 0.0005, count: 16000)
+        func talk(_ seconds: Int) { for _ in 0..<seconds { watch.hear(tone(1)); watch.hear(quiet) } }
+        for _ in 0..<60 { watch.hear(quiet) }
+        precondition(!watch.stuck)                                   // 没人说话不提醒
+        talk(8)
+        precondition(!watch.stuck)
+        talk(20)
+        precondition(watch.stuck)
+        watch.see(["t": "partial", "text": ""])
+        watch.see(["t": "drop"])
+        precondition(watch.stuck)                                    // 空的草稿不算出字
+        watch.see(["t": "final", "text": "Hello"])
+        precondition(!watch.stuck)
+        talk(8)
+        precondition(!watch.stuck)
+        print("PASS caption watch")
     }
 
     static func notes() {
