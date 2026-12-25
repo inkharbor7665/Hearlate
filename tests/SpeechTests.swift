@@ -623,6 +623,32 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         precondition(r.head.hasPrefix("POST /messages") && r.head.lowercased().contains("x-api-key: test-key") && r.body["system"] is String)
         precondition((r.body["messages"] as! [[String: String]]).count == 1)
         print("PASS streaming translation")
+        try await privacy()
+    }
+
+    /// 号码不能发出去，译文里要还原。代号还没出完时不能露出半截。
+    static func privacy() async throws {
+        let file = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "tests/privacy_cases.json"))) as! [String: Any]
+        for case let pair as [Any] in file["cases"] as! [Any] {
+            var mask = NumberMask()
+            let text = pair[0] as! String, hidden = mask.hide(text)
+            precondition(hidden == pair[1] as? String ?? text, "\(text) → \(hidden)")
+            precondition(mask.show(hidden) == text)
+        }
+        let server = try HTTPServer([HTTPServer.openAI("Call PHO", "NE_", "2 now"), HTTPServer.openAI("Call 13800138000 now")])
+        let t = LiveTranslator(services: [service("p", server.url)], target: "English", meeting: "")
+        t.hideNumbers = true
+        t.localHosts = []
+        final class Parts: @unchecked Sendable { var list: [String] = [] }
+        let parts = Parts()
+        let done = try await t.translate("打13800138000", context: ["邮箱 a@example.com"]) { parts.list.append($0) }
+        precondition(done == "Call 13800138000 now" && parts.list == ["Call ", "Call ", "Call 13800138000 now"], "\(parts.list)")
+        func asked(_ i: Int) -> String { (server.requests[i].body["messages"] as! [[String: String]])[1]["content"]! }
+        precondition(!asked(0).contains("13800138000") && !asked(0).contains("a@example.com") && asked(0).contains("PHONE_"))
+        t.localHosts = ["127.0.0.1", "localhost"]   // 本机模型不用遮
+        _ = try await t.translate("打13800138000", context: []) { _ in }
+        precondition(asked(1).contains("13800138000"))
+        print("PASS number masking")
     }
 
     static func fallback() async throws {

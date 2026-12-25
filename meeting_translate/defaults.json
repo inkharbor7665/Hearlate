@@ -15,6 +15,7 @@
   "summary_model": "",
   "fallback_provider": "",
   "fallback_model": "",
+  "hide_numbers": false,
   "meeting_context": "",
   "vocabulary": "",
   "customer_glossaries": {},

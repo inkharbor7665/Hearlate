@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from fake_server import FakeServer, chat_reply  # noqa: E402
 
-from meeting_translate import cloud, config, library, providers, speech, system, text  # noqa: E402
+from meeting_translate import cloud, config, library, privacy, providers, speech, system, text  # noqa: E402
 from meeting_translate.audio import SR  # noqa: E402
 
 KEYS = {
@@ -175,6 +175,31 @@ class TestChat(Case):
             self.server.replies["/chat/completions"] = reply
             with self.assertRaises(ValueError):
                 cloud.chat(cfg, "final", self.MESSAGES, retries=1)
+
+    def test_numbers_are_hidden_from_the_cloud(self):
+        cases = json.loads((Path(__file__).parent / "privacy_cases.json").read_text())["cases"]
+        for line, wanted in cases:
+            with self.subTest(line):
+                mask = privacy.Mask()
+                hidden = mask.hide(line)
+                self.assertEqual(hidden, wanted or line)
+                self.assertEqual(mask.show(hidden), line)
+        sent = []
+
+        def ask(endpoint, messages, **_):
+            sent.append(messages[0]["content"])
+            return "请打 PHONE_1，不是 PHONE_9"
+
+        message = [{"role": "user", "content": "打 13800138000"}]
+        cfg = dict(config.DEFAULT_CONFIG, chat_provider="deepseek", hide_numbers=True)
+        with patch.object(cloud, "ask", ask):
+            reply = cloud.chat(cfg, "final", message)
+            self.assertEqual((sent[-1], reply), ("打 PHONE_1", "请打 13800138000，不是 PHONE_9"))
+            self.assertEqual(message[0]["content"], "打 13800138000")  # 不改调用者手里的
+            cloud.chat({**cfg, "chat_base_url": "http://localhost:1234/v1"}, "final", message)
+            self.assertIn("13800138000", sent[-1])  # 本机模型不用遮
+            cloud.chat({**cfg, "hide_numbers": False}, "final", message)
+            self.assertIn("13800138000", sent[-1])
 
     def test_backup_provider(self):
         backup = FakeServer()

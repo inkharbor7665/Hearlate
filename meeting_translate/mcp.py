@@ -50,7 +50,7 @@ TOOLS = [
     _tool(
         "search_meetings",
         "搜索会议",
-        "在全部会议的名称、纪要、原文和译文里找。多个词用空格隔开，要同时出现。",
+        "在全部会议的名称、纪要、话题、用户自己记的笔记、原文和译文里找。多个词用空格隔开，要同时出现。",
         ["query"],
         query=_TEXT,
         limit={**_COUNT, "description": "最多几条，默认 40"},
@@ -64,7 +64,7 @@ TOOLS = [
     _tool(
         "read_meeting",
         "读一场会议",
-        "读一场会议的纪要，或者带时间的逐字记录（原文和译文）。太长时分几次读，按返回的提示填 from_time。",
+        "读一场会议的纪要（连同话题目录和用户自己记的笔记），或者带时间的逐字记录（原文和译文）。太长时分几次读，按返回的提示填 from_time。",
         ["meeting"],
         meeting={**_TEXT, "description": "list_meetings 或 search_meetings 给的编号"},
         part={**_TEXT, "enum": ["summary", "transcript"], "description": "默认 summary"},
@@ -112,6 +112,9 @@ def search_meetings(query, limit=40):
             out.append(f"- [{fmt_time(hit['start'])}] {hit['speaker']}：{hit['text']}{zh}")
         elif hit["where"] == "summary":
             out.append(f"- 纪要：{hit['text']}")
+        elif hit["where"] in ("note", "chapter"):
+            label = "用户自己记的" if hit["where"] == "note" else "话题"
+            out.append(f"- [{fmt_time(hit['start'])}] {label}：{hit['text']}")
     return "\n".join(out).strip() or "没有找到。"
 
 
@@ -131,8 +134,10 @@ def read_meeting(meeting, part="summary", from_time=""):
     head = f"{m['name'] or folder.name}，{m['date_text']}，时长 {fmt_time(m['duration'])}\n\n"
     if part == "summary":
         text = m["summary"] or "这场会议没有纪要，可以用 part=transcript 读逐字记录。"
-        jotted = "\n".join("- " + line for line in notes.lines(m))
-        return head + text + (f"\n\n## 用户自己记的\n{jotted}" if jotted else "")
+        for title, lines in (("话题", records.outline(m)), ("用户自己记的", notes.lines(m))):
+            if lines:
+                text += f"\n\n## {title}\n" + "\n".join("- " + line for line in lines)
+        return head + text
     try:
         start = records.seconds(from_time) if from_time else 0
     except ValueError as exc:

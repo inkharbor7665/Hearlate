@@ -189,6 +189,10 @@ def search(query, limit=100):
             if match(line):
                 text = quality.box(line.lstrip("#- ").strip())
                 hits.append({**base, **blank, "text": text, "where": "summary"})
+        for c in meeting.get("chapters", []):
+            if match(c["title"]):
+                own = {"start": c["start"], "text": c["title"], "where": "chapter"}
+                hits.append({**base, **blank, **own})
         for n in notes.shown(meeting):
             if match(n["text"]):
                 own = {"start": n["start"], "text": n["text"], "where": "note"}

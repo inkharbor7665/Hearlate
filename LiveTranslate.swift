@@ -49,6 +49,8 @@ struct ReplyReader {
 final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
     struct Service { let endpoint: Endpoint; let key: String }
     var glossary = ""
+    var hideNumbers = false                  // 发给云端前遮住手机号等号码，本机模型不用遮
+    var localHosts: Set<String> = ["localhost", "127.0.0.1", "::1"]
     private let services: [Service]     // 主服务商在前，备用的在后
     private let target: String
     private let meeting: String
@@ -135,6 +137,9 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
         guard let url = URL(string: e.baseURL + (anthropic ? "/messages" : "/chat/completions")) else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        var mask = NumberMask()
+        let hide = hideNumbers && !localHosts.contains(url.host ?? "")
+        let before = hide ? context.map { mask.hide($0) } : context, sent = hide ? mask.hide(source) : source
         // 本机模型第一次要先载入，给它多点时间
         request.timeoutInterval = url.scheme == "http" ? 30 : 6
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -144,7 +149,7 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
         } else if !service.key.isEmpty {
             request.setValue("Bearer " + service.key, forHTTPHeaderField: "Authorization")
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body(e, source, context, plain: plain))
+        request.httpBody = try JSONSerialization.data(withJSONObject: body(e, sent, before, plain: plain))
 
         let (bytes, response) = try await session.bytes(for: request, delegate: self)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -152,11 +157,11 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
         var reply = ReplyReader(anthropic: anthropic)
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            if try reply.read(line), !reply.text.isEmpty { onPartial(reply.text) }
+            if try reply.read(line), !reply.text.isEmpty { onPartial(mask.show(reply.text, partial: true)) }
             if reply.complete { break }
         }
         guard reply.complete, !reply.text.isEmpty else { throw URLError(.cannotParseResponse) }
-        return reply.text
+        return mask.show(reply.text)
     }
 
     /// 不跟着跳转走，免得把密钥带到别的地址。
@@ -225,6 +230,7 @@ enum LiveSources {
         guard !services.isEmpty else { return nil }
         let translator = LiveTranslator(services: services, target: englishName(target), meeting: config.string("meeting_context"))
         translator.glossary = terms.joined(separator: ", ")
+        translator.hideNumbers = config.raw["hide_numbers"] as? Bool ?? false
         return translator
     }
 

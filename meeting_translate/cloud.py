@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import providers
+from . import privacy, providers
 from .config import describe, log
 
 
@@ -234,13 +234,22 @@ def chat(cfg, role, messages, timeout=120, retries=3, json_mode=False, thinking=
     }
     main = providers.chat(cfg, role)
     backup = cfg.get("fallback_provider", "")
+
+    def send(endpoint):
+        local = providers.urlsplit(endpoint.base_url).hostname in providers.LOCAL_HOSTS
+        if local or not cfg.get("hide_numbers"):
+            return ask(endpoint, messages, **settings)
+        mask = privacy.Mask()
+        hidden = [{**m, "content": mask.hide(m["content"])} for m in messages]
+        return mask.show(ask(endpoint, hidden, **settings))
+
     try:
-        return ask(main, messages, **settings)
+        return send(main)
     except (ServiceError, OSError, ValueError, KeyError, IndexError, TypeError) as e:
         if not backup or backup == main.id:
             raise
         log("finalize", f"chat {main.id} failed ({describe(e)}), using {backup}")
-        return ask(providers.chat(cfg, role, backup), messages, **settings)
+        return send(providers.chat(cfg, role, backup))
 
 
 def parse_json(text):

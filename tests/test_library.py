@@ -908,6 +908,19 @@ class TestMCP(Case):
         self.assertEqual(self.ask("resources/list")["error"]["code"], -32601)
         self.assertEqual(self.ask("tools/call", name="rm")["error"]["code"], -32602)
 
+    def test_notes_and_topics(self):
+        folder = self.meeting()
+        meeting = records.load(folder)
+        start = meeting["paragraphs"][-1]["start"]
+        meeting["chapters"] = [{"start": start, "title": "清关文件"}]
+        meeting["notes"] = [{"at": start, "text": "问保险"}]
+        records.save(folder, meeting)
+        stamp = quality.fmt_time(start)
+        self.assertIn(f"- [{stamp}] 话题：清关文件", self.call("search_meetings", query="清关")[0])
+        self.assertIn("] 用户自己记的：问保险", self.call("search_meetings", query="保险")[0])
+        text, _ = self.call("read_meeting", meeting=folder.name)
+        self.assertIn(f"## 话题\n- [{stamp}] 清关文件\n\n## 用户自己记的\n- ", text)
+
     def test_tools(self):
         folder = self.meeting()
         self.meeting("月会", summary="", day=5)
