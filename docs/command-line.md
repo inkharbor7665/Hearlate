@@ -29,6 +29,9 @@ hearlate() { "$APP/python/bin/python3.12" -IB "$APP/py/hearlate.py" "$@"; }
 | `hearlate todo-done <文件夹> <编号>…` | 勾掉待办，`--undo` 改回来。重写纪要后要重新勾 |
 | `hearlate draft <文件夹>` | 起草给对方的跟进邮件，用对方的语言写，附译文核对。`--kind update` 改写成给同事的情况说明。只起草，不发送 |
 | `hearlate prepare "王经理"` | 开会前看：以前跟这个人或这件事有关的会谈到哪、双方还欠着什么 |
+| `hearlate chapters <文件夹>` | 按话题分段，列出目录，存进这场会议 |
+| `hearlate storage` | 看各场会议的录音占多少空间 |
+| `hearlate drop-audio <文件夹>…` | 把录音移到废纸篓，文字、译文和纪要留着。`--older-than 90` 清理 90 天以前的全部会议 |
 | `hearlate suggest-terms <文件夹>` | 挑出会上说到的专有名词，供加进词库。只建议，不自动加 |
 | `hearlate guess-names <文件夹>` | 按自我介绍猜「对方 1」是谁，给出依据。只建议，不自动改名 |
 | `hearlate push <文件夹> --to feishu` | 把纪要发到群里：`feishu`、`dingtalk`、`wecom`、`slack`，或发到自己的服务 `webhook` |

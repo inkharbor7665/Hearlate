@@ -24,6 +24,7 @@ def build(meta, paras, summary, started, duration):
     return {
         "version": VERSION,
         "name": meta.get("name") or "",
+        "source": meta.get("source", ""),  # 空的是线上会议，import 是导入的文件，room 是线下会议
         "started": started.isoformat(timespec="seconds"),
         "date_text": meta["date_text"],
         "duration": round(duration, 2),
@@ -46,7 +47,9 @@ def shown(meeting):
     if not names:
         return meeting
     paras = [{**p, "speaker": names.get(p["speaker"], p["speaker"])} for p in meeting["paragraphs"]]
-    return {**meeting, "paragraphs": paras, "summary": rename(meeting.get("summary", ""), names)}
+    summary = rename(meeting.get("summary", ""), names)
+    chapters = [{**c, "title": rename(c["title"], names)} for c in meeting.get("chapters", [])]
+    return {**meeting, "paragraphs": paras, "summary": summary, "chapters": chapters}
 
 
 def rename(text, names):
@@ -217,6 +220,24 @@ def talk(meeting):
         for who, s in sorted(total.items(), key=lambda x: -x[1])
         if s
     ]
+
+
+def outline(meeting):
+    """文件里「话题」那一节。"""
+    return [f"[{quality.fmt_time(c['start'])}] {c['title']}" for c in meeting.get("chapters", [])]
+
+
+def legend(meeting):
+    """说明各个称呼是谁。"""
+    who = " ".join(p["speaker"] for p in meeting["paragraphs"])
+    told = {
+        "对方": "「对方」是电脑里播放的声音",
+        "我": "「我」是麦克风",
+        "现场": "「现场」是麦克风听到的几个人",
+        "发言人": "不同编号是不同的人，由语音识别区分，可能分错",
+    }
+    found = [text for key, text in told.items() if key in who]
+    return "，".join(found) + "。" if found else ""
 
 
 def stamps(meeting):

@@ -4,7 +4,7 @@ import csv
 import io
 import json
 
-from . import notes, quality
+from . import notes, quality, records
 from .quality import fmt_time
 
 FORMATS = {
@@ -100,8 +100,9 @@ def md(meeting, mode):
     body = []
     if meeting.get("summary"):
         body += ["", meeting["summary"].strip()]
-    if jotted := notes.lines(meeting):
-        body += ["", "## 我的笔记", "", *(f"- {line}" for line in jotted)]
+    for name, lines in (("话题", records.outline(meeting)), ("我的笔记", notes.lines(meeting))):
+        if lines:
+            body += ["", f"## {name}", "", *(f"- {line}" for line in lines)]
     body += ["", "## 全文", ""]
     for p in meeting["paragraphs"]:
         note = quality.warnings(p)

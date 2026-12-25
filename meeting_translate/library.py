@@ -32,6 +32,7 @@ from .audio import AFCONVERT, SR
 from .config import UserError
 
 AVCONVERT = "/usr/bin/avconvert"
+AUDIO = "录音.m4a"
 
 
 def explain(exc, name):
@@ -136,6 +137,8 @@ def show(folder):
     detail["todos"] = todos.of(meeting)
     detail["notes"] = notes.shown(meeting)
     detail["talk"] = records.talk(meeting)
+    detail["chapters"] = records.shown(meeting).get("chapters", [])
+    detail["source"] = meeting.get("source", "")
     detail["paragraphs"] = [
         {
             "start": p["start"],
@@ -197,6 +200,8 @@ def correct(folder, wrong, right, remember=False):
                 p["zh"] = fix(p["zh"])
             count += old != (p["text"], p.get("zh", ""))
         summary = fix(meeting["summary"])
+        for c in meeting.get("chapters", []):
+            c["title"] = fix(c["title"])
         if count or summary != meeting["summary"]:
             meeting["summary"] = summary
             archive.rewrite(folder, meeting, config.load_config()["exports"])
@@ -219,7 +224,10 @@ def redo(folder, language="", listen=None):
     if not (folder / "录音.m4a").is_file():
         raise UserError("这场会议没有留下录音")
     cfg = config.load_config()
-    imported = any(p["speaker"].startswith("发言人") for p in meeting["paragraphs"])
+    source = meeting.get("source", "")
+    if "source" not in meeting and any(p["speaker"].startswith("发言人") for p in meeting["paragraphs"]):
+        source = "import"  # 以前的存档没记来源，那时只有导入的文件叫「发言人」
+    imported = source == "import"
     with tempfile.TemporaryDirectory(dir=config.app_dir(), prefix=".redo-") as stage:
         if listen:
             listen("running", "读取录音")
@@ -242,8 +250,10 @@ def redo(folder, language="", listen=None):
             "vocabulary": cfg["vocabulary"],
             "redo": True,
             # 重新识别后「对方 1」不一定还是同一个人，只有不编号的名字能沿用
-            "speakers": {k: v for k, v in meeting["speakers"].items() if k in ("我", "对方")},
-            **({"source": "import"} if imported else {}),
+            "speakers": {
+                k: v for k, v in meeting["speakers"].items() if k in ("我", "对方", "现场", "发言人")
+            },
+            "source": source,
         }
         (ready / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         notes.write(ready, meeting.get("notes", []))
@@ -451,3 +461,51 @@ def import_file(source, name="", language="", listen=None):
     if code != 0 and not status.get("folder"):
         raise UserError(status["message"])
     return status["folder"], status["message"] if code else ""
+
+
+# ---------------------------------------------------------------- 占用空间
+
+
+def storage():
+    """各场会议的录音占多少空间，大的在前。"""
+    found = []
+    for folder, meeting in records.every():
+        audio = folder / AUDIO
+        if audio.is_file():
+            found.append({**records.brief(folder, meeting), "bytes": audio.stat().st_size})
+    return {
+        "bytes": sum(x["bytes"] for x in found),
+        "meetings": sorted(found, key=lambda x: -x["bytes"]),
+    }
+
+
+def drop_audio(folders=(), days=0):
+    """把录音移到废纸篓，文字、译文和纪要都留着。days 表示只动这么多天以前的会议。
+
+    清空废纸篓之前都能放回来。放回来要用原来的文件名。
+    """
+    if bool(folders) == bool(days):
+        raise UserError("请选要清理的会议，或者写明清理多少天以前的")
+    if days:
+        before = (dt.datetime.now().astimezone() - dt.timedelta(days=days)).isoformat()
+        chosen = [folder for folder, m in records.every() if m["started"] and m["started"] < before]
+    else:
+        chosen = [records.locate(folder) for folder in folders]
+    cfg = config.load_config()
+    root = config.data_path(cfg["trash_dir"]) / f"Hearlate_{dt.date.today():%Y%m%d}"
+    freed, moved = 0, []
+    for folder in chosen:
+        audio = folder / AUDIO
+        with records.editing(folder):
+            if not audio.is_file() or audio.is_symlink():
+                continue
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            dest, n = root / f"{folder.name} {AUDIO}", 1
+            while dest.exists():  # 不盖掉废纸篓里已有的
+                n += 1
+                dest = root / f"{folder.name} {n} {AUDIO}"
+            size = audio.stat().st_size
+            shutil.move(str(audio), str(dest))
+        freed += size
+        moved.append(str(folder))
+    return {"bytes": freed, "folders": moved, "trash": str(root) if moved else ""}

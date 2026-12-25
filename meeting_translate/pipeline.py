@@ -76,15 +76,25 @@ def transcribe(cfg, meta, directory, status):
         (wav_samples(p) / SR for p in (system, mic) if p.is_file() and p.stat().st_size >= 44), default=0
     )
     theirs = transcription.transcribe_channel(cfg, system, cfg["language"], "对方", status, state)
-    mine = transcription.transcribe_channel(cfg, mic, cfg["language"], "我", status, state)
+    # 线下会议：几个人围着一个麦克风，麦克风里不只是「我」
+    room = meta.get("source") == "room"
+    mine = transcription.transcribe_channel(
+        {**cfg, "diarize": True} if room else cfg,
+        mic,
+        cfg["language"],
+        "现场" if room else "我",
+        status,
+        state,
+    )
     mine = quality.filter_speakers(mine, theirs, state.echo)
     paras = quality.paragraphs(theirs + mine)
     fix = fixes.compile_table(cfg["replacements"])
     for p in paras:
         p["text"] = fix(p["text"])
-    if meta.get("source") == "import":  # 导入的文件不分你我
-        for p in paras:
-            p["speaker"] = p["speaker"].replace("对方", "发言人")
+    # 导入的文件和纯线下的会议只有一路声音，不分你我
+    alone = {"import": "对方"}.get(meta.get("source")) or ("现场" if room and not theirs else "")
+    for p in paras if alone else ():
+        p["speaker"] = p["speaker"].replace(alone, "发言人")
     speech, final, summary = providers.speech(cfg), providers.chat(cfg), providers.chat(cfg, "summary")
     engines = {
         "cloud": f"{speech.name}（{speech.model}）" if speech.model else speech.name,

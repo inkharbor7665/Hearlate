@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from . import cloud, config, library, providers, quality, records, translation
+from . import archive, cloud, config, library, providers, quality, records, translation
 from .config import UserError
 from .quality import STAMP, fmt_time
 from .translation import RULES
@@ -385,3 +385,50 @@ def suggest_terms(folder):
             first = {"start": heard[0]["start"], "text": heard[0]["text"]}
             out.append({"term": term, "count": len(heard), **first})
     return out[:30]
+
+
+CHAPTERS = """下面是一场会议的逐字记录。请按话题分段，列成目录，方便以后跳着听。
+用{language}写，每个标题不超过 15 个字，写清具体谈了什么，不要写「继续讨论」这样的空话。
+一段话题至少几分钟；短会 3 段左右，长会最多 15 段。寒暄和闲聊不单独分段。
+time 照抄这段话题第一行的行首时间，按先后排列。
+{rules}
+只输出 JSON，例如 {{"chapters": [{{"time": "00:00", "title": "报价和起订量"}}]}}。"""
+
+
+def chapters(folder):
+    """按话题分段，存进会议数据。时间对不上原文的不要。"""
+    cfg = config.load_config()
+    folder = records.locate(folder)
+    meeting = records.load(folder)
+    paras = meeting["paragraphs"]
+    limit = translation.LOCAL_CHARS if translation.is_local(cfg, "summary") else LIMIT
+    # 放不下时每段只留开头。分话题看个大概就够，不能丢掉后半场
+    room = max(20, limit // max(1, len(paras)) - 20)
+    short = sum(len(p["text"]) + 20 for p in paras) > limit
+    lines = [
+        f"[{fmt_time(p['start'])}] {p['speaker']}：{p['text'][:room] if short else p['text']}"
+        for p in paras
+    ]
+    system = CHAPTERS.format(language=providers.target_name({**cfg, **meeting}), rules=RULES)
+    try:
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": "\n".join(lines)}]
+        reply = cloud.parse_json(
+            cloud.chat(cfg, "summary", messages, json_mode=True, retries=1, timeout=180)
+        )
+        found = [(c["time"].strip("[] "), " ".join(c["title"].split())[:60]) for c in reply["chapters"]]
+    except Exception as exc:
+        raise library.explain(exc, providers.chat(cfg, "summary").name) from exc
+    starts = {fmt_time(p["start"]): p["start"] for p in reversed(paras)}
+    out = []
+    for stamp, title in found:
+        if title and stamp in starts and (not out or starts[stamp] > out[-1]["start"]):
+            out.append({"start": starts[stamp], "title": title})
+    if not out:
+        raise UserError("没有分出话题，请再试一次")
+    with records.editing(folder):
+        now = records.load(folder)
+        if [p["start"] for p in now["paragraphs"]] != [p["start"] for p in paras]:
+            raise UserError("分话题的时候这场会议重新识别过了，请再试一次")
+        now["chapters"] = out
+        archive.rewrite(folder, now, cfg["exports"])
+    return records.shown(now)["chapters"]

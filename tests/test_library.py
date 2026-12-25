@@ -27,6 +27,7 @@ from fake_server import FakeServer, chat_reply  # noqa: E402
 import hearlate  # noqa: E402
 from meeting_translate import (  # noqa: E402
     archive,
+    assistant,
     cloud,
     config,
     exports,
@@ -35,6 +36,7 @@ from meeting_translate import (  # noqa: E402
     mcp,
     notes,
     push,
+    quality,
     records,
     templates,
     todos,
@@ -534,6 +536,77 @@ class TestAssistant(Case):
         self.assertIn("可以，下周给", self.server.json()["messages"][1]["content"])
         self.assertEqual(self.cli("assist", str(folder), "--mode", "say")[0], 1)
         self.assertEqual(self.cli("assist", str(self.home))[1][-1]["message"], "没有正在进行的会议")
+
+
+class TestStorage(Case):
+    def test_audio_goes_to_trash_and_text_stays(self):
+        old, new = self.meeting("旧会", day=1), self.meeting("新会", day=2)
+        self.configure(trash_dir=str(self.home / "trash"))
+        (old / "录音.m4a").write_bytes(b"a" * 100)
+        (new / "录音.m4a").write_bytes(b"b" * 300)
+        _, out = self.cli("storage")
+        self.assertEqual(
+            (out[-1]["bytes"], [m["name"] for m in out[-1]["meetings"]]), (400, ["新会", "旧会"])
+        )
+        self.assertEqual(self.cli("drop-audio")[0], 1)  # 什么都没选，不能当成全部
+        self.assertEqual(self.cli("drop-audio", "--older-than", "99999")[1][-1]["folders"], [])
+        with self.assertRaises(ValueError):
+            library.drop_audio([self.home])  # 只动存档目录里的
+        code, out = self.cli("drop-audio", str(old))
+        self.assertEqual((code, out[-1]["bytes"]), (0, 100))
+        self.assertFalse((old / "录音.m4a").exists())
+        self.assertTrue((old / "会议回听.html").exists() and (new / "录音.m4a").exists())
+        [kept] = Path(out[-1]["trash"]).iterdir()
+        self.assertEqual(kept.read_bytes(), b"a" * 100)
+        (old / "录音.m4a").write_bytes(b"c")
+        self.cli("drop-audio", "--older-than", "1")  # 两场都是 1 月的
+        self.assertEqual(len(list(kept.parent.iterdir())), 3)  # 重名的不盖掉
+        self.assertEqual(kept.read_bytes(), b"a" * 100)
+        self.assertEqual(self.cli("storage")[1][-1]["meetings"], [])
+
+
+class TestChapters(Case):
+    def test_only_real_times_in_order(self):
+        folder = self.meeting()
+        last = records.load(folder)["paragraphs"][-1]["start"]
+        stamp = quality.fmt_time(last)
+        found = [
+            {"time": "00:00", "title": "对方 1 报价"},
+            {"time": "59:59", "title": "没有这个时间"},
+            {"time": f"[{stamp}]", "title": "数量"},
+            {"time": "00:00", "title": "倒着走的"},
+        ]
+        self.server.replies["/chat/completions"] = chat_reply(json.dumps({"chapters": found}))
+        library.rename(folder, {"对方 1": "Alex"})
+        code, out = self.cli("chapters", str(folder))
+        self.assertEqual(code, 0, out)
+        wanted = [{"start": 0.0, "title": "Alex 报价"}, {"start": last, "title": "数量"}]
+        self.assertEqual(out[-1]["chapters"], wanted)
+        self.assertEqual(library.show(folder)["chapters"], wanted)
+        self.assertIn("<h2>话题</h2>", (folder / "会议回听.html").read_text())
+        self.assertIn(
+            f"## 话题\n\n- [00:00] Alex 报价\n- [{stamp}] 数量",
+            exports.render(records.shown(records.load(folder)), "md"),
+        )
+        self.server.replies["/chat/completions"] = chat_reply('{"chapters": []}')
+        self.assertEqual(self.cli("chapters", str(folder))[0], 1)
+        self.assertEqual(library.show(folder)["chapters"], wanted)  # 没分出来时原来的还在
+
+    def test_long_meeting_keeps_the_second_half(self):
+        folder = self.meeting()
+        meeting = records.load(folder)
+        meeting["paragraphs"] = [
+            {**meeting["paragraphs"][0], "start": i * 5.0, "text": "话" * 200} for i in range(300)
+        ]
+        records.save(folder, meeting)
+        self.server.replies["/chat/completions"] = chat_reply(
+            '{"chapters": [{"time": "00:00", "title": "全部"}]}'
+        )
+        with patch.object(assistant, "LIMIT", 20000):
+            assistant.chapters(folder)
+        sent = self.server.json()["messages"][1]["content"]
+        self.assertLess(len(sent), 24000)
+        self.assertIn("[24:55]", sent)
 
 
 class TestPending(unittest.TestCase):

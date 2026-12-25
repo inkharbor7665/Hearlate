@@ -4,7 +4,7 @@ import html
 import re
 from pathlib import Path
 
-from . import notes, quality
+from . import notes, quality, records
 from .quality import NUMBER, STAMP, fmt_time
 
 
@@ -27,9 +27,10 @@ def page(meeting, second="中文"):
         elif line:
             text = html.escape(quality.box(re.sub(r"^[-*•]\s+", "", line)))
             summary.append("<p>" + STAMP.sub(_jump, text) + "</p>")
-    if jotted := notes.lines(meeting):
-        summary.append("<h2>我的笔记</h2>")
-        summary += ["<p>" + STAMP.sub(_jump, html.escape(line)) + "</p>" for line in jotted]
+    for name, lines in (("话题", records.outline(meeting)), ("我的笔记", notes.lines(meeting))):
+        if lines:
+            summary.append(f"<h2>{name}</h2>")
+            summary += ["<p>" + STAMP.sub(_jump, html.escape(line)) + "</p>" for line in lines]
     rows = []
     for p in meeting["paragraphs"]:
         stamp = STAMP.sub(_jump, "[" + fmt_time(p["start"]) + "]")

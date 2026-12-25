@@ -159,6 +159,49 @@ class TestMeeting(unittest.TestCase):
         self.assertEqual(json.loads(state.read_text())["state"], "done")
         self.local.assert_not_called()
 
+    def test_people_around_one_microphone(self):
+        """线下会议：麦克风里有好几个人，要区分发言人，不能都算成「我」。"""
+        meta = json.loads((self.rec / "meta.json").read_text())
+        meta.update(source="room", cloud_unavailable=False)
+        (self.rec / "meta.json").write_text(json.dumps(meta))
+        self.cfg.update(final_asr="deepgram", diarize=False)
+        words = [
+            {"text": "Hello.", "start": 0.0, "end": 0.5, "who": "a"},
+            {"text": "Hi.", "start": 1.0, "end": 1.5, "who": "b"},
+        ]
+        asked = []
+
+        def net(cfg, audio, language, timeout):
+            asked.append(cfg["diarize"])
+            return [dict(w) for w in words]
+
+        self.chat.side_effect = lambda *a, **kw: (
+            "## 讨论了什么\n- [00:00] 价格" if kw.get("thinking") else '{"t":["好","好"]}'
+        )
+        silent = np.zeros(6 * 16000, dtype="<i2")
+        with wave.open(str(self.rec / "system.wav"), "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+            w.writeframes(silent.tobytes())
+        with patch.object(speech, "transcribe", net):
+            self.assertEqual(f.main(str(self.rec)), 0)
+        self.assertEqual(asked, [True])  # 没打开「区分发言人」也要分，电脑那一路没声音就不上传
+        [folder] = self.out.iterdir()
+        meeting = json.loads((folder / "会议数据.json").read_text())
+        self.assertEqual([p["speaker"] for p in meeting["paragraphs"]], ["发言人 1", "发言人 2"])
+        self.assertEqual(meeting["source"], "room")
+
+    def test_room_with_people_online(self):
+        """一半人在现场、一半人在线上：两边分开叫。"""
+        meta = json.loads((self.rec / "meta.json").read_text())
+        meta.update(source="room", cloud_unavailable=False)
+        (self.rec / "meta.json").write_text(json.dumps(meta))
+        net = Mock(return_value=[{"text": "Hello.", "start": 0.0, "end": 0.5}])
+        with patch.object(speech, "transcribe", net):
+            f.main(str(self.rec))
+        [folder] = self.out.iterdir()
+        meeting = json.loads((folder / "会议数据.json").read_text())
+        self.assertEqual({p["speaker"] for p in meeting["paragraphs"]}, {"对方", "现场"})
+
     def test_missing_track(self):
         for missing, kept in (("mic", 1), ("system", 0)):
             wav(self.rec / "mic.wav", 2)

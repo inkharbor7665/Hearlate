@@ -1,3 +1,4 @@
+import AVFoundation
 // 实时识别和实时翻译的测试。只连本机假服务器，消息格式照各家公开文档写。
 
 import Foundation
@@ -171,6 +172,42 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         calendar()
         notes()
         captionWatch()
+        try await clips()
+    }
+
+    /// 录一段每秒音量不同的声音，截中间一段，看时间对不对。
+    static func clips() async throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("hearlate-clip-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appendingPathComponent("录音.m4a"), target = dir.appendingPathComponent(AudioClip.name("报价/周会", start: 754))
+        precondition(target.lastPathComponent == "报价 周会 12分34秒.m4a" && AudioClip.name("", start: 3661) == "会议 1小时1分1秒.m4a")
+        try {
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1]
+            let file = try AVAudioFile(forWriting: source, settings: settings)
+            let sound = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 16000 * 20)!
+            sound.frameLength = 16000 * 20
+            for i in 0..<Int(sound.frameLength) { sound.floatChannelData![0][i] = (8..<10).contains(i / 16000) ? sin(Float(i) * 0.2) * 0.5 : 0 }
+            try file.write(from: sound)
+        }()
+        for _ in 0..<2 {   // 第二次要能换掉已有的
+            let length = try await AudioClip.export(from: source, start: 8, end: 10, to: target)
+            precondition(abs(length - 3) < 0.01)
+        }
+        let clip = try AVAudioFile(forReading: target)
+        let read = AVAudioPCMBuffer(pcmFormat: clip.processingFormat, frameCapacity: AVAudioFrameCount(clip.length))!
+        try clip.read(into: read)
+        let loud = (0..<Int(read.frameLength)).filter { abs(read.floatChannelData![0][$0]) > 0.1 }.map { Double($0) / 16000 }
+        precondition(abs(loud.first! - 0.5) < 0.15 && abs(loud.last! - 2.5) < 0.15, "\(loud.first!) \(loud.last!) \(clip.length)")
+        for (a, b, wanted) in [(30.0, 31.0, AudioClip.Failure.badRange), (5, 5, .badRange)] {
+            do { try await AudioClip.export(from: source, start: a, end: b, to: target); preconditionFailure() }
+            catch let error as AudioClip.Failure { precondition(error == wanted) }
+        }
+        do { try await AudioClip.export(from: dir.appendingPathComponent("没有.m4a"), start: 0, end: 1, to: target); preconditionFailure() }
+        catch let error as AudioClip.Failure { precondition(error == .noAudio) }
+        let left = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        precondition(left.count == 2, "\(left)")   // 不留半截文件
+        print("PASS audio clips")
     }
 
     static func captionWatch() {

@@ -95,12 +95,17 @@ def write_documents(meeting, folder, formats=()):
 
     # 纪要。生成 Word 要靠系统工具，一份约半秒，两份同时做
     words = []
-    jotted = "".join(f"<li>{html.escape(line)}</li>" for line in notes.lines(view))
+
+    def section(name, lines):
+        items = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
+        return f"<h2>{name}</h2><ul>{items}</ul>" if items else ""
+
     if summary:
         doc = (
             f"<html><head><meta charset='utf-8'>{STYLE}</head><body>"
             f"<h1>{html.escape(title)} 会议纪要</h1><p class='meta'>{info}</p>{md_to_html(summary)}"
-            + (f"<h2>我的笔记</h2><ul>{jotted}</ul>" if jotted else "")
+            + section("话题", records.outline(view))
+            + section("我的笔记", notes.lines(view))
             + "</body></html>"
         )
         words.append((doc, os.path.join(folder, "会议纪要.docx")))
@@ -121,7 +126,7 @@ def write_documents(meeting, folder, formats=()):
     doc = (
         f"<html><head><meta charset='utf-8'>{STYLE}</head><body>"
         f"<h1>{html.escape(title)} 全文（原文与{second}）</h1><p class='meta'>{info}<br>"
-        f"「对方」是电脑里播放的声音，「我」是麦克风。</p>{''.join(body)}</body></html>"
+        f"{records.legend(meeting)}</p>{''.join(body)}</body></html>"
     )
     words.append((doc, os.path.join(folder, f"全文_原文与{second}.docx")))
     with ThreadPoolExecutor(2) as pool:

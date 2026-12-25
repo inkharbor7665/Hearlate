@@ -109,7 +109,7 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     if not os.path.exists(path) or os.path.getsize(path) <= 44:
         return []
     audio = pcm.read_wav(path)
-    if speaker == "我" and cfg.get("echo_reduction", True):
+    if speaker != "对方" and cfg.get("echo_reduction", True):
         ref = os.path.join(os.path.dirname(path), "system.wav")
         if os.path.isfile(ref) and os.path.getsize(ref) > 44:
             status.set("running", "检查双声道回声")
@@ -158,7 +158,7 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
         state.engines.add(use_local)
         return local_regions(use_local, audio, regions, language, cfg, speaker, status, label)
 
-    diarize = speaker == "对方" and speech.can_diarize(cfg)
+    diarize = speaker != "我" and speech.can_diarize(cfg)
     if diarize:
         pieces = split_pieces(audio, regions, WHOLE_PIECE)
     elif speech.has_timing(cfg):
@@ -176,7 +176,7 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
     failed, errors = [], {}
 
     guard = threading.Lock()
-    channel_cfg = {**cfg, "diarize": diarize}  # 麦克风一侧只有「我」，不用区分
+    channel_cfg = {**cfg, "diarize": diarize}  # 「我」只有一个人，不用区分
 
     def piece_failed(i, exc):
         """一段彻底没认成。连着 GIVE_UP_AFTER 段都这样，才认定云端用不了，剩下的不再等云端。"""

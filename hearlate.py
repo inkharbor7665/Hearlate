@@ -53,6 +53,7 @@ def parse(argv):
     sub.add_argument("--kind", default="email", choices=["email", "update"])
     sub.add_argument("--language", default="", help="默认：邮件用对方的语言，情况说明用译文语言")
     sub.add_argument("--instructions", default="")
+    add("chapters", "按话题分段，列出目录", "folder")
     add("suggest-terms", "挑出值得加进词库的专有名词，只给建议", "folder")
     sub = add("prepare", "开会前看：以前跟这个人或这件事有关的会谈到哪了", "about")
     sub.add_argument("--days", type=int, default=0)
@@ -67,6 +68,12 @@ def parse(argv):
     sub = add("todo-done", "勾掉待办", "folder")
     sub.add_argument("id", nargs="+")
     sub.add_argument("--undo", action="store_true", help="改回没做完")
+    add("storage", "看各场会议的录音占多少空间")
+    sub = add("drop-audio", "把录音移到废纸篓，文字和纪要留着")
+    sub.add_argument("folder", nargs="*")
+    sub.add_argument(
+        "--older-than", type=int, default=0, metavar="天数", help="清理这么多天以前的全部会议"
+    )
     add("push-targets", "列出能发到哪里，以及地址填好没有")
     sub = add("push", "把纪要发到群里", "folder")
     sub.add_argument("--to", required=True, choices=["feishu", "dingtalk", "wecom", "slack", "webhook"])
@@ -121,6 +128,8 @@ def run(args, listen):
             }
         case "draft":
             return assistant.draft(args.folder, args.kind, args.language, args.instructions)
+        case "chapters":
+            return {"chapters": assistant.chapters(args.folder)}
         case "suggest-terms":
             return {"terms": assistant.suggest_terms(args.folder)}
         case "prepare":
@@ -135,6 +144,10 @@ def run(args, listen):
             return {"todos": todos.every(max(0, args.days), args.all)}
         case "todo-done":
             return {"todos": todos.mark(args.folder, args.id, not args.undo)}
+        case "storage":
+            return library.storage()
+        case "drop-audio":
+            return library.drop_audio(args.folder, args.older_than)
         case "push-targets":
             return {"targets": push.ready()}
         case "push":
