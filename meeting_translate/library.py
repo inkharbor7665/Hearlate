@@ -254,6 +254,7 @@ def redo(folder, language="", listen=None):
                 k: v for k, v in meeting["speakers"].items() if k in ("我", "对方", "现场", "发言人")
             },
             "source": source,
+            "original": meeting.get("original", ""),
         }
         (ready / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         notes.write(ready, meeting.get("notes", []))
@@ -454,6 +455,7 @@ def import_file(source, name="", language="", listen=None):
             "language": language or cfg["language"],
             "vocabulary": cfg["vocabulary"],
             "source": "import",
+            "original": source.name,  # 会议名会改，靠它认出导入过
         }
         (ready / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         directory = _place(ready, "导入")
@@ -493,7 +495,7 @@ def import_many(paths, language="", listen=None):
             files.append(path)
     if not files:
         raise UserError("这里面没有录音或视频")
-    done = {(m["name"], m["started"]) for _, m in records.every() if m.get("source") == "import"}
+    done = {(m["original"], m["started"]) for _, m in records.every() if m.get("original")}
     results, files = [], list(dict.fromkeys(files))
     for number, file in enumerate(files, 1):
         prefix = f"第 {number} 个，共 {len(files)} 个："
@@ -507,7 +509,7 @@ def import_many(paths, language="", listen=None):
         try:
             if file.is_file():
                 started = dt.datetime.fromtimestamp(file.stat().st_mtime).astimezone()
-                if (file.stem[:100], started.isoformat(timespec="seconds")) in done:
+                if (file.name, started.isoformat(timespec="seconds")) in done:
                     entry["note"] = "以前导入过，跳过了"
                     continue
             entry["folder"], entry["note"] = import_file(file, "", language, tell)

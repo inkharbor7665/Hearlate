@@ -25,6 +25,7 @@ def build(meta, paras, summary, started, duration):
         "version": VERSION,
         "name": meta.get("name") or "",
         "source": meta.get("source", ""),  # 空的是线上会议，import 是导入的文件，room 是线下会议
+        "original": meta.get("original", ""),  # 导入的文件原来叫什么，不带路径
         "started": started.isoformat(timespec="seconds"),
         "date_text": meta["date_text"],
         "duration": round(duration, 2),

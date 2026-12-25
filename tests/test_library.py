@@ -406,9 +406,9 @@ class TestImport(Case):
             self.assertEqual([r["folder"] for r in out[-1]["results"]], ["/存档/a", "", "/存档/没有"])
             self.assertEqual(out[-1]["results"][1]["error"], "读不了这个文件")
             self.assertEqual((out[0]["message"], out[0]["percent"]), ("第 1 个，共 3 个：识别 50%", 50))
-            folder = self.meeting("a")
+            folder = self.meeting("改过的名字")
             started = dt.datetime.fromtimestamp((source / "a.m4a").stat().st_mtime).astimezone()
-            same = {"source": "import", "started": started.isoformat(timespec="seconds")}
+            same = {"original": "a.m4a", "started": started.isoformat(timespec="seconds")}
             records.save(folder, {**records.load(folder), **same})
             seen.clear()
             _, out = self.cli("import", str(source))
