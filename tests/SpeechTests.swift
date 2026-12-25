@@ -173,6 +173,19 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         notes()
         captionWatch()
         try await clips()
+        reminders()
+    }
+
+    static func reminders() {
+        func todo(_ id: String, _ folder: String = "/Users/someone/Archives/周会_20260101") -> MeetingTodo {
+            MeetingTodo(folder: folder, id: id, text: "发报价", meeting: "周会")
+        }
+        let link = todo("a1").link!
+        precondition(link.scheme == "hearlate" && !link.absoluteString.contains("someone"))   // 不带本机路径
+        precondition(TodoReminders.fresh([todo("a1"), todo("a1"), todo("b2")], existing: []).map(\.id) == ["a1", "b2"])
+        precondition(TodoReminders.fresh([todo("a1"), todo("b2")], existing: [link]).map(\.id) == ["b2"])
+        precondition(TodoReminders.fresh([todo("a1", "/别处/另一场")], existing: [link]).count == 1)       // 编号一样，会议不同
+        print("PASS reminders")
     }
 
     /// 录一段每秒音量不同的声音，截中间一段，看时间对不对。

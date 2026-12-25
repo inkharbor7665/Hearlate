@@ -37,7 +37,8 @@ def parse(argv):
     sub.add_argument("--format", required=True, choices=["srt", "vtt", "md", "json", "csv", "txt"])
     sub.add_argument("--text", default="both", choices=["both", "source", "target"])
     sub.add_argument("--out", default="")
-    sub = add("import", "整理已有的录音或视频", "file")
+    sub = add("import", "整理已有的录音或视频，可以一次给多个文件或文件夹")
+    sub.add_argument("file", nargs="+")
     sub.add_argument("--name", default="")
     sub.add_argument("--language", default="")
     add("ask", "针对一场会议提问", "folder", "question")
@@ -114,7 +115,9 @@ def run(args, listen):
         case "export":
             return {"path": str(library.export(args.folder, args.format, args.text, args.out))}
         case "import":
-            folder, note = library.import_file(args.file, args.name, args.language, listen)
+            if len(args.file) > 1 or Path(args.file[0]).expanduser().is_dir():
+                return {"results": library.import_many(args.file, args.language, listen)}
+            folder, note = library.import_file(args.file[0], args.name, args.language, listen)
             return {"folder": folder, "note": note}
         case "ask":
             return {"answer": library.ask(args.folder, args.question)}

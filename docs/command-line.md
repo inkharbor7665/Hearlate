@@ -15,7 +15,7 @@ hearlate() { "$APP/python/bin/python3.12" -IB "$APP/py/hearlate.py" "$@"; }
 | --- | --- |
 | `hearlate list` | 列出全部会议 |
 | `hearlate search "报价 交期"` | 在全部会议里找。多个词要同时出现 |
-| `hearlate import 录音.mp3 --name 周会 --language en` | 整理已有的录音或视频，只读原文件 |
+| `hearlate import 录音.mp3 --name 周会 --language en` | 整理已有的录音或视频，只读原文件。可以一次给多个文件或文件夹，导入过的会跳过 |
 | `hearlate export 会议文件夹 --format srt --text target` | 导出。格式有 `srt`、`vtt`、`md`、`csv`、`json`、`txt`；内容可选双语 `both`、原文 `source`、译文 `target` |
 | `hearlate summarize 会议文件夹 --template sales` | 换模板重写纪要。`hearlate templates` 列出全部模板 |
 | `hearlate translate 会议文件夹 --target en` | 换一种译文语言，或补上没翻成的 |

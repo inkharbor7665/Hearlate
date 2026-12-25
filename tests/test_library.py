@@ -385,6 +385,38 @@ class TestImport(Case):
         (heard,) = usage["audio_seconds"].values()
         self.assertGreater(heard, 1)
 
+    def test_import_a_folder(self):
+        source = self.home / "录音"
+        source.mkdir()
+        for name in ("a.m4a", "b.MP3", "说明.txt", ".c.wav"):
+            (source / name).write_bytes(b"x")
+        seen = []
+
+        def one(file, name, language, listen):
+            seen.append(file.name)
+            listen("running", "识别 50%")
+            if file.name == "b.MP3":
+                raise config.UserError("读不了这个文件")
+            return f"/存档/{file.stem}", ""
+
+        with patch.object(library, "import_file", one):
+            code, out = self.cli("import", str(source), str(self.home / "没有.wav"))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(seen, ["a.m4a", "b.MP3", "没有.wav"])
+            self.assertEqual([r["folder"] for r in out[-1]["results"]], ["/存档/a", "", "/存档/没有"])
+            self.assertEqual(out[-1]["results"][1]["error"], "读不了这个文件")
+            self.assertEqual((out[0]["message"], out[0]["percent"]), ("第 1 个，共 3 个：识别 50%", 50))
+            folder = self.meeting("a")
+            started = dt.datetime.fromtimestamp((source / "a.m4a").stat().st_mtime).astimezone()
+            same = {"source": "import", "started": started.isoformat(timespec="seconds")}
+            records.save(folder, {**records.load(folder), **same})
+            seen.clear()
+            _, out = self.cli("import", str(source))
+            self.assertEqual((seen, out[-1]["results"][0]["note"]), (["b.MP3"], "以前导入过，跳过了"))
+        empty = self.home / "空的"
+        empty.mkdir()
+        self.assertEqual(self.cli("import", str(empty))[1][-1]["message"], "这里面没有录音或视频")
+
     def test_title_from_summary(self):
         cfg = config.load_config()
         for reply, wanted in (("「跟王经理谈报价」\n", "跟王经理谈报价"), ("长" * 80, ""), ("", "")):

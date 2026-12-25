@@ -463,6 +463,62 @@ def import_file(source, name="", language="", listen=None):
     return status["folder"], status["message"] if code else ""
 
 
+MEDIA = {
+    ".m4a",
+    ".mp3",
+    ".wav",
+    ".aac",
+    ".aiff",
+    ".aif",
+    ".caf",
+    ".flac",
+    ".ogg",
+    ".opus",
+    ".mp4",
+    ".mov",
+}
+MEDIA |= {".m4v", ".mkv", ".webm"}
+
+
+def import_many(paths, language="", listen=None):
+    """一次整理多个录音，也可以给文件夹（只看第一层）。一个失败不影响别的，以前导入过的跳过。"""
+    files = []
+    for path in (Path(p).expanduser().absolute() for p in paths):
+        if path.is_dir():
+            inside = (
+                f for f in path.iterdir() if f.suffix.lower() in MEDIA and not f.name.startswith(".")
+            )
+            files += sorted(f for f in inside if f.is_file())
+        else:
+            files.append(path)
+    if not files:
+        raise UserError("这里面没有录音或视频")
+    done = {(m["name"], m["started"]) for _, m in records.every() if m.get("source") == "import"}
+    results, files = [], list(dict.fromkeys(files))
+    for number, file in enumerate(files, 1):
+        prefix = f"第 {number} 个，共 {len(files)} 个："
+
+        def tell(state, message, at=prefix):
+            if listen:
+                listen(state, at + message)
+
+        entry = {"file": str(file), "folder": "", "note": "", "error": ""}
+        results.append(entry)
+        try:
+            if file.is_file():
+                started = dt.datetime.fromtimestamp(file.stat().st_mtime).astimezone()
+                if (file.stem[:100], started.isoformat(timespec="seconds")) in done:
+                    entry["note"] = "以前导入过，跳过了"
+                    continue
+            entry["folder"], entry["note"] = import_file(file, "", language, tell)
+        except UserError as exc:
+            entry["error"] = str(exc)
+        except Exception as exc:
+            config.log("app", f"import failed: {config.describe(exc)}")
+            entry["error"] = f"没有整理成（{type(exc).__name__}）"
+    return results
+
+
 # ---------------------------------------------------------------- 占用空间
 
 
