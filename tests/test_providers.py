@@ -510,6 +510,43 @@ class TestSpeech(Case):
             )
         self.assertEqual(asked, [7, 3])
 
+    def test_no_word_falls_between_sentences(self):
+        """系统给的时间不准，词可能从停顿里开始。换语言时一个词都不能丢。"""
+        sound = np.random.default_rng(0).normal(0, 0.0005, 12 * SR).astype(np.float32)
+        for a in (1, 6):  # 1 到 4 秒、6 到 9 秒有声音
+            sound[a * SR : (a + 3) * SR] *= 200
+        times = [
+            ("Bom", 1.0, 2.0),
+            ("dia.", 2.0, 5.6),
+            ("Vocês", 5.0, 7.0),
+            ("podem", 7.0, 9.0),
+            ("sim", 9.4, 9.6),
+        ]
+
+        def tool(samples, language, vocabulary, timeout):
+            if language != "auto":
+                return {"words": [{"text": "Bung", "start": 1.5, "end": 3, "sure": 0.3}]}
+            offset = 1 - (len(samples) / SR - 8) / 2  # 送去的那一段前后各留了一点
+            words = [
+                {"text": t, "start": a - offset, "end": b - offset, "sure": 0.9} for t, a, b in times
+            ]
+            return {"sure": 0.95, "language": "pt", "scores": {"en": 0.3, "pt": 0.95}, "words": words}
+
+        with patch.object(system, "_file", tool):
+            self.assertEqual(
+                [w["text"] for w in system.transcribe(sound, "en")], [t for t, _, _ in times]
+            )
+        regions = [(1, 4), (6, 9)]
+        for start, end, wanted in [
+            (0.2, 0.5, 0),
+            (3.9, 8, 0),
+            (4.2, 4.5, 0),
+            (5.5, 5.8, 1),
+            (4.5, 6.2, 1),
+            (9.5, 10, 1),
+        ]:
+            self.assertEqual(system._owner({"start": start, "end": end}, regions), wanted, (start, end))
+
     def test_unclear_voice_is_not_checked_forever(self):
         """语言没错、只是声音差时，查几次就够了，不能每句都再认一遍。"""
         sound = np.random.default_rng(0).normal(0, 0.0005, 100 * SR).astype(np.float32)

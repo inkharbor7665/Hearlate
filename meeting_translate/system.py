@@ -113,58 +113,86 @@ def _tidy(found, offset=0.0):
     ]
 
 
-def _inside(words, a, b):
-    """按开始时间算。一句话最后一个词的结束时间，有时会一直拖到下一句。"""
-    return [w for w in words if a - 0.1 <= w["start"] < b]
+def _owner(word, regions):
+    """这个词算哪一句的，返回第几句。每个词都要有归属，不然换掉一句时会丢字。
+
+    系统给的时间不太准：一句话最后一个词有时一直拖到下一句，第一个词有时从停顿里就开始了。
+    """
+    start, end = word["start"], word["end"]
+    after = next((i for i, (_, b) in enumerate(regions) if start < b), len(regions) - 1)
+    a, _ = regions[after]
+    if start >= a - 0.1 or end > a or after == 0:
+        return after
+    return after if a - end < start - regions[after - 1][1] else after - 1
 
 
-def _quality(words, a, b):
-    """这一段认得有多大把握。认出来的字占不到一半时间，也算没听懂。"""
-    inside = _inside(words, a, b)
-    seconds = [max(0.01, min(w["end"], b) - w["start"]) for w in inside]
-    total = sum(w["sure"] * s for w, s in zip(inside, seconds, strict=True))
-    return total / max(sum(seconds), 0.5 * (b - a)) if inside else 0.0
+def _quality(words, region):
+    """这一句认得有多大把握。认出来的字占不到一半时间，也算没听懂。"""
+    a, b = region
+    seconds = [max(0.01, min(w["end"], b) - max(w["start"], a)) for w in words]
+    total = sum(w["sure"] * s for w, s in zip(words, seconds, strict=True))
+    return total / max(sum(seconds), 0.5 * (b - a)) if words else 0.0
 
 
 class _SecondLook:
-    """没听懂的几段，让系统在已装的几种语言里重新挑一种再认。"""
+    """没听懂的几句，让系统在已装的几种语言里重新挑一种再认。"""
+
+    SHORT = 1.2  # 比这还短的不单独拿去认，跟着旁边的一起
 
     def __init__(self, audio, words, language, vocabulary, timeout):
-        self.audio, self.words, self.language = audio, words, language
+        self.audio, self.language = audio, language
         self.options = (vocabulary, timeout)
         self.confirmed = 0
+        self.regions = pcm.speech_regions(audio)
+        self.said = self.split(words)
+        self.extra = [] if self.regions else words
+
+    def split(self, words):
+        """按句分开：{第几句: [词]}。"""
+        out = {}
+        for w in words if self.regions else ():
+            out.setdefault(_owner(w, self.regions), []).append(w)
+        return out
+
+    def words(self):
+        return sorted(
+            [*self.extra, *(w for ws in self.said.values() for w in ws)], key=lambda w: w["start"]
+        )
+
+    def quality(self, i, said=None):
+        return _quality((self.said if said is None else said).get(i, []), self.regions[i])
+
+    def long(self, i):
+        a, b = self.regions[i]
+        return b - a >= self.SHORT
 
     def run(self):
-        regions = [r for r in pcm.speech_regions(self.audio) if r[1] - r[0] >= 1.2]
-        weak = [r for r in regions if _quality(self.words, *r) < STRICT]
-        for a, b in pcm.group_chunks(weak, self.audio):
-            inside = [r for r in weak if r[0] < b and r[1] > a]
-            if self.confirmed >= TRUST and all(_quality(self.words, *r) >= LOOSE for r in inside):
+        weak = [i for i in range(len(self.regions)) if self.quality(i) < STRICT]
+        for a, b in pcm.group_chunks([self.regions[i] for i in weak if self.long(i)], self.audio):
+            inside = [i for i in weak if self.regions[i][0] < b and self.regions[i][1] > a]
+            if self.confirmed >= TRUST and all(self.quality(i) >= LOOSE for i in inside if self.long(i)):
                 continue
             left = self.again(a, b, inside)
             if len(inside) > 1:  # 挨着的几句可能不是同一种语言，剩下的一句一句来
-                for r in left:
-                    self.again(*r, [r])
-        return sorted(self.words, key=lambda w: w["start"])
+                for i in left:
+                    self.again(*self.regions[i], [i])
 
-    def again(self, a, b, regions):
+    def again(self, a, b, inside):
         """重新认 a 到 b 这一段，返回还是没听懂的那几句。"""
         found = _file(self.audio[int(a * SR) : int(b * SR)], "auto", *self.options)
         sure, spoken = found.get("sure", 0), found.get("language")
         same = spoken == self.language
         self.confirmed = self.confirmed + 1 if same and sure >= LOOSE else 0
-        said = "".join(w["text"] for w in found["words"])
-        if sure < SURE or sum(c.isalpha() for c in said) < 4:
+        if sure < SURE or sum(c.isalpha() for w in found["words"] for c in w["text"]) < 4:
             return []  # 多半是杂音，逐句再查也没用
         better = same or sure >= found.get("scores", {}).get(self.language, 0) + LEAD
-        words, left = _tidy(found["words"], a), []
-        for r in regions:
-            now = _quality(self.words, *r)
-            if better and _quality(words, *r) >= max(LOOSE, now + LEAD):
-                old = _inside(self.words, *r)
-                self.words = [w for w in self.words if w not in old] + _inside(words, *r)
-            elif now < LOOSE:
-                left.append(r)
+        said, left = self.split(_tidy(found["words"], a)), []
+        for i in inside:
+            now = self.quality(i)
+            if better and self.quality(i, said) >= max(LOOSE, now + LEAD):
+                self.said[i] = said[i]
+            elif now < LOOSE and self.long(i):
+                left.append(i)
         return left
 
 
@@ -180,8 +208,7 @@ def transcribe(audio, language, vocabulary="", timeout=120):
         audio, _tidy(found["words"]), found.get("language") or language, vocabulary, timeout
     )
     try:
-        words = look.run()
+        look.run()
     except (OSError, ValueError, KeyError, UserError, subprocess.SubprocessError) as exc:
-        log("finalize", f"system speech second look failed: {describe(exc)}")
-        words = sorted(look.words, key=lambda w: w["start"])  # 已经换好的照样用
-    return [{k: w[k] for k in ("text", "start", "end")} for w in words]
+        log("finalize", f"system speech second look failed: {describe(exc)}")  # 已经换好的照样用
+    return [{k: w[k] for k in ("text", "start", "end")} for w in look.words()]
