@@ -477,17 +477,62 @@ class TestSpeech(Case):
 
         def foreign(samples, language, vocabulary, timeout):
             if language != "auto":
-                return {"words": [{"text": "Bung", "start": 2.1, "end": 4.9}]}
-            return {
-                "sure": 0.95,
-                "language": "pt",
-                "words": [{"text": "Bom dia", "start": 0.2, "end": 3}],
-            }
+                return {"words": [{"text": "Bung", "start": 2.1, "end": 4.9, "sure": 0.3}]}
+            words = [{"text": "Bom dia", "start": 0.2, "end": 3, "sure": 0.9}]
+            return {"sure": 0.95, "language": "pt", "scores": {"en": 0.3, "pt": 0.95}, "words": words}
 
-        with patch.object(system, "_file", foreign):  # 大半段是别的语言，乱拼出来的也换掉
+        with patch.object(system, "_file", foreign):  # 把握低的是乱拼出来的，也要换掉
             self.assertEqual([w["text"] for w in system.transcribe(sound, "en")], ["Bom dia"] * 3)
         with patch.object(system, "_file", side_effect=[{"words": []}, OSError()]):
             self.assertEqual(system.transcribe(sound, "en"), [])  # 再试一次失败不影响原来的结果
+
+    def test_neighbours_in_different_languages(self):
+        """挨着的两句不是同一种语言：先一起认，没听懂的那句再单独认。"""
+        sound = np.random.default_rng(0).normal(0, 0.0005, 10 * SR).astype(np.float32)
+        for a in (1, 5):
+            sound[a * SR : (a + 3) * SR] *= 200
+        asked = []
+
+        def tool(samples, language, vocabulary, timeout):
+            seconds = len(samples) / SR
+            if language != "auto":
+                return {"words": []}
+            asked.append(round(seconds))
+            words = [{"text": "Bom dia", "start": 0.2, "end": 3, "sure": 0.9}]
+            if seconds > 5:  # 整段按葡语认，后一句只有一个没把握的词
+                words.append({"text": "Chi", "start": 4.3, "end": 5, "sure": 0.2})
+                return {"sure": 0.9, "language": "pt", "words": words}
+            return {"sure": 0.97, "language": "zh", "words": [{**words[0], "text": "等一下再说"}]}
+
+        with patch.object(system, "_file", tool):
+            self.assertEqual(
+                [w["text"] for w in system.transcribe(sound, "en")], ["Bom dia", "等一下再说"]
+            )
+        self.assertEqual(asked, [7, 3])
+
+    def test_unclear_voice_is_not_checked_forever(self):
+        """语言没错、只是声音差时，查几次就够了，不能每句都再认一遍。"""
+        sound = np.random.default_rng(0).normal(0, 0.0005, 100 * SR).astype(np.float32)
+        starts = range(2, 98, 8)
+        for a in starts:
+            sound[a * SR : (a + 3) * SR] *= 200
+        tries = []
+
+        def tool(samples, language, vocabulary, timeout):
+            if language != "auto":
+                return {
+                    "words": [{"text": "word", "start": a, "end": a + 3, "sure": 0.7} for a in starts]
+                }
+            tries.append(1)
+            return {
+                "sure": 0.72,
+                "language": "en",
+                "words": [{"text": "word", "start": 0, "end": 3, "sure": 0.72}],
+            }
+
+        with patch.object(system, "_file", tool):
+            self.assertEqual(len(system.transcribe(sound, "en")), len(starts))
+        self.assertEqual(len(tries), system.TRUST)
 
     def test_silence_is_blank_and_broken_reply_is_an_error(self):
         self.assertEqual(self.ask("openai", "/audio/transcriptions", {"text": ""})[0], [])

@@ -4,10 +4,10 @@
 //   HearlateSpeech check <语言>          查语音包：{"status":"installed","locale":"pt-BR"}
 //   HearlateSpeech list                  列出支持的语言：{"languages":{"en":"installed","pt":"supported"}}
 //   HearlateSpeech install <语言>        下载语音包，边下边报 {"progress":0.4}
-//   HearlateSpeech file <语言> <WAV>     认一个文件：{"language","sure","words":[{"text","start","end"}]}
+//   HearlateSpeech file <语言> <WAV>     认一个文件：{"language","sure","scores","words":[{"text","start","end","sure"}]}
 //   HearlateSpeech live <语言>           从标准输入收 16kHz 单声道 float32，事件格式和 live_worker.py 一样
 //
-// file 和 live 的语言可以写 auto，在已经装好的几种里猜，sure 是猜的把握，0 到 1。
+// file 和 live 的语言可以写 auto，在已经装好的几种里猜，sure 是猜的把握，scores 是各种语言的把握，0 到 1。
 // 词表放在环境变量 MEETING_VOCAB。退出码：2 用法不对，3 不支持这种语言，4 没装语音包，1 其他错误。
 
 import AVFoundation
@@ -42,7 +42,7 @@ func locale(_ language: String) async throws -> Locale {
 
 func transcriber(_ locale: Locale, live: Bool) -> SpeechTranscriber {
     SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: live ? [.volatileResults, .fastResults] : [],
-                      attributeOptions: live ? [.audioTimeRange, .transcriptionConfidence] : [.audioTimeRange])
+                      attributeOptions: [.audioTimeRange, .transcriptionConfidence])
 }
 
 /// 语音包由系统统一存放，各应用要先登记才能用，每个应用最多登记几种。别的应用装过的，登记一下就行，不用再下载。
@@ -112,6 +112,16 @@ func words(_ result: SpeechTranscriber.Result) -> [SpokenWord] {
     }
 }
 
+/// 一个词的把握，0 到 1。
+struct Mark { let start: Double, end: Double, sure: Double }
+
+func confidences(_ result: SpeechTranscriber.Result) -> [Mark] {
+    result.text.runs.compactMap { run in
+        guard let sure = run.transcriptionConfidence, let range = run.audioTimeRange else { return nil }
+        return Mark(start: range.start.seconds, end: range.end.seconds, sure: sure)
+    }
+}
+
 // MARK: - 猜语言
 
 let pcm = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
@@ -141,11 +151,12 @@ func scores(_ samples: [Int16]) async throws -> [String: Double] {
 }
 
 /// 把握最高的一种。一样高时按字母顺序，免得每次不同。
-func guess(_ samples: [Int16]) async throws -> (language: String, score: Double) {
-    guard let best = try await scores(samples).sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }).first else {
+func guess(_ samples: [Int16]) async throws -> (language: String, score: Double, all: [String: Double]) {
+    let all = try await scores(samples)
+    guard let best = all.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }).first else {
         throw Stop(code: 4, message: "not installed")
     }
-    return (best.key, best.value)
+    return (best.key, best.value, all)
 }
 
 /// 平均把握，按每段字的时长加权。
@@ -194,14 +205,14 @@ func opening(_ file: AVAudioFile) throws -> [Int16] {
 // MARK: - 文件
 
 func recognize(_ language: String, _ path: String) async throws {
-    var language = language, sure: Double?
+    var language = language, sure: Double?, all: [String: Double] = [:]
     if language == "auto" {
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: path), commonFormat: .pcmFormatInt16, interleaved: true)
         guard file.processingFormat == pcm else { throw Stop(code: 2, message: "format") }
         let sample = try opening(file)
         guard !sample.isEmpty else { return emit(["words": [Any]()]) }
         let best = try await guess(sample)
-        (language, sure) = (best.language, best.score)
+        (language, sure, all) = (best.language, best.score, best.all)
     }
     let module = try await ready(try await locale(language), live: false)
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
@@ -214,9 +225,12 @@ func recognize(_ language: String, _ path: String) async throws {
         }
     }
     let collected = Task {
-        var all: [SpokenWord] = []
-        for try await result in module.results where result.isFinal { all += words(result) }
-        return all
+        var found: [SpokenWord] = [], marks: [Mark] = []
+        for try await result in module.results where result.isFinal {
+            found += words(result)
+            marks += confidences(result)
+        }
+        return (found, marks)
     }
     let analyzer = SpeechAnalyzer(modules: [module])
     try await analyzer.setContext(hints())
@@ -225,7 +239,12 @@ func recognize(_ language: String, _ path: String) async throws {
     } else {
         await analyzer.cancelAndFinishNow()
     }
-    emit(["language": language, "sure": sure ?? 1, "words": loudness.clean(try await collected.value, atStart: true).map { ["text": $0.text, "start": $0.start, "end": $0.end] as [String: Any] }])
+    let (found, marks) = try await collected.value
+    // 开始时间一样的就是同一个词
+    let known = Dictionary(marks.map { ($0.start, $0.sure) }, uniquingKeysWith: { a, _ in a })
+    emit(["language": language, "sure": sure ?? 1, "scores": all, "words": loudness.clean(found, atStart: true).map {
+        ["text": $0.text, "start": $0.start, "end": $0.end, "sure": known[$0.start] ?? 0] as [String: Any]
+    }])
 }
 
 // MARK: - 实时
@@ -242,7 +261,6 @@ actor Listener {
         let input: AsyncStream<AnalyzerInput>.Continuation
         let results: Task<Void, Error>
     }
-    private struct Mark { let start: Double, end: Double, sure: Double }
 
     // 实测对的语言多在 0.85 以上，用别的语言硬听也能到 0.75。口音重、声音差时对的语言也会偏低，
     // 所以查过一次、确认语言没错之后，一分钟内放宽，不再每句都查
@@ -360,10 +378,7 @@ actor Listener {
             emit(["t": "partial", "uid": 0, "text": SentenceBuilder.join(SentenceBuilder.text(before), text)])
             return
         }
-        for run in result.text.runs {
-            guard let sure = run.transcriptionConfidence, let range = run.audioTimeRange else { continue }
-            marks.append(Mark(start: offset + range.start.seconds, end: offset + range.end.seconds, sure: sure))
-        }
+        marks += confidences(result).map { Mark(start: offset + $0.start, end: offset + $0.end, sure: $0.sure) }
         if marks.count > 2000 { marks.removeFirst(1000) }
         let found = words(result).map { SpokenWord(text: $0.text, start: offset + $0.start, end: offset + $0.end) }
         let ended = turn >= 0 && offset + result.range.end.seconds >= turn - 0.5
