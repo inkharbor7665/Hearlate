@@ -5,11 +5,15 @@
 
 [简体中文](README.md) · **English**
 
-Hearlate shows live Simplified Chinese captions for whatever your computer is playing, and turns the meeting into a bilingual transcript and Chinese minutes afterwards. It is built for Chinese speakers who sit in meetings held in English, Portuguese or Spanish.
+Hearlate shows live translated captions for whatever your computer is playing, in Simplified Chinese by default, and turns the meeting into a bilingual transcript and minutes afterwards. It is built for Chinese speakers who sit in meetings held in English, Portuguese or Spanish.
 
 There is a macOS menu bar app and a separate [Windows client](windows/). Both record system audio directly, so no bot joins the call.
 
 ![Caption window with the previous line, the current translation and the original text](docs/caption-full.png)
+
+The main window lists every meeting. Click a green timestamp to play the recording from that moment.
+
+![Main window with the meeting list, minutes, talk time and player](docs/main-window.png)
 
 > **The interface is in Chinese.** On macOS you can translate into other languages, not only Simplified Chinese. This page gives the Chinese label next to each English description.
 
@@ -17,49 +21,46 @@ There is a macOS menu bar app and a separate [Windows client](windows/). Both re
 
 | | macOS | Windows |
 | --- | --- | --- |
-| Live captions | xAI, with a local MLX Whisper fallback when the connection drops | xAI, reconnects when the connection drops |
-| Translation and minutes | DeepSeek by default, or a compatible endpoint | DeepSeek |
+| Live captions | 12 cloud services or on-device recognition, with an on-device fallback when the connection drops | xAI, reconnects when the connection drops |
+| Translation and minutes | 15 services, including Ollama and LM Studio on your Mac | DeepSeek |
 | Recording | Microphone and system audio on separate tracks, exported as stereo M4A | System audio and optional microphone, stereo WAV |
-| Archive | Word, plain text, HTML page with playback | Plain text, HTML page with playback |
-| Built with | Swift, Python, FFmpeg | Node.js, Electron |
+| Archive | Word, plain text, HTML page with playback, subtitles, Markdown | Plain text, HTML page with playback |
+| Needs | Nothing else, Python is bundled | Node.js, Electron |
 
-Meeting languages: automatic detection, English, Portuguese, Spanish and Chinese.
+Meeting languages: automatic detection, or one of the [listed languages](meeting_translate/languages.json).
 
 ## macOS
 
-You need an Apple Silicon Mac. The build target is macOS 14.4 or later, though dependencies such as MLX may need a newer system. There is no prebuilt download yet, so installing means building from source, with a few GB of free space for the speech model.
+You need an Apple Silicon Mac with macOS 14.4 or later. You do not need Python, FFmpeg or the command line tools.
+
+1. Download the file ending in `macOS-arm64.dmg` from the [latest release](https://github.com/inkharbor7665/Hearlate/releases/latest), open it, and drag Hearlate to the Applications folder.
+2. Double-click Hearlate. The app is not notarized by Apple yet, so macOS says it cannot verify it. Click Done.
+3. Open System Settings → Privacy & Security, scroll to the bottom, and click Open Anyway next to Hearlate. You only do this the first time.
+4. The main window opens. 「开会前检查」 (Before you start) lists anything that is missing. Click 「去设置」 (Settings), enter your two API keys, and click 「保存并测试」 (Save and test). After you close the window, find the app in the menu bar as 「译」.
+
+The 「获取密钥」 (Get a key) buttons open the provider's site. The xAI key is for speech recognition and the DeepSeek key is for translation and minutes. Both are paid services that need your own account. Keys are stored in the macOS Keychain.
+
+**Optional local recognition.** Click 「安装」 (Install) in the settings window to download about 2 GB of speech recognition files. It needs 6 GB of free space. Captions then continue when the connection drops, and you can run meetings without an xAI key.
+
+To update, quit the app and replace it with the new version. Your meetings, settings and keys are kept. macOS may ask you to approve the app and its recording permissions again.
+
+To install from source, you only need the Xcode command line tools (`xcode-select --install`). This installs to `~/Applications/Hearlate.app` without administrator rights, and stops if that app already exists:
 
 ```bash
-xcode-select --install
-brew install python@3.12 ffmpeg
+./install.sh
 ```
-
-```bash
-PYTHON_BIN="$(brew --prefix python@3.12)/bin/python3.12" ./install.sh
-```
-
-The script creates its own virtual environment, downloads the default Whisper model, and installs to `~/Applications/Hearlate.app`. It does not need administrator rights. It stops if that app already exists. To update, quit and move the old app away first, and keep your data folder.
-
-Store your own API keys in the macOS Keychain. Each command prompts for the key. Keep the trailing `-w` so that the key stays out of your shell history.
-
-```bash
-security add-generic-password -U -s hearlate-xai -a "$USER" -w
-```
-
-```bash
-security add-generic-password -U -s hearlate-chat -a "$USER" -w
-```
-
-The first key is for xAI speech recognition. To use only local recognition, skip it and set both `live_asr` and `final_asr` to `whisper`. The second key is for DeepSeek translation and minutes.
 
 ### Running a meeting
 
-1. Open the app and click 「译」 in the menu bar. Allow microphone and system audio recording when macOS asks.
-2. Pick the meeting language under 「会议语言」. You can keep a glossary per customer under 「客户词库」.
-3. Click 「开始会议…」 (Start meeting) and enter an optional name and extra terms. The floating window shows only the system audio side. Click a caption to scroll back through the meeting.
-4. Click 「结束会议」 (End meeting) and wait for processing. 「打开会议记录文件夹」 opens the archive folder.
+1. Click 「开始会议」 (Start meeting) in the main window, or 「译 → 开始会议…」 in the menu bar. The name and extra terms are optional. For people sitting around one Mac, set 「会议方式」 to 「线下会议」 (In person), and captions follow the microphone.
+2. Check 「开会前检查」, then allow microphone and system audio recording when macOS asks. 「试音」 (Sound test) checks that both can be heard.
+3. Click 「开始录音」 (Start recording). The caption window shows only the other side. Move the pointer over it for text size, compact mode, marking a key moment, scrolling back and ending.
+4. Click a caption to scroll back. There you can jot a note, ask what was just said, get help with a reply, or translate what you want to say.
+5. Click 「结束」 (End) and wait for processing.
 
-Each archive has the Chinese minutes and the bilingual transcript as Word files, a plain text transcript, the recording, and an HTML page where clicking a timestamp plays that moment. In the M4A file the left channel is your microphone and the right channel is system audio. Check the recording itself for amounts, dates, commitments and who said what.
+Hearlate asks whether to record when a meeting app starts using the microphone. It never starts by itself. Global shortcuts for recording and marking are off until you set them in 「设置… → 通用」 (Settings → General).
+
+Each archive has the minutes and the bilingual transcript as Word files, a plain text transcript, the recording, and an HTML page where clicking a timestamp plays that moment. In the M4A file the left channel is your microphone and the right channel is system audio. Check the recording itself for amounts, dates, commitments and who said what.
 
 ## Windows
 
@@ -77,7 +78,8 @@ Enter your xAI and DeepSeek keys in the app. They are stored with Electron's `sa
 
 - **Speech recognition:** xAI, OpenAI, Deepgram, ElevenLabs, AssemblyAI, Soniox, Gemini, Alibaba Cloud Model Studio, Groq, Mistral, SiliconFlow, any OpenAI-compatible endpoint, or fully on-device with Apple's built-in recognition (macOS 26 or later) or Whisper.
 - **Translation and minutes:** DeepSeek, OpenAI, Claude, Gemini, xAI, Groq, Mistral, OpenRouter, Qwen, GLM, Kimi, SiliconFlow, any OpenAI-compatible endpoint, or a local model through Ollama or LM Studio.
-- **After the meeting:** import recordings, search, ask questions across meetings with timestamps as sources, change the target language, rename speakers, fix misheard words, and export SRT, VTT, Markdown, CSV, JSON or text.
+- **After the meeting:** see your notes and how long each person spoke, tick off action items across meetings, search, ask questions with timestamps as sources, split a long meeting into topics, change the target language, rename speakers, fix misheard words, draft a follow-up email, save a clip, and export SRT, VTT, Markdown, CSV, JSON or text.
+- **Sharing:** send the minutes to a Feishu, DingTalk, WeCom or Slack group, or your own endpoint. Hearlate asks every time before sending.
 - **For other AI tools:** a read-only MCP server lists, searches and reads your meetings.
 
 These integrations follow each provider's documentation as of December 2026 and are tested against local mock servers. They have not all been checked with real accounts. Details, in Chinese: [providers](docs/services.md) and [command line and MCP](docs/command-line.md).
@@ -85,13 +87,14 @@ These integrations follow each provider's documentation as of December 2026 and 
 ## Where your data goes
 
 - With xAI, live recognition sends system audio and your glossary. Processing after the meeting sends speech segments from both tracks and the glossary. These services may charge you by usage.
-- **Switching recognition to local Whisper does not make the app fully offline** unless you also choose Ollama or LM Studio for translation. Otherwise translation and minutes go to an online service, which can receive the transcript, context, glossary, meeting name and times.
+- **Switching recognition to local Whisper does not make the app fully offline** unless you also choose Ollama or LM Studio for translation. Otherwise translation and minutes go to an online service, which can receive the transcript, context, glossary, your notes, meeting name and times. A fallback service, if you set one, receives the same content when the main one fails.
+- 「遮住号码」 (Hide numbers) in 「设置… → 服务」 replaces phone numbers, email addresses, Chinese ID numbers and bank card numbers with placeholders before text goes to the translation service. Names and addresses are not hidden, and cloud recognition still hears the original audio.
 - Recordings, transcripts and archives stay on your computer. Hearlate does not encrypt them.
 - On macOS, if translation or minutes fail, the original recording is kept and you can process the meeting again from the menu.
 
 ## More documentation
 
-Configuration, custom paths, offline installation, troubleshooting and the source code map are in the [Chinese README](README.md). If you need something there in English, please open an issue.
+Configuration, custom paths, troubleshooting and the source code map are in the [Chinese README](README.md). If you need something there in English, please open an issue.
 
 To run the tests or send a change, see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through [SECURITY.md](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md), in Chinese.
 

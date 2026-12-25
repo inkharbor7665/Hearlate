@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 
 final class FakeSource: CaptionSource {
     var onEvent: (([String:Any]) -> Void)?
@@ -39,8 +40,16 @@ final class FakeTranslator: Translating {
         precondition(Paths.appSupport == home.path)
         precondition(Config.set("output_dir", "custom archive"))
         precondition(Config.load().outputDir == Paths.appSupport + "/custom archive")
+        precondition(Paths.python.hasSuffix("/python/bin/python3.12") && !Paths.localReady)
+        precondition(!SettingsWindow.canRecognize(Config.load()))
+        try FileManager.default.createDirectory(atPath:Paths.appSupport + "/local-asr/python3.12", withIntermediateDirectories:true)
+        precondition(Paths.localReady && SettingsWindow.canRecognize(Config.load()))
+        try FileManager.default.removeItem(atPath:Paths.appSupport + "/local-asr")
         precondition(Config.set("python", "custom runtime/bin/python"))
         precondition(Paths.python == Paths.appSupport + "/custom runtime/bin/python")
+        precondition(!Paths.localReady)
+        try settingsTests()
+        precondition(Config.set("python", ""))
         precondition(Config.set("customer_glossaries", ["Demo": "Project, demo"]))
         let words = Glossary(Config.load()).resolve("demo 周会", choice:nil,extra:"测试，Demo")
         precondition(words == ["测试", "Demo", "Project"])
@@ -52,6 +61,10 @@ final class FakeTranslator: Translating {
         let untouched = try Data(contentsOf: url)
         precondition(untouched == Data("invalid".utf8))
         try original.write(to: url)
+        // 单个值无效时也不能写进去，免得应用下次打不开配置
+        precondition(!Config.set("chat_base_url", "http://example.com/v1") && !Config.set("language", "xx") && !Config.set("live_asr", "nobody"))
+        let kept = try Data(contentsOf: url)
+        precondition(kept == original && Config.load().valid)
         print("PASS shared defaults, paths, private glossary, invalid config protection")
         let cloud = FakeSource(), second = FakeSource(), local = FakeSource(), spare = FakeSource()
         var clouds = [cloud, second], locals = [local, spare]
@@ -76,32 +89,499 @@ final class FakeTranslator: Translating {
         precondition(spare.samples.count == 16000)
         r.finish()
         precondition(!spare.isRunning)
+        // 没装本机识别：断线时说明原因，录音照留，重连后补听
+        let first = FakeSource(), again = FakeSource()
+        var only = [first, again]
+        let solo = LiveRouting(language:"pt", cloud:{only.removeFirst()}, local:nil)
+        solo.cloudName = "示例识别"
+        solo.start()
+        precondition(solo.state == "连接云端" && first.isRunning)
+        first.ready()
+        solo.send(Array(repeating:0.1,count:16000))
+        first.onExit?(1)
+        precondition(solo.cloudUnavailable && solo.state.contains("正在重连"))
+        solo.send(Array(repeating:0.1,count:16000))
+        solo.connect()
+        again.ready()
+        precondition(again.samples.count == 32000 && solo.state == "示例识别")
+        again.onExit?(401)
+        precondition(solo.state.hasPrefix("示例识别 拒绝了密钥") && solo.state.hasSuffix("录音继续"))   // 界面靠这两处字样显示提醒
+        solo.finish()
+        // 中途换语言：时间接着往下排，没定稿的重听，旧连接迟到的结果不要
+        let english = FakeSource(), portuguese = FakeSource()
+        var heardEvents: [[String:Any]] = []
+        let swap = LiveRouting(language:"en", cloud:{english}, local:nil)
+        swap.onEvent = { heardEvents.append($0) }
+        swap.start()
+        english.ready()
+        swap.send(Array(repeating:0.1,count:48000))
+        english.final("ok", 1)
+        let late = english.onEvent
+        let next = LiveRouting(language:"pt", cloud:{portuguese}, local:nil)
+        next.cloudName = "另一家"
+        swap.change(to:next)
+        precondition(!english.isRunning && portuguese.isRunning && swap.language == "pt" && !swap.cloudUnavailable)
+        late?(["t":"final","start":1.0,"end":2.0,"text":"迟到","uid":1])
+        swap.send(Array(repeating:0.1,count:16000))                    // 还没连上时说的也不能丢
+        portuguese.ready()
+        precondition(portuguese.samples.count == 48000 && swap.state == "另一家")
+        portuguese.final("novo", 1)
+        let said = heardEvents.filter { $0["t"] as? String == "final" }
+        precondition(said.map { $0["text"] as? String } == ["ok", "novo"] && said[1]["start"] as? Double == 1 && said[1]["end"] as? Double == 2)
+        swap.finish()
+        swap.change(to:next)
+        precondition(!swap.isListening)                                // 会议结束后不会又连回去
+
         let c = Controller()
+        c.buildMainMenu()
+        let edit = NSApp.mainMenu!.item(withTitle:"编辑")!.submenu!
+        precondition(edit.items.contains { $0.keyEquivalent == "v" && $0.action == #selector(NSText.paste(_:)) })
         c.buildStatusItem()
         let menu = c.statusItem.menu!
-        precondition(menu.item(withTitle:"回看本场字幕…")?.action == #selector(Controller.showHistory))
-        precondition(menu.item(withTitle:"客户词库")?.submenu?.item(withTitle:"新增客户…") != nil)
+        precondition(menu.item(withTitle:"回看本场字幕")?.action == #selector(Controller.showHistory) && c.historyItem?.isEnabled == false)
+        precondition(menu.item(withTitle:"标重点")?.action == #selector(Controller.markMoment) && c.markItem?.isEnabled == false)
+        precondition(menu.item(withTitle:"会议记录…")?.action == #selector(Controller.showLibrary))
+        precondition(menu.item(withTitle:"会议语言")?.submenu?.items.count == Services.meetingLanguages.count)
+        precondition(menu.item(withTitle:"字幕窗")?.submenu?.item(withTitle:"精简模式")?.action == #selector(Controller.toggleCompact))
+        precondition(menu.items.allSatisfy { $0.action == nil || $0.target != nil || $0.action == #selector(NSApplication.terminate(_:)) })
+        precondition(menu.item(withTitle:"设置…")?.action == #selector(Controller.showSettings))
         precondition(c.startItem.title == "开始会议…")
+        // 发现会议软件时只提醒，不自动开始，也不自动结束
+        c.meetingSeen(.began("Zoom"))
+        precondition(!c.recording && c.live.message?.title == "「Zoom」在开会，要录音吗？" && c.live.message?.actions.map(\.title) == ["开始录音", "不录", "以后不提醒"])
+        c.finalizing("写纪要")
+        precondition(c.live.message?.tone == .question)          // 整理进度不能盖掉这句问话
+        c.live.message?.actions[2].run()
+        precondition(c.live.message == nil && Config.load().raw["detect_meetings"] as? Bool == false)
+        precondition(Config.set("detect_meetings", true))
+        c.meetingSeen(.began("Teams"))
+        c.meetingSeen(.ended("Teams"))
+        precondition(c.live.message == nil && c.meetingGone == nil)   // 没录音，会也散了，收起问话
+        c.live.finalizing = nil
+
+        // 有人说话却一直没字：提醒，能换语言，也能关掉
+        precondition(Config.set("live_asr", "whisper") && Config.set("language", "en"))
+        c.recordingDir = Paths.recordings + "/换语言"
+        try FileManager.default.createDirectory(atPath:c.recordingDir, withIntermediateDirectories:true)
+        c.writeMeta(["name": "示例", "language": "en"])
+        c.language = "en"
+        c.startedAt = Date().addingTimeInterval(-30)
+        let first1 = FakeSource()
+        c.worker = LiveRouting(language:"en", cloud:{first1}, local:nil)
+        c.worker?.start()
+        first1.ready()
+        c.recording = true
+        let voice = (0..<16000).map { Float(sin(Double($0) * 0.08) * 0.3) }
+        func talk(_ from: Int) {
+            for i in 0..<28 { c.watch.hear(voice); c.watch.hear([Float](repeating:0.0005, count:16000)); c.startedAt = Date().addingTimeInterval(-Double(from + i)); c.tick() }
+        }
+        talk(30)
+        precondition(c.live.notice?.language == true && c.live.notice!.text.contains("「英语」"))
+        c.handle(["t":"final", "uid":1, "start":0.0, "end":1.0, "text":"Hello"])
+        c.startedAt = Date().addingTimeInterval(-70)
+        c.tick()
+        precondition(c.live.notice?.language != true)                  // 出字以后自己收起
+        talk(80)
+        precondition(c.live.notice?.language == true)
+        c.languageFine = true
+        c.startedAt = Date().addingTimeInterval(-120)
+        c.tick()
+        precondition(c.live.notice?.language != true)
+        c.changeLanguage("pt")
+        precondition(c.language == "pt" && !first1.isRunning && c.worker?.language == "pt" && c.live.languages.hasPrefix("葡萄牙语") && c.live.notice?.symbol == "globe")
+        precondition(c.readMeta(c.recordingDir)["language"] as? String == "auto" && c.readMeta(c.recordingDir)["name"] as? String == "示例")   // 前面认出过英语
+        c.finals = []
+        c.changeLanguage("es")
+        precondition(c.readMeta(c.recordingDir)["language"] as? String == "es")
+        c.handle(["t":"language", "language":"en"])
+        precondition(c.live.languages.hasPrefix("英语") && c.live.notice!.text.contains("英语") && c.language == "es")
+        c.recording = false
+        c.worker?.finish()
+        c.worker = nil
+        try FileManager.default.removeItem(atPath:c.recordingDir)
+        precondition(Config.set("live_asr", "xai") && Config.set("language", "auto"))
+        c.language = "auto"
+        c.resetCaptions()
         NSStatusBar.system.removeStatusItem(c.statusItem)
         print("PASS menu structure and actions")
-        c.overlay = OverlayView(frame:NSRect(x:0,y:0,width:640,height:160))
         c.translator = FakeTranslator()
         c.recording = true
         for i in 1...4 { c.handle(["t":"final","uid":i,"text":String(i)]) }
         precondition(c.finalTasks.count == 2)
         try await Task.sleep(nanoseconds:150_000_000)
         precondition(c.nextCommit == 0 && c.pendingResults[1] == "译2")
-        precondition(c.overlay.currentLabel.stringValue == "流式1")
+        precondition(c.live.rows.map(\.text) == ["流式1","译2","3","流式4"] || c.live.rows.first?.text == "流式1")
+        precondition(c.live.rows.map(\.id) == [0,1,2,3])
         try await Task.sleep(nanoseconds:400_000_000)
         precondition(c.finals.map{$0.zh ?? "missing"} == ["译1","译2","","译4"])
+        precondition(c.live.rows.map(\.kind) == [.done,.done,.untranslated,.done] && c.live.rows[2].text == "3")
         c.handle(["t":"partial","uid":5,"text":"草稿未完成"])
         c.handle(["t":"drop","uid":5])
         c.handle(["t":"final","uid":6,"text":"1"])
         c.resetCaptions()
         try await Task.sleep(nanoseconds:350_000_000)
         precondition(c.finals.isEmpty && c.nextCommit == 0 && c.partialZh.isEmpty)
-        let styled = Highlights.styled("R$ 12,50/吨 10%",font:.systemFont(ofSize:16),color:.white)
-        precondition(styled.attribute(.backgroundColor,at:4,effectiveRange:nil) != nil)
-        print("PASS routing, replay, timestamps, glossary, streaming, ordering, cancellation, highlights")
+        c.recording = false
+        print("PASS routing, replay, timestamps, glossary, streaming, ordering, cancellation, caption rows")
+        try interfaceTests()
+        try await followUpTests()
+    }
+
+    /// 用 tests/run.sh 建的临时钥匙串，不碰个人钥匙串。
+    @MainActor static func settingsTests() throws {
+        guard Paths.env("MEETING_KEYCHAIN") != nil else { fatalError("需要临时钥匙串") }
+        let service = "hearlate-test"
+        precondition(!Keychain.has(service:service) && Keychain.read(service:service) == nil)
+        for key in ["sk-first", "xai-\"quoted\\ $HOME `x`'"] {
+            precondition(Keychain.save(key, service:service))
+            precondition(Keychain.has(service:service) && Keychain.read(service:service) == key)
+        }
+        precondition(!Keychain.save("sk", service:"bad\"name") && !Keychain.save("sk", service:"bad\nname"))
+        Keychain.remove(service:service)
+        precondition(!Keychain.has(service:service))
+
+        precondition(Keychain.clean("  sk-abc \n") == "sk-abc")
+        for bad in ["", " \n", "sk abc", "密钥", "a\u{0}b"] { precondition(Keychain.clean(bad) == nil) }
+
+        precondition(Config.set("python", "") && !SettingsWindow.canRecognize(Config.load()))
+        precondition(Keychain.save("xai-test", service:"hearlate-xai"))
+        precondition(SettingsWindow.canRecognize(Config.load()))
+        precondition(Config.set("live_asr", "whisper") && !SettingsWindow.canRecognize(Config.load()))
+        precondition(Config.set("live_asr", "xai"))
+        Keychain.remove(service:"hearlate-xai")
+
+        // 换服务商时，上一家的地址和模型名要清掉；半截地址不进配置
+        let model = SettingsModel()
+        model.reload()
+        precondition(Config.set("live_model", "old-model"))
+        model.chooseChat("custom")
+        precondition(Config.load().string("live_model").isEmpty && Services.chat(Config.load(), role:.live)?.id == "custom")
+        let address = model.address("chat_base_url")
+        address.wrappedValue = "http"
+        precondition(address.wrappedValue == "http" && Config.load().chatBaseURL.isEmpty && !model.saveFailed)
+        address.wrappedValue = "https://example.invalid/v1"
+        precondition(Config.load().chatBaseURL == "https://example.invalid/v1" && model.addresses.isEmpty)
+        address.wrappedValue = "http://localhost:11434/v1"
+        precondition(Config.load().chatBaseURL == "http://localhost:11434/v1")
+        model.chooseChat("deepseek")
+        precondition(Config.load().chatBaseURL.isEmpty && !Services.canTranslate(Config.load()))
+        precondition(Keychain.save("sk-test", service:Services.chat(Config.load(), role:.live)!.keyService))
+        precondition(Services.canTranslate(Config.load()))
+        Keychain.remove(service:Services.chat(Config.load(), role:.live)!.keyService)
+
+        model.newWrong = " 华东昌 "
+        model.newRight = "华东仓"
+        model.addReplacement()
+        precondition(Config.load().raw["replacements"] as? [String:String] == ["华东昌": "华东仓"] && model.newWrong.isEmpty)
+        model.removeReplacement("华东昌")
+        precondition(model.replacements.isEmpty && Config.load().valid)
+        let shared = try JSONSerialization.jsonObject(with:Data(SettingsModel.mcpConfig.utf8)) as! [String:[String:[String:Any]]]
+        precondition((shared["mcpServers"]?["hearlate"]?["args"] as? [String])?.last == "mcp")
+
+        // 快捷键：登记成功才存，被占用时保留原样
+        var used: [KeyCombo?] = []
+        model.useHotKey = { used.append($1); return $1?.text != "command+K" }
+        model.captureHotKey(.record)
+        precondition(model.capturing == .record && used == [nil])
+        model.take(nil)
+        precondition(model.capturing == .record && model.hotKeyNote != nil)
+        model.take(KeyCombo("command+K"))
+        precondition(model.capturing == .record && model.hotKey(.record) == nil && model.hotKeyNote!.contains("占用"))
+        model.take(KeyCombo("control+option+M"))
+        precondition(model.capturing == nil && model.hotKeyNote == nil && Config.load().string("record_hotkey") == "control+option+M" && model.hotKey(.record)?.symbols == "⌃⌥M")
+        model.captureHotKey(.mark)
+        model.take(KeyCombo("control+option+M"))                      // 两个快捷键不能用同一组
+        precondition(model.capturing == .mark && model.hotKeyNote!.contains("已经用在") && model.hotKey(.mark) == nil)
+        model.captureHotKey(.record)
+        precondition(model.capturing == .record)
+        model.stopCapture()
+        precondition(used.last == KeyCombo("control+option+M"))       // 没换，恢复原来那组
+        model.clearHotKey(.record)
+        precondition(model.hotKey(.record) == nil && Config.load().valid)
+
+        model.addGlossary()
+        model.addGlossary()
+        precondition(model.glossaries.keys.sorted() == ["新词库", "新词库 2"])
+        precondition(!model.renameGlossary("新词库 2", to:"新词库") && !model.renameGlossary("新词库 2", to:"  "))
+        precondition(model.renameGlossary("新词库 2", to:"示例客户") && model.selected == "示例客户")
+        model.removeGlossary()
+        precondition(Glossary(Config.load()).profiles.keys.sorted() == ["新词库"])
+        print("PASS keychain, service choice, address check, glossaries")
+    }
+
+    /// 不开窗口也能查的界面逻辑。
+    @MainActor static func interfaceTests() throws {
+        func marked(_ text:String) -> [String] { Highlights.ranges(text).map { (text as NSString).substring(with:$0) } }
+        precondition(marked("R$ 12,50/吨 10%") == ["R$ 12,50", "10%"])
+        precondition(marked("定在 3 月 15 日，共 12 吨") == ["3 月 15 日", "12 吨"])
+        precondition(marked("周五上午 10 点") == ["10 点"] && marked("没有数字").isEmpty)
+        precondition(String(Highlights.text("运费 6%", find:"运费").characters) == "运费 6%")
+
+        // 清单和 Python 共用，界面里不能缺名字
+        precondition(Services.chatProviders.first?.id == "deepseek" && Services.speechProviders.contains { $0.id == "whisper" })
+        precondition((Services.chatProviders + Services.speechProviders).allSatisfy { !$0.name.isEmpty })
+        precondition(Services.sameLanguage("zh", "zh-Hans") && !Services.sameLanguage("zh", "zh-Hant") && !Services.sameLanguage("auto", "zh-Hans"))
+        for good in ["https://example.com/v1", "http://127.0.0.1:1234/v1"] { precondition(Services.validAddress(good)) }
+        for bad in ["http://example.com", "https://", "ftp://example.com", "https://user:pass@example.com", "https://example.com?a=1", "example.com"] {
+            precondition(!Services.validAddress(bad))
+        }
+
+        let now = MeetingBrief.date("2026-03-10T12:00:00")
+        let list = ["2026-03-10T09:00:00", "2026-03-09T23:59:00", "2026-03-05T10:00:00", "2026-03-01T10:00:00", "2025-12-31T10:00:00", ""].map {
+            MeetingBrief(["folder": "/tmp/" + $0, "started": $0])!
+        }
+        precondition(LibraryModel.groups(list, now:now).map(\.title) == ["今天", "昨天", "最近 7 天", "2026 年 3 月", "2025 年 12 月", "日期不明"])
+
+        precondition(StampedText.seconds("01:06") == 66 && StampedText.seconds("1:00:05") == 3605)
+        let stamped = StampedText.make("交付日期 [00:21]")
+        precondition(stamped.runs.contains { $0.link != nil } && !String(stamped.characters).contains("["))
+
+        // Mac 自带识别：下好语音包就能开会，不用密钥。用一个假的小程序代替
+        precondition(SystemSpeech.tool == nil && !SettingsWindow.canRecognize(Config.load()))
+        let fake = Paths.appSupport + "/fake-speech"
+        try "#!/bin/sh\necho '{\"languages\":{\"en\":\"installed\",\"pt\":\"supported\"}}'\n".write(toFile:fake, atomically:true, encoding:.utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath:fake)
+        setenv("MEETING_SPEECH_TOOL", fake, 1)
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 {
+            let before = Config.load().raw
+            precondition(Config.set("live_asr", "system") && Config.set("final_asr", "system") && Config.set("language", "en"))
+            var config = Config.load()
+            precondition(SettingsWindow.canRecognize(config) && Services.speech(config, stage:.live)!.onDevice)
+            precondition(Services.recognitionName(config, system:true) == "Mac 自带识别，声音不离开这台 Mac" && !Services.privacy(config).contains("识别"))
+            precondition(Config.set("language", "pt"))
+            precondition(!SettingsWindow.canRecognize(Config.load()))      // 语音包还没下载
+            precondition(Config.set("language", "auto") && Config.set("live_asr", "whisper"))
+            config = Config.load()
+            precondition(!SettingsWindow.canRecognize(config))             // 选了 Whisper 却没装，会后整理不了
+            precondition(Config.set("live_asr", "xai") && Config.set("final_asr", "xai"))
+            precondition(SettingsWindow.canRecognize(Config.load()))       // 没有密钥，由自带的顶上
+            precondition(Config.set("language", before["language"] as? String ?? "auto"))
+        }
+        unsetenv("MEETING_SPEECH_TOOL")
+
+        // 开始录音前写明文字发给谁：备用服务商也会收到，不能漏掉。没填模型的备用不会用到，不提
+        var routes = Config.load()
+        for (key, value) in ["chat_provider": "lmstudio", "chat_base_url": "", "live_model": "示例模型", "fallback_provider": "", "fallback_model": ""] { routes.raw[key] = value }
+        let named = { (id: String) in Services.chatProviders.first { $0.id == id }!.name }
+        precondition(Services.privacy(routes).contains("文字会发给 \(named("lmstudio")) 翻译。"), Services.privacy(routes))
+        routes.raw["fallback_provider"] = "ollama"
+        precondition(!Services.privacy(routes).contains(named("ollama")))
+        routes.raw["fallback_model"] = "示例模型"
+        precondition(Services.privacy(routes).contains("文字会发给 \(named("lmstudio")) 翻译，它出错时改发给 \(named("ollama"))。"), Services.privacy(routes))
+        // 「遮住号码」默认关，开关写进配置，实时翻译和会后整理读的是同一项
+        let masking = SettingsModel()
+        precondition(!masking.flag("hide_numbers").wrappedValue)
+        masking.flag("hide_numbers").wrappedValue = true
+        precondition(Config.load().raw["hide_numbers"] as? Bool == true)
+        masking.flag("hide_numbers").wrappedValue = false
+
+        // 查钥匙串时不能顺带处理界面事件。以前会，从别的页面切回「开始会议」就崩溃
+        for _ in 0..<5 {
+            var handled = false
+            RunLoop.main.perform { handled = true }
+            _ = Keychain.has(service:"hearlate-test-missing")
+            precondition(!handled)
+        }
+
+        // 脚注只有对得上出处的才能点，别的方括号原样留着
+        let cited = StampedText.make("交期是 15 日 [1]，数量待定 [3]", sources:2)
+        precondition(cited.runs.compactMap { $0.link?.absoluteString } == ["hearlate://source/1"] && String(cited.characters).hasSuffix("[3]"))
+        precondition(StampedText.make("见附件 [1]").runs.allSatisfy { $0.link == nil })
+
+        let usage = Meeting(["folder": "/tmp/m", "usage": ["audio_seconds": ["示例识别": 2700], "tokens": ["示例翻译": ["input": 11000, "output": 1000]]]])!.usage
+        precondition(usage == "示例识别 45 分钟，示例翻译 1.2 万个词元")
+
+        let meeting = Meeting(["folder": "/tmp/m", "name": "示例", "speakers": ["对方 1": "Mike"],
+                               "paragraphs": [["speaker": "对方 1", "text": "Oi", "zh": "你好", "start": 1.5], ["speaker": "我", "text": "你好", "zh": "你好"]]])!
+        precondition(meeting.speakerNames == ["Mike", "我"] && meeting.original == ["对方 1", "我"])
+        precondition(meeting.paragraphs[0].translation == "你好" && meeting.paragraphs[1].translation.isEmpty)   // 本来就是中文的不重复显示
+
+        let prefs = CaptionPrefs()
+        prefs.size = 39
+        prefs.resize(by:2)
+        precondition(prefs.size == 40 && CaptionPrefs().size == 40)
+
+        // 窗口缩到最小时，内容也不能比窗口高，不然最下面的按钮会掉到窗口外面。
+        // 要搭真的窗口才量得出来：分栏窗口会先按最窄的宽度试算高度
+        func overflow(_ view: some View, _ width:CGFloat, _ height:CGFloat) -> CGFloat {
+            let window = AppWindow(title:"", size:NSSize(width:width, height:height), minimum:NSSize(width:width, height:height), autosave:"", content:view).window
+            window.layoutIfNeeded()
+            func tallest(_ v:NSView) -> CGFloat { v.subviews.reduce(v is NSSplitView ? v.frame.height : 0) { max($0, tallest($1)) } }
+            return tallest(window.contentView!) - height
+        }
+        func height(_ view: some View, _ width:CGFloat, _ height:CGFloat) -> CGFloat {
+            NSHostingController(rootView:view).sizeThatFits(in:CGSize(width:width, height:height)).height
+        }
+        let long = String(repeating:"声音会发给示例识别服务，文字会发给示例翻译服务。", count:6)
+        let form = StartModel(), library = LibraryModel(), meeting2 = LiveState(), words = TranscriptModel(), options = SettingsModel()
+        form.privacy = long
+        words.assist.directory = "示例"
+        words.jots.begin("/不存在的文件夹")
+        words.jots.star()
+        precondition(words.jots.failed && words.jots.list.isEmpty)      // 没记上要说，不能当作记上了
+        words.assist.answer = long
+        options.hint = long
+        meeting2.recording = true
+        meeting2.lines = [FinalLine(uid:1, source:long, zh:long, start:0, end:1)]
+        let window = { MainView(library:library, live:meeting2, start:form, transcript:words, actions:MainActions()) }
+        library.page = .live
+        precondition(overflow(window(), 780, 500) == 0, "开会中")
+        precondition(height(LiveTranscript(live:meeting2, model:words), 420, 228) <= 228, "回看小窗")
+        meeting2.recording = false
+        library.page = .start
+        precondition(overflow(window(), 780, 500) == 0, "开始会议")
+        form.room = true
+        precondition(overflow(window(), 780, 500) == 0, "线下会议")
+        form.clear()
+        precondition(!form.room)                                      // 下一场默认还是线上
+        precondition(height(StartForm(model:form, begin:{}, settings:{}, cancel:{}), 480, 408) <= 408, "开会小窗")
+        precondition(overflow(SettingsView(model:options, prefs:CaptionPrefs()), 640, 480) == 0, "设置")
+
+        // 工具条没露出来时，点它的位置等于点字幕窗，不会误按「结束」
+        let live = LiveState()
+        live.recording = true
+        let panel = CaptionPanel(live:live, prefs:prefs, actions:CaptionActions()) {}
+        panel.setContentSize(NSSize(width:720, height:CaptionPanel.fullHeight))
+        let content = panel.contentView!
+        content.layoutSubtreeIfNeeded()
+        precondition(content.hitTest(NSPoint(x:690, y:CaptionPanel.fullHeight - 18)) === content)
+        precondition(content.hitTest(NSPoint(x:200, y:80)) === content && !panel.canBecomeKey)
+        print("PASS highlights, services, meeting list, time links, speakers, caption panel")
+    }
+
+    /// 待办、发到群里、从日历填会议名。
+    @MainActor static func followUpTests() async throws {
+        // 方框画成待办，其余照旧。方框里的时间照样能点
+        let notes = "## 要做的事\n- [ ] 我方：发合同。 [01:50]\n- [x] 约时间\n\n- 普通条目\n正文"
+        precondition(NotesText.lines(notes) == [.title("要做的事"), .todo("我方：发合同。 [01:50]", done:false, number:0), .todo("约时间", done:true, number:1), .item("普通条目"), .text("正文")])
+
+        func todo(_ folder:String, _ key:String, _ done:Bool, _ started:String) -> TodoItem {
+            TodoItem(["folder": folder, "id": key, "text": key, "done": done, "started": started, "name": folder])!
+        }
+        let todos = TodoModel(), now = MeetingBrief.date("2026-03-10T12:00:00")
+        todos.items = [todo("/a", "1", false, "2026-03-09T10:00:00"), todo("/a", "2", true, "2026-03-09T10:00:00"), todo("/b", "1", false, "2026-01-05T10:00:00")]
+        func shown() -> [[String]] { todos.groups(now:now).map { $0.items.map(\.id) } }
+        precondition(todos.left == 2 && shown() == [["/a#1"], ["/b#1"]])
+        todos.days = 7
+        precondition(shown() == [["/a#1"]])
+        todos.set("/a#1", done:true)
+        precondition(todos.left == 1 && shown() == [["/a#1"]])        // 刚勾掉的还在，点错了能改回来
+        todos.doneShown = true
+        precondition(shown() == [["/a#1", "/a#2"]])
+
+        // 地址填错地方时当场说出来，不等到发的时候
+        func problem(_ id:String, _ url:String) -> String? { PushService.all.first { $0.id == id }!.problem(url) }
+        precondition(problem("feishu", "https://open.feishu.cn/open-apis/bot/v2/hook/x") == nil && problem("feishu", "https://open.larksuite.com/x") == nil)
+        precondition(problem("dingtalk", "https://oapi.dingtalk.com/robot/send?access_token=x") == nil)
+        precondition(problem("wecom", "https://hooks.slack.com/services/x") == "这不是企业微信的机器人地址")
+        precondition(problem("webhook", "https://example.com/hook") == nil && problem("webhook", "http://example.com/hook") != nil && problem("slack", "随便写的") != nil)
+        // 名单、域名和钥匙串服务名要与 push.py 一致
+        let python = try String(contentsOfFile:Paths.scripts + "/meeting_translate/push.py", encoding:.utf8)
+        for service in PushService.all { precondition(python.contains("\"\(service.id)\": Target(\"\(service.name)\"") && (service.host.isEmpty || python.contains(service.host))) }
+        precondition(python.contains("hearlate-push-{target}{suffix}") && python.contains("HEARLATE_PUSH_{target}{suffix}"))
+
+        let settings = SettingsModel(), feishu = PushService.all[0]
+        settings.savePush(feishu)
+        precondition(settings.checks["pushfeishu"] == .bad("请先粘贴地址"))
+        settings.typed[feishu.keyService] = " https://open.feishu.cn/open-apis/bot/v2/hook/test\n"
+        settings.typed[feishu.secretService] = "test-secret"
+        settings.savePush(feishu)
+        precondition(Keychain.read(service:feishu.keyService) == "https://open.feishu.cn/open-apis/bot/v2/hook/test" && Keychain.read(service:feishu.secretService) == "test-secret")
+        settings.removePush(feishu)
+        precondition(!Keychain.has(service:feishu.keyService) && !Keychain.has(service:feishu.secretService))
+
+        // 没给日历权限时，开关不能停在打开的位置
+        settings.askCalendar = { false }
+        settings.useCalendar(true)
+        for _ in 0..<50 where settings.calendarNote == nil { try await Task.sleep(for:.milliseconds(20)) }
+        precondition(settings.calendarNote != nil && Config.load().raw["use_calendar"] as? Bool == false)
+
+        // 只填空着的，用户改过、清空的都不动；会议过了，没动过的跟着清掉
+        func event(_ name:String, _ people:[String]) -> CalendarMeeting { CalendarMeeting(name:name, start:now, end:now, attendees:people, looksLikeMeeting:true) }
+        let form = StartModel()
+        var calendar: CalendarMeeting? = event("示例周会", ["Maria", "Mike"])
+        form.calendar = { calendar }
+        form.refresh()
+        precondition(form.name.isEmpty && form.filled == nil)          // 没打开开关，不读日历
+        precondition(Config.set("use_calendar", true))
+        form.refresh()
+        precondition(form.name == "示例周会" && form.extra == "Maria, Mike")
+        form.name = ""
+        form.refresh()
+        precondition(form.name.isEmpty)
+        calendar = event("设计评审", [])
+        form.extra = "自己写的词"
+        form.refresh()
+        precondition(form.name == "设计评审" && form.extra == "自己写的词")
+        calendar = nil
+        form.refresh()
+        precondition(form.name.isEmpty && form.extra == "自己写的词")
+        precondition(Config.set("use_calendar", false))
+        // 随手记：时间从动笔算；写到一半结束会议也记下来
+        let folder = Paths.appSupport + "/jots"
+        try FileManager.default.createDirectory(atPath:folder, withIntermediateDirectories:true)
+        let jots = JotModel()
+        var heard: [String] = []
+        jots.onAdd = { jot, saved in heard.append("\(saved) \(jot.text)") }
+        jots.star()
+        precondition(jots.list.isEmpty && heard.isEmpty)               // 没在开会，不记
+        jots.begin(folder, at:Date().addingTimeInterval(-60))
+        jots.star()
+        jots.text = "交期要问清楚"
+        try await Task.sleep(for:.milliseconds(300))
+        jots.write()
+        precondition(jots.text.isEmpty && abs(jots.list[1].at - 60) < 0.25 && heard == ["true ", "true 交期要问清楚"])
+        jots.text = "没写完的"
+        jots.end()
+        let written = try String(contentsOfFile:folder + "/notes.jsonl", encoding:.utf8)
+        precondition(written.split(separator:"\n").count == 3 && written.contains("没写完的") && jots.directory == nil)
+        precondition(jots.beside([(0, 10), (2, 59), (3, 70)]).mapValues(\.count) == [2: 3] && jots.beside([(5, 90)]).mapValues(\.count) == [5: 3] && jots.beside([]).isEmpty)
+
+        let record = Meeting(["folder": "/tmp/m", "notes": [["start": 12.5, "time": "00:12", "text": "", "quote": "交期是 15 日"]], "talk": [["speaker": "对方 1", "seconds": 90, "share": 0.75], ["speaker": "我", "seconds": 30, "share": 0.25]]])!
+        precondition(record.notes.first?.quote == "交期是 15 日" && record.notes.first?.start == 12.5 && record.talk.map(\.share) == [0.75, 0.25])
+
+        let room = Meeting(["folder": "/tmp/m", "source": "room", "chapters": [["start": 0, "title": "报价"], ["start": 60.5, "title": "交期"]]])!
+        precondition(room.source == "room" && room.chapters.map(\.title) == ["报价", "交期"] && room.chapters[1].start == 60.5 && record.chapters.isEmpty)
+
+        // 清理旧录音：日期不明的不算旧，只清问过的那几场，取消就不动
+        let cleaner = SettingsModel()
+        let today = Date()
+        cleaner.recordings = [.init(folder:"/a", started:today.addingTimeInterval(-100 * 86400), bytes:3_000_000), .init(folder:"/b", started:today.addingTimeInterval(-10 * 86400), bytes:1),
+                              .init(folder:"/c", started:.distantPast, bytes:5)]
+        precondition(cleaner.recordings(olderThan:90, now:today).map(\.folder) == ["/a"] && cleaner.recordings(olderThan:365, now:today).isEmpty)
+        var asked: [String] = []
+        cleaner.confirmClear = { title, detail in asked += [title, detail]; return false }
+        cleaner.clearRecordings([], "90 天以前")
+        precondition(asked.isEmpty)
+        cleaner.clearRecordings(cleaner.recordings(olderThan:90, now:today), "90 天以前")
+        precondition(asked[0].contains("90 天以前的 1 场") && asked[1].contains("3 MB") && !cleaner.clearing)
+
+        // 提醒事项只放没做完的；一次导入多个，没成功的要列出来
+        let shelf = LibraryModel()
+        var reminded: [MeetingTodo] = []
+        shelf.addReminders = { reminded = $0; return $0.count }
+        shelf.remind([TodoItem(["id": "1", "text": "发合同", "name": "周会"], folder:"/tmp/m")!, TodoItem(["id": "2", "text": "做完的", "done": true], folder:"/tmp/m")!])
+        try await Task.sleep(for:.milliseconds(100))
+        precondition(reminded == [MeetingTodo(folder:"/tmp/m", id:"1", text:"发合同", meeting:"周会")] && shelf.done!.contains("1 条"))
+        shelf.addReminders = { _ in throw TodoReminders.Failure.denied }
+        shelf.remind([TodoItem(["id": "1", "text": "发合同"], folder:"/tmp/m")!])
+        try await Task.sleep(for:.milliseconds(100))
+        precondition(shelf.failure!.contains("权限"))
+        shelf.imported([["file": "/x/甲.mp3", "folder": "/tmp/1", "error": ""], ["file": "/x/乙.mp3", "folder": "", "error": "没有声音"]])
+        precondition(shelf.failure == "1 个整理好了，1 个没成功：\n乙.mp3：没有声音")
+        shelf.imported([])
+        precondition(shelf.failure!.contains("没有能导入的"))
+        precondition(LibraryModel.importable(URL(fileURLWithPath:"/x/a.mp4")) && LibraryModel.importable(URL(fileURLWithPath:"/x", isDirectory:true)) && !LibraryModel.importable(URL(fileURLWithPath:"/x/a.pdf")))
+
+        // 挑出来的词接在原有的后面，只加勾上的
+        precondition(Config.set("vocabulary", "Roadmap，") && Config.set("customer_glossaries", ["示例客户": ""]))
+        let terms = TermsModel(folder:"/tmp/m", meeting:"示例客户周会")
+        precondition(terms.target == "示例客户")                        // 会议名里有客户名，默认加到那个词库
+        terms.take([["term": "Marina", "count": 3, "start": 12, "text": "aqui é a Marina"], ["term": "华东仓", "count": 1, "start": 20, "text": "华东仓"]])
+        terms.terms[1].on = false
+        precondition(terms.save() == 1 && Glossary(Config.load()).profiles == ["示例客户": "Marina"])
+        terms.target = ""
+        precondition(terms.save() == 1 && Config.load().string("vocabulary") == "Roadmap, Marina")
+        print("PASS to-dos, sending to groups, calendar, notes, terms")
     }
 }

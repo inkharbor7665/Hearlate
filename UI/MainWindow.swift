@@ -1,0 +1,195 @@
+// 主窗口：左边是会议列表和搜索，右边是开会准备、正在进行的会议，或者某一场的记录。
+
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct MainView: View {
+    @Bindable var library: LibraryModel
+    let live: LiveState
+    let start: StartModel
+    let transcript: TranscriptModel
+    let actions: MainActions
+
+    var body: some View {
+        NavigationSplitView {
+            sidebar.navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 360)
+        } detail: {
+            VStack(spacing: 0) {
+                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let job = library.job { JobBar(job: job, cancel: library.cancelJob) } else if let done = library.done { DoneBar(text: done) }
+            }
+        }
+        .navigationTitle("Hearlate")
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(LibraryModel.importable)
+            guard library.job == nil, !files.isEmpty else { return false }
+            library.importFiles(files)
+            return true
+        }
+        .alert("没有完成", isPresented: Binding(get: { library.failure != nil }, set: { if !$0 { library.failure = nil } })) {
+            Button("好") {}
+        } message: { Text(library.failure ?? "") }
+    }
+
+    // MARK: 左边
+
+    private var sidebar: some View {
+        List(selection: $library.page) {
+            if library.query.isEmpty { meetings } else { results }
+        }
+        .listStyle(.sidebar)
+        .searchable(text: $library.query, placement: .sidebar, prompt: "搜索全部会议")
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Button(action: library.chooseImport) { Label("导入录音…", systemImage: "square.and.arrow.down") }
+                    .disabled(library.job != nil).help("也可以把录音或视频直接拖进来")
+                Spacer()
+                Button(action: actions.settings) { Image(systemName: "gearshape") }.help("设置").accessibilityLabel("设置")
+            }
+            .buttonStyle(.borderless).padding(.horizontal, 14).padding(.vertical, 10)
+        }
+    }
+
+    @ViewBuilder private var meetings: some View {
+        if live.recording {
+            Label {
+                HStack { Text("正在开会"); Spacer(); Text(clock(live.seconds)).monospacedDigit().foregroundStyle(.secondary) }
+            } icon: { Image(systemName: "record.circle").foregroundStyle(.red) }
+                .tag(LibraryModel.Page.live)
+        } else {
+            Label("开始会议", systemImage: "waveform").tag(LibraryModel.Page.start)
+        }
+        if !library.meetings.isEmpty {
+            Label("问全部会议", systemImage: "text.magnifyingglass").tag(LibraryModel.Page.overview)
+            Label("待办", systemImage: "checklist").badge(library.todos.left).tag(LibraryModel.Page.todos)
+        }
+        if let step = live.finalizing {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                VStack(alignment: .leading) { Text("正在整理"); Text(step).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            .selectionDisabled()
+        }
+        if start.unfinished > 0, live.finalizing == nil {
+            Button(action: actions.retry) { Label("重新整理 \(start.unfinished) 场没完成的", systemImage: "arrow.clockwise") }
+                .buttonStyle(.plain).foregroundStyle(Theme.caution).selectionDisabled()
+        }
+        ForEach(LibraryModel.groups(library.meetings), id: \.title) { group in
+            Section(group.title) {
+                ForEach(group.items) { item in
+                    MeetingRow(item: item).tag(LibraryModel.Page.meeting(item.folder))
+                        .contextMenu {
+                            Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: item.folder)) }
+                            Divider()
+                            Button("移到废纸篓…") { library.moveToTrash(item) }
+                        }
+                }
+            }
+        }
+        if library.loaded, library.meetings.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(library.loadError ?? "还没有会议记录").foregroundStyle(.secondary)
+                if library.loadError != nil { Button("再试一次") { library.reload() }.buttonStyle(.link) }
+            }
+            .font(.callout).selectionDisabled()
+        }
+    }
+
+    @ViewBuilder private var results: some View {
+        Section(library.searching ? "正在找…" : library.hits.isEmpty ? "没有找到" : "\(library.hits.count) 处") {
+            ForEach(library.hits) { hit in
+                Button { library.open(hit) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(Highlights.text(hit.text, enabled: false, find: library.query)).lineLimit(3)
+                        HStack(spacing: 6) {
+                            if let start = hit.start { Text(clock(Int(start))).monospacedDigit() }
+                            Text(hit.name + (["summary": "，纪要", "note": "，我的笔记", "chapter": "，话题"][hit.kind] ?? "")).lineLimit(1)
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).padding(.vertical, 3)
+            }
+        }
+    }
+
+    // MARK: 右边
+
+    @ViewBuilder private var detail: some View {
+        switch library.page {
+        case .meeting:
+            if let model = library.detail { MeetingDetail(model: model, library: library, addPush: actions.addPush).id(model.folder) }
+        case .overview:
+            OverviewPage(model: library.overview, library: library)
+        case .todos:
+            TodosPage(model: library.todos, library: library)
+        case .live where live.recording:
+            LiveTranscript(live: live, model: transcript, stop: actions.stop)
+        default:
+            if live.recording { LiveTranscript(live: live, model: transcript, stop: actions.stop) } else {
+                StartForm(model: start, begin: actions.begin, settings: actions.settings, prepare: library.meetings.isEmpty ? nil : { library.prepare($0) })
+            }
+        }
+    }
+}
+
+struct MainActions {
+    var begin: () -> Void = {}
+    var stop: () -> Void = {}
+    var retry: () -> Void = {}
+    var settings: () -> Void = {}
+    var addPush: () -> Void = {}
+}
+
+private struct MeetingRow: View {
+    let item: MeetingBrief
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.name).lineLimit(1)
+            HStack(spacing: 6) {
+                if item.started != .distantPast { Text(when) }
+                Text(spokenDuration(item.duration))
+                if !item.note.isEmpty { Text(item.note).foregroundStyle(Theme.caution) }
+            }
+            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var when: String {
+        let locale = Locale(identifier: "zh_CN")
+        let recent = Calendar.current.isDateInToday(item.started) || Calendar.current.isDateInYesterday(item.started)
+        return recent ? item.started.formatted(.dateTime.locale(locale).hour().minute())
+            : item.started.formatted(.dateTime.locale(locale).month().day().hour().minute())
+    }
+}
+
+private struct JobBar: View {
+    let job: LibraryModel.Job
+    let cancel: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            if let percent = job.percent { ProgressView(value: Double(percent), total: 100).frame(width: 120) } else { ProgressView().controlSize(.small) }
+            Text(job.title).fontWeight(.medium)
+            Text(job.message).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            if job.stoppable { Button("停止", action: cancel) }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+private struct DoneBar: View {
+    let text: String
+    var body: some View {
+        Label { Text(text) } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 10)
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
+    }
+}

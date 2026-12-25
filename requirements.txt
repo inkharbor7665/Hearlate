@@ -1,3 +1,2 @@
-numpy>=1.26,<3
-mlx-whisper==0.4.3
-huggingface-hub>=0.24,<3
+# 随 macOS 应用打包的依赖，由 runtime.sh 按哈希安装。改版本时连同哈希一起改。
+numpy==2.5.5 --hash=sha256:a3856a97e48ed8371c680fb04120b99fbcc29f2076ebe6dc3deb34f77947c5ca

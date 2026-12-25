@@ -12,7 +12,16 @@ enum Paths {
     static let recordings = appSupport + "/录制中"
     static let config = appSupport + "/config.json"
     static let logs = resolve(env("MEETING_LOG_DIR") ?? "Logs")
-    static var python: String { resolve(Config.load().string("python")) }
+    /// 配置里填了解释器就用它，留空则用应用自带的。
+    static var python: String {
+        let value = Config.load().string("python")
+        return value.isEmpty ? (Bundle.main.resourcePath ?? "") + "/python/bin/python3.12" : resolve(value)
+    }
+    /// 本机识别能不能用。用自己的 Python 时，依赖由用户保证。目录名见 config.local_packages。
+    static var localReady: Bool {
+        FileManager.default.fileExists(atPath:
+            Config.load().string("python").isEmpty ? appSupport + "/local-asr/python3.12" : python)
+    }
 
     static func resolve(_ value: String) -> String {
         let path = (value as NSString).expandingTildeInPath
@@ -30,10 +39,6 @@ enum Paths {
         appSupport + "/status/" + (dir as NSString).lastPathComponent + ".json"
     }
 }
-
-let languageChoices: [(code: String, name: String)] = [
-    ("auto", "自动识别"), ("pt", "葡萄牙语"), ("en", "英语"), ("es", "西班牙语"), ("zh", "中文"),
-]
 
 struct Config {
     private static func read(_ path: String) -> [String: Any]? {
@@ -60,7 +65,12 @@ struct Config {
             guard let values = read(Paths.config) else { return Config(valid: false) }
             c.raw.merge(values) { _, value in value }
         }
-        for (key, defaultValue) in defaults {
+        return c.checked()
+    }
+
+    private func checked() -> Config {
+        let c = self
+        for (key, defaultValue) in Self.defaults {
             if let text = defaultValue as? String {
                 guard let value = c.raw[key] as? String,
                       text.isEmpty || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -70,12 +80,7 @@ struct Config {
                       CFGetTypeID(number) == CFBooleanGetTypeID() else { return Config(valid: false) }
             }
         }
-        guard !defaults.isEmpty, languageChoices.contains(where: { $0.code == c.language }),
-              ["whisper", "xai"].contains(c.liveASR),
-              ["whisper", "xai"].contains(c.string("final_asr")),
-              c.raw["customer_glossaries"] is [String: String],
-              let url = URL(string: c.chatBaseURL), url.scheme == "https", url.host != nil,
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
+        guard !Self.defaults.isEmpty, c.raw["customer_glossaries"] is [String: String], c.raw["replacements"] is [String: String], Services.valid(c)
         else { return Config(valid: false) }
         return c
     }
@@ -84,6 +89,7 @@ struct Config {
         var c = load()
         guard c.valid else { return false }
         c.raw[key] = value
+        guard c.checked().valid else { return false }   // 无效的值不落盘，免得应用下次打不开配置
         do {
             try FileManager.default.createDirectory(atPath: Paths.appSupport, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: c.raw, options: [.prettyPrinted, .sortedKeys])

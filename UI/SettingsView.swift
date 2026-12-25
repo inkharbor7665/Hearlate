@@ -1,0 +1,973 @@
+// 设置窗口：服务、字幕、词库、发到群里、通用。改了就存，只有密钥要点「保存」。
+
+import AppKit
+import Observation
+import SwiftUI
+
+// MARK: - 数据
+
+@MainActor @Observable
+final class SettingsModel {
+    enum Pane: String, CaseIterable, Identifiable {
+        case services = "服务", captions = "字幕", words = "词库", push = "发到群里", general = "通用"
+        var id: String { rawValue }
+        var symbol: String {
+            switch self {
+            case .services: "key"
+            case .captions: "captions.bubble"
+            case .words: "character.book.closed"
+            case .push: "paperplane"
+            case .general: "gearshape"
+            }
+        }
+    }
+
+    enum Check: Equatable { case none, busy(String), good(String), bad(String) }
+
+    var pane = Pane.services
+    var hint: String?
+    private(set) var config = Config.load()
+    var saveFailed = false
+    var onChange: ((String) -> Void)?
+
+    // 快捷键
+    var useHotKey: ((HotKey, KeyCombo?) -> Bool)?      // 向系统登记，被别的应用占了时返回 false
+    private(set) var capturing: HotKey?
+    var hotKeyNote: String?
+    private var monitor: Any?
+
+    // 密钥：按钥匙串服务名记，识别和翻译用同一家时只填一次
+    var typed: [String: String] = [:]
+    private(set) var saved: Set<String> = []
+    var checks: [String: Check] = [:]
+    var models: [String: [String]] = [:]
+
+    /// 还没填对的服务地址。填对了才写进配置，免得半截地址让配置失效。
+    private(set) var addresses: [String: String] = [:]
+
+    // 本机识别
+    let installer = LocalInstaller()
+    var installText = ""
+    var localReady = false
+
+    // Mac 自带识别的语音包：语言 → installed 或 supported。系统太旧时是空的
+    private(set) var packs: [String: String] = [:]
+    var packNote: String?
+    var packFailed = false
+
+    // 发到群里：哪几项存好了，按钥匙串服务名记
+    private(set) var pushSaved: Set<String> = []
+    var pushOpen: String?
+
+    // 词库
+    var glossaries: [String: String] = [:]
+    var selected: String?
+    var replacements: [String: String] = [:]   // 认错的写法 → 正确写法
+    var newWrong = ""
+    var newRight = ""
+    var templates: [SummaryTemplate] = []
+
+    init() {
+        installer.onChange = { [weak self] text in
+            self?.installText = text
+            self?.localReady = Paths.localReady
+        }
+    }
+
+    func reload() {
+        config = Config.load()
+        localReady = Paths.localReady
+        glossaries = Glossary(config).profiles
+        replacements = config.raw["replacements"] as? [String: String] ?? [:]
+        if let selected, glossaries[selected] == nil { self.selected = nil }
+        refreshKeys()
+        refreshPacks()
+        refreshPush()
+        refreshRecordings()
+        audioNote = nil
+        if templates.isEmpty {
+            Task {
+                let result = try? await Backend.run(["templates"])
+                templates = (result?["templates"] as? [[String: String]] ?? []).map {
+                    SummaryTemplate(id: $0["id"] ?? "", name: $0["name"] ?? "", description: $0["description"] ?? "")
+                }
+            }
+        }
+    }
+
+    func set(_ key: String, _ value: Any) {
+        saveFailed = !Config.set(key, value)
+        config = Config.load()
+        if !saveFailed { onChange?(key) }
+    }
+
+    // MARK: 录音占的空间
+
+    struct Recording { let folder: String; let started: Date; let bytes: Int64 }
+    var recordings: [Recording]?          // 空着是还没查完
+    var audioNote: String?
+    var clearing = false
+    @ObservationIgnored var confirmClear: (String, String) -> Bool = { title, detail in
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: "移走录音")
+        alert.addButton(withTitle: "取消")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func refreshRecordings() {
+        Task {
+            guard let result = try? await Backend.run(["storage"]) else { return }
+            recordings = (result["meetings"] as? [[String: Any]] ?? []).compactMap { j in
+                (j["folder"] as? String).map { Recording(folder: $0, started: MeetingBrief.date(j["started"] as? String ?? ""), bytes: (j["bytes"] as? NSNumber)?.int64Value ?? 0) }
+            }
+        }
+    }
+
+    /// 日期不明的不算旧录音，免得误清。
+    func recordings(olderThan days: Int, now: Date = Date()) -> [Recording] {
+        let before = now.addingTimeInterval(-Double(days) * 86400)
+        return (recordings ?? []).filter { $0.started != .distantPast && $0.started < before }
+    }
+
+    /// 只清点头时看到的那几场，不让后端按天数再算一遍。
+    func clearRecordings(_ old: [Recording], _ title: String) {
+        let size = fileSize(old.reduce(0) { $0 + $1.bytes })
+        guard !old.isEmpty, !clearing, confirmClear("把\(title)的 \(old.count) 场录音移到废纸篓？", "一共 \(size)。全文、译文和纪要都留着，但这些会议以后不能回听，也不能重新识别。清空废纸篓之前能找回来。") else { return }
+        clearing = true
+        Task {
+            do {
+                let result = try await Backend.run(["drop-audio", "--"] + old.map(\.folder))
+                audioNote = "已把 \((result["folders"] as? [String])?.count ?? 0) 场的录音（\(fileSize(result["bytes"]))）移到废纸篓，清空后才腾出空间"
+            } catch { audioNote = error.localizedDescription }
+            clearing = false
+            refreshRecordings()
+            onChange?("audio")
+        }
+    }
+
+    // MARK: 日历
+
+    var calendarNote: String?
+    var askCalendar: () async -> Bool = MeetingCalendar.ask
+
+    /// 打开时才请求权限，没给就不打开。
+    func useCalendar(_ on: Bool) {
+        calendarNote = nil
+        guard on else { return set("use_calendar", false) }
+        Task {
+            if await askCalendar() { set("use_calendar", true) } else {
+                calendarNote = "没有读日历的权限。请在「系统设置」的「隐私与安全性」里，给 Hearlate 打开「日历」的完全访问。"
+            }
+        }
+    }
+
+    // MARK: 快捷键
+
+    enum HotKey: String, CaseIterable { case record = "record_hotkey", mark = "mark_hotkey" }
+
+    func hotKey(_ which: HotKey) -> KeyCombo? { KeyCombo(config.string(which.rawValue)) }
+
+    /// 等用户按下想用的键。期间先停用原来那组，免得按到就开始录音。
+    func captureHotKey(_ which: HotKey) {
+        if capturing != nil { stopCapture() }
+        capturing = which
+        hotKeyNote = nil
+        _ = useHotKey?(which, nil)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.capturing != nil else { return event }
+            if event.keyCode == 53 { self.stopCapture() } else { self.take(KeyCombo(event)) }   // 53 是 Esc
+            return nil
+        }
+    }
+
+    func take(_ combo: KeyCombo?) {
+        guard let which = capturing else { return }
+        guard let combo else { hotKeyNote = "要带上 ⌃、⌥ 或 ⌘ 里的一个"; return }
+        guard !HotKey.allCases.contains(where: { $0 != which && hotKey($0) == combo }) else { hotKeyNote = "\(combo.symbols) 已经用在另一个快捷键上了"; return }
+        guard useHotKey?(which, combo) ?? true else { hotKeyNote = "\(combo.symbols) 被别的应用占用了，换一组试试"; return }
+        set(which.rawValue, combo.text)
+        endCapture()
+    }
+
+    func stopCapture() {
+        guard let which = capturing else { return }
+        endCapture()
+        _ = useHotKey?(which, hotKey(which))
+    }
+
+    private func endCapture() {
+        capturing = nil
+        hotKeyNote = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    func clearHotKey(_ which: HotKey) {
+        stopCapture()
+        _ = useHotKey?(which, nil)
+        set(which.rawValue, "")
+    }
+
+    func text(_ key: String) -> Binding<String> {
+        Binding(get: { self.config.string(key) }, set: { self.set(key, $0) })
+    }
+    func flag(_ key: String) -> Binding<Bool> {
+        Binding(get: { self.config.raw[key] as? Bool ?? false }, set: { self.set(key, $0) })
+    }
+
+    func address(_ key: String) -> Binding<String> {
+        Binding(get: { self.addresses[key] ?? self.config.string(key) }, set: { text in
+            let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if clean.isEmpty || Services.validAddress(clean) {
+                self.addresses[key] = nil
+                self.set(key, clean)
+            } else { self.addresses[key] = text }
+        })
+    }
+
+    // MARK: 服务商
+
+    var chat: Endpoint? { Services.chat(config, role: .live) }
+    var speech: Endpoint? { Services.speech(config, stage: .live) }
+
+    /// 旧的地址和模型名属于上一家，要一起清掉。
+    func chooseChat(_ id: String) {
+        for key in ["chat_base_url", "chat_key_service", "live_model", "final_model", "summary_model"] { set(key, "") }
+        addresses["chat_base_url"] = nil
+        set("chat_provider", id)
+        refreshKeys()
+    }
+
+    func chooseSpeech(_ id: String) {
+        for key in ["stt_model", "stt_live_model", "stt_base_url"] { set(key, "") }
+        addresses["stt_base_url"] = nil
+        set("live_asr", id)
+        set("final_asr", id)
+        refreshKeys()
+    }
+
+    func refreshKeys() {
+        let endpoints = [chat, speech].compactMap { $0 }.filter { !$0.keyService.isEmpty }
+        saved = Set(endpoints.filter { Keychain.has(service: $0.keyService, env: $0.env) }.map(\.keyService))
+    }
+
+    /// 存好密钥，再真的连一次服务。
+    func saveAndCheck(_ endpoint: Endpoint, kind: String) {
+        let id = kind + endpoint.id
+        let text = typed[endpoint.keyService] ?? ""
+        if !text.isEmpty {
+            guard let key = Keychain.clean(text) else {
+                checks[id] = .bad("这不像密钥，里面有空格或中文，请重新复制")
+                return
+            }
+            guard Keychain.save(key, service: endpoint.keyService) else {
+                checks[id] = .bad("没能存进钥匙串，请解锁钥匙串后重试")
+                return
+            }
+            typed[endpoint.keyService] = ""
+            refreshKeys()
+        }
+        guard endpoint.keyOptional || saved.contains(endpoint.keyService) else { checks[id] = .bad("请先粘贴密钥"); return }
+        guard addresses[kind == "chat" ? "chat_base_url" : "stt_base_url"] == nil else { checks[id] = .bad("服务地址还没填对"); return }
+        guard !endpoint.baseURL.isEmpty else { checks[id] = .bad("请先填服务地址"); return }
+        guard !endpoint.model.isEmpty else { checks[id] = .bad("请先选一个模型"); return }
+        checks[id] = .busy("正在连接…")
+        var arguments = ["check", "--kind", kind, "--provider", endpoint.id, "--model=" + endpoint.model]
+        let own = config.string(kind == "chat" ? "chat_base_url" : "stt_base_url")
+        if !own.isEmpty { arguments.append("--base-url=" + own) }
+        Task {
+            do {
+                let result = try await Backend.run(arguments)
+                checks[id] = .good(result["message"] as? String ?? "可以用")
+            } catch { checks[id] = .bad(error.localizedDescription) }
+        }
+    }
+
+    func removeKey(_ endpoint: Endpoint, kind: String) {
+        Keychain.remove(service: endpoint.keyService)
+        checks[kind + endpoint.id] = Check.none
+        refreshKeys()
+    }
+
+    func loadModels(_ endpoint: Endpoint, kind: String) {
+        let id = kind + endpoint.id
+        guard models[id] == nil else { return }
+        var arguments = ["models", "--kind", kind, "--provider", endpoint.id]
+        let own = config.string(kind == "chat" ? "chat_base_url" : "stt_base_url")
+        if !own.isEmpty { arguments.append("--base-url=" + own) }
+        checks[id] = .busy("正在读取模型列表…")
+        Task {
+            do {
+                models[id] = try await Backend.run(arguments)["models"] as? [String] ?? []
+                checks[id] = Check.none
+            } catch { checks[id] = .bad(error.localizedDescription) }
+        }
+    }
+
+    // MARK: Mac 自带识别
+
+    private func refreshPacks() {
+        Task { packs = await Task.detached { SystemSpeech.languages() }.value }
+    }
+
+    func packNames(_ state: String) -> [(code: String, name: String)] { Services.languages.filter { packs[$0.code] == state } }
+
+    func installPack(_ language: String) {
+        guard packNote == nil || packFailed else { return }
+        packFailed = false
+        packNote = "正在下载\(Services.languageName(language))语音包…"
+        Task {
+            do {
+                let result = try await Backend.run(["speech-pack", "--install", language]) { message, _ in self.packNote = message }
+                packs = result["languages"] as? [String: String] ?? packs
+                packNote = nil
+            } catch {
+                packNote = error.localizedDescription
+                packFailed = true
+            }
+        }
+    }
+
+    // MARK: 发到群里
+
+    func refreshPush() {
+        Task {
+            pushSaved = await Task.detached {
+                Set(PushService.all.flatMap { s in
+                    [(s.keyService, s.env()), (s.secretService, s.env("_SECRET"))].filter { $0.0 == s.keyService || s.signed }
+                }.filter { Keychain.has(service: $0.0, env: $0.1) }.map(\.0))
+            }.value
+        }
+    }
+
+    /// 地址和签名密钥都存钥匙串。填了哪项就存哪项，空着的不动。
+    func savePush(_ service: PushService) {
+        let id = "push" + service.id
+        let address = (typed[service.keyService] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = (typed[service.secretService] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if address.isEmpty, !pushSaved.contains(service.keyService) { checks[id] = .bad("请先粘贴地址"); return }
+        if !address.isEmpty, let problem = service.problem(address) { checks[id] = .bad(problem); return }
+        for (text, name) in [(address, service.keyService), (secret, service.secretService)] where !text.isEmpty {
+            guard let clean = Keychain.clean(text) else { checks[id] = .bad("里面有空格或中文，请重新复制"); return }
+            guard Keychain.save(clean, service: name) else { checks[id] = .bad("没能存进钥匙串，请解锁钥匙串后重试"); return }
+            typed[name] = ""
+            pushSaved.insert(name)
+        }
+        checks[id] = .good("存好了。打开一场会议，点右上角的纸飞机就能发")
+        onChange?("push")
+    }
+
+    func removePush(_ service: PushService) {
+        for name in [service.keyService, service.secretService] where pushSaved.contains(name) { Keychain.remove(service: name) }
+        checks["push" + service.id] = Check.none
+        refreshPush()
+        onChange?("push")
+    }
+
+    // MARK: 词库
+
+    func addGlossary() {
+        var name = "新词库", n = 2
+        while glossaries.keys.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) { name = "新词库 \(n)"; n += 1 }
+        glossaries[name] = ""
+        selected = name
+        set("customer_glossaries", glossaries)
+    }
+
+    func removeGlossary() {
+        guard let selected else { return }
+        glossaries[selected] = nil
+        self.selected = nil
+        set("customer_glossaries", glossaries)
+    }
+
+    /// 名字空着或跟别的重复时不改，返回 false。
+    @discardableResult func renameGlossary(_ old: String, to text: String) -> Bool {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != old else { return true }
+        guard !name.isEmpty, !glossaries.keys.contains(where: { $0 != old && $0.caseInsensitiveCompare(name) == .orderedSame }) else { return false }
+        glossaries[name] = glossaries.removeValue(forKey: old)
+        selected = name
+        set("customer_glossaries", glossaries)
+        return true
+    }
+
+    func addReplacement() {
+        let wrong = newWrong.trimmingCharacters(in: .whitespaces), right = newRight.trimmingCharacters(in: .whitespaces)
+        guard !wrong.isEmpty, !right.isEmpty, wrong != right else { return }
+        replacements[wrong] = right
+        newWrong = ""
+        newRight = ""
+        set("replacements", replacements)
+    }
+
+    func removeReplacement(_ wrong: String) {
+        replacements[wrong] = nil
+        set("replacements", replacements)
+    }
+
+    /// 给 Claude 等 AI 工具用的配置，粘到它们的设置里就能查会议记录。
+    static var mcpConfig: String {
+        let server: [String: Any] = ["command": Paths.python, "args": ["-IB", Paths.scripts + "/hearlate.py", "mcp"]]
+        let data = try? JSONSerialization.data(withJSONObject: ["mcpServers": ["hearlate": server]], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+
+    func editGlossary(_ name: String, _ words: String) {
+        glossaries[name] = words
+        set("customer_glossaries", glossaries)
+    }
+}
+
+// MARK: - 窗口
+
+@MainActor
+final class SettingsWindow {
+    let model = SettingsModel()
+    private let prefs: CaptionPrefs
+    private var window: AppWindow?
+    var onClose: (() -> Void)?
+
+    init(prefs: CaptionPrefs) { self.prefs = prefs }
+
+    /// 有办法把声音变成文字，才能开会：识别服务的密钥、Whisper、Mac 自带识别，有一样就行。
+    /// 选了 Whisper 却没装时不行，会后整理只认它。
+    static func canRecognize(_ config: Config, system: Bool? = nil) -> Bool {
+        if Paths.localReady { return true }
+        guard let e = Services.speech(config, stage: .live), e.api != "local" else { return false }
+        if system ?? SystemSpeech.ready(config.language) { return true }
+        if e.onDevice { return false }
+        return !e.baseURL.isEmpty && !e.model.isEmpty && Services.hasKey(e)
+    }
+
+    func show(_ message: String? = nil, pane: SettingsModel.Pane? = nil) {
+        if let pane { model.pane = pane }
+        model.hint = message
+        model.reload()
+        if window == nil {
+            window = AppWindow(title: model.pane.rawValue, size: NSSize(width: 720, height: 600), minimum: NSSize(width: 640, height: 480),
+                               autosave: "HearlateSettings", content: SettingsView(model: model, prefs: prefs))
+            window?.onClose = { [weak self] in self?.model.stopCapture(); self?.onClose?() }
+        }
+        window?.show()
+    }
+}
+
+struct SettingsView: View {
+    @Bindable var model: SettingsModel
+    @Bindable var prefs: CaptionPrefs
+
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsModel.Pane.allCases, selection: Binding(get: { model.pane }, set: { if let p = $0 { model.pane = p } })) { pane in
+                Label(pane.rawValue, systemImage: pane.symbol).tag(pane)
+            }
+            .navigationSplitViewColumnWidth(170)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            VStack(spacing: 0) {
+                if model.saveFailed || !model.config.valid {
+                    banner("没能保存。config.json 里有无效的内容，改好之后重新打开设置。", "exclamationmark.triangle.fill", Theme.caution)
+                } else if let hint = model.hint { banner(hint, "info.circle.fill", Theme.accent) }
+                switch model.pane {
+                case .services: ServicesPane(model: model)
+                case .captions: CaptionsPane(prefs: prefs)
+                case .words: WordsPane(model: model)
+                case .push: PushPane(model: model)
+                case .general: GeneralPane(model: model)
+                }
+            }
+            .navigationTitle(model.pane.rawValue)
+        }
+    }
+
+    private func banner(_ text: String, _ symbol: String, _ tint: Color) -> some View {
+        Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 10)
+            .background(tint.opacity(0.1))
+    }
+}
+
+// MARK: - 服务
+
+private struct ServicesPane: View {
+    @Bindable var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("服务商", selection: Binding(get: { model.config.liveASR }, set: model.chooseSpeech)) {
+                    ForEach(Services.speechProviders.filter { $0.id != "system" || !model.packs.isEmpty || model.config.liveASR == "system" }) { Text($0.name).tag($0.id) }
+                }
+                if let e = model.speech, !e.onDevice { ServiceFields(model: model, endpoint: e, kind: "speech") }
+                if !model.packs.isEmpty { system } else if model.config.liveASR == "system" {
+                    LabeledContent("Mac 自带识别") { Text("要 macOS 26 或更新的系统，请换一个服务商").foregroundStyle(Theme.caution) }
+                }
+                local
+            } header: { Text("语音识别") } footer: { note("把对方说的话变成文字。") }
+            Section {
+                Picker("服务商", selection: Binding(get: { Services.chatProvider(model.config)?.id ?? "" }, set: model.chooseChat)) {
+                    ForEach(Services.chatProviders) { Text($0.name).tag($0.id) }
+                }
+                if let e = model.chat { ServiceFields(model: model, endpoint: e, kind: "chat") }
+                Picker("译成", selection: model.text("target_language")) {
+                    ForEach(Services.targets, id: \.code) { Text($0.name).tag($0.code) }
+                }
+                Toggle(isOn: model.flag("hide_numbers")) {
+                    Text("遮住号码")
+                    Text("手机号、邮箱、身份证号和银行卡号先换成代号再发出去，译文和纪要里照常显示。姓名和地址遮不住，云端识别也会听到原声。")
+                }
+            } header: { Text("翻译和纪要") } footer: {
+                note("密钥只存在这台 Mac 的钥匙串里，只发给对应的服务。用你自己的账号，费用由服务商按用量收取。")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var system: some View {
+        LabeledContent {
+            if let note = model.packNote, !model.packFailed {
+                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text(note) }
+            } else if !model.packNames("supported").isEmpty {
+                Menu("下载语音包") {
+                    ForEach(model.packNames("supported"), id: \.code) { item in Button(item.name) { model.installPack(item.code) } }
+                }
+                .fixedSize()
+            }
+        } label: {
+            Text("Mac 自带识别")
+            Text(packs).foregroundStyle(model.packFailed || packMissing ? Theme.caution : .secondary)
+        }
+    }
+
+    /// 选了自带识别，但还不能认这种会议语言。
+    private var packMissing: Bool {
+        guard model.config.liveASR == "system" else { return false }
+        return model.config.language == "auto" ? model.packNames("installed").isEmpty : model.packs[model.config.language] != "installed"
+    }
+
+    private var packs: String {
+        if model.packFailed, let note = model.packNote { return note }
+        if packMissing {
+            let language = model.config.language
+            if language != "auto", model.packs[language] == nil { return "不支持\(Services.languageName(language))，请换一个服务商" }
+            return "还没下载\(language == "auto" ? "" : Services.languageName(language))语音包，下载后才能开会"
+        }
+        let names = model.packNames("installed").map(\.name)
+        return "不用密钥，声音不离开这台 Mac。" + (names.isEmpty ? "每种语言要先下载语音包。" : "已有语音包：\(names.joined(separator: "、"))。")
+    }
+
+    @ViewBuilder private var local: some View {
+        if !model.config.string("python").isEmpty {
+            LabeledContent("本机 Whisper", value: "用的是 config.json 里指定的 Python，由你自己维护")
+        } else if model.localReady {
+            LabeledContent("本机 Whisper") { Label("已装好，断网时自动接上", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
+        } else {
+            LabeledContent {
+                Button("安装", action: model.installer.start).disabled(model.installer.running)
+            } label: {
+                Text("本机 Whisper（可选）")
+                Text(model.installText.isEmpty ? "另一种在本机识别的办法，装好后断网时由它接上。约下载 2 GB，占用约 3 GB。" : model.installText)
+            }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 一家服务要填的：密钥、必要时的地址和模型，加上「保存并测试」。
+private struct ServiceFields: View {
+    @Bindable var model: SettingsModel
+    let endpoint: Endpoint
+    let kind: String
+
+    private var provider: Provider? { (kind == "chat" ? Services.chatProviders : Services.speechProviders).first { $0.id == endpoint.id } }
+    private var id: String { kind + endpoint.id }
+    private var hasKey: Bool { model.saved.contains(endpoint.keyService) }
+    private var addressKey: String { kind == "chat" ? "chat_base_url" : "stt_base_url" }
+
+    var body: some View {
+        if provider?.text("base_url").isEmpty ?? true || endpoint.keyOptional {
+            LabeledContent {
+                VStack(alignment: .trailing, spacing: 6) {
+                    TextField("服务地址", text: model.address(addressKey), prompt: Text(provider?.text("base_url").isEmpty ?? true ? "https://…/v1" : provider!.text("base_url")))
+                        .labelsHidden().textFieldStyle(.roundedBorder)
+                    if model.addresses[addressKey] != nil {
+                        Text("还没保存。要以 https:// 开头，本机的服务可以用 http://").font(.callout).foregroundStyle(Theme.caution)
+                    }
+                }
+            } label: { Text("服务地址") }
+        }
+        LabeledContent {
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack {
+                    SecureField("密钥", text: Binding(get: { model.typed[endpoint.keyService] ?? "" }, set: { model.typed[endpoint.keyService] = $0 }),
+                                prompt: Text(hasKey ? "已保存，不改就留空" : endpoint.keyOptional ? "可以不填" : "粘贴密钥"))
+                        .labelsHidden().textFieldStyle(.roundedBorder).onSubmit { model.saveAndCheck(endpoint, kind: kind) }
+                    Button(model.typed[endpoint.keyService]?.isEmpty ?? true ? "测试" : "保存并测试") { model.saveAndCheck(endpoint, kind: kind) }
+                        .help("真的连一次服务，会产生极少的费用")
+                }
+                HStack(spacing: 14) {
+                    status
+                    Spacer()
+                    if hasKey { Button("移除密钥") { model.removeKey(endpoint, kind: kind) }.buttonStyle(.link) }
+                    if let page = provider?.keyPage { Link("获取密钥", destination: page) }
+                }
+                .font(.callout)
+            }
+        } label: { Text("密钥") }
+        modelFields
+    }
+
+    @ViewBuilder private var status: some View {
+        switch model.checks[id] ?? .none {
+        case .none:
+            if hasKey { Label("已保存", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent) } else if !endpoint.keyOptional { Text("还没填").foregroundStyle(.secondary) }
+        case .busy(let text): HStack(spacing: 6) { ProgressView().controlSize(.mini); Text(text) }.foregroundStyle(.secondary)
+        case .good(let text): Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+        case .bad(let text): Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var modelFields: some View {
+        if kind == "chat" {
+            modelField("实时翻译模型", "live_model")
+            modelField("会后翻译模型", "final_model")
+            modelField("纪要模型", "summary_model")
+        } else {
+            modelField("实时识别模型", "stt_live_model", preset: "live_model")
+            modelField("会后识别模型", "stt_model", preset: "model")
+        }
+    }
+
+    private func modelField(_ title: String, _ key: String, preset: String? = nil) -> some View {
+        let standard = provider?.text(preset ?? key) ?? ""
+        return LabeledContent(title) {
+            HStack(spacing: 4) {
+                TextField(title, text: model.text(key), prompt: Text(standard.isEmpty ? "填模型名" : standard)).labelsHidden().multilineTextAlignment(.trailing)
+                Menu {
+                    if !standard.isEmpty { Button("用默认的（\(standard)）") { model.set(key, "") }; Divider() }
+                    if let list = model.models[id] {
+                        ForEach(list, id: \.self) { name in Button(name) { model.set(key, name) } }
+                    } else { Button("读取可用的模型") { model.loadModels(endpoint, kind: kind) } }
+                } label: { Label("选择\(title)", systemImage: "chevron.up.chevron.down").labelStyle(.iconOnly) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            }
+        }
+    }
+}
+
+// MARK: - 字幕
+
+private struct CaptionsPane: View {
+    @Bindable var prefs: CaptionPrefs
+    private let sample: LiveState = {
+        let s = LiveState()
+        s.recording = true
+        s.seconds = 768
+        s.level = 4
+        s.languages = "葡萄牙语 → 中文"
+        s.engine = "xAI"
+        s.rows = [.init(id: 0, text: "上次的方案已经通过。", kind: .done), .init(id: 1, text: "下次会议可以改到周五上午 10 点吗？", kind: .done)]
+        s.source = "Podemos mudar a próxima reunião para sexta-feira às 10h?"
+        return s
+    }()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            CaptionView(live: sample, prefs: prefs)
+                .frame(height: prefs.compact ? CaptionPanel.compactHeight : CaptionPanel.fullHeight)
+                .padding(20).background(LinearGradient(colors: [Color(white: 0.75), Color(white: 0.55)], startPoint: .top, endPoint: .bottom))
+                .accessibilityLabel("字幕预览")
+            Form {
+                LabeledContent("字号") {
+                    HStack {
+                        Slider(value: Binding(get: { Double(prefs.size) }, set: { if Int($0) != prefs.size { prefs.size = Int($0) } }),
+                               in: Double(CaptionPrefs.sizes.lowerBound)...Double(CaptionPrefs.sizes.upperBound)).labelsHidden()
+                        Text("\(prefs.size)").monospacedDigit().foregroundStyle(.secondary).frame(width: 34, alignment: .trailing)
+                    }
+                }
+                LabeledContent("背景深浅") {
+                    HStack {
+                        Slider(value: Binding(get: { Double(prefs.opacity) }, set: { if Int($0) != prefs.opacity { prefs.opacity = Int($0) } }), in: 40...100).labelsHidden()
+                        Text("\(prefs.opacity)%").monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                    }
+                }
+                Toggle("精简模式，只留译文", isOn: $prefs.compact)
+                Toggle("显示原文", isOn: $prefs.original).disabled(prefs.compact)
+                Toggle("标出数字、金额和日期", isOn: $prefs.highlight)
+            }
+            .formStyle(.grouped)
+        }
+    }
+}
+
+// MARK: - 词库
+
+private struct WordsPane: View {
+    @Bindable var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("会议背景", text: model.text("meeting_context"), prompt: Text("例如 每周的供应商例会"), axis: .vertical).lineLimit(1...3)
+                TextField("通用词", text: model.text("vocabulary"), prompt: Text("每场都会用到的人名、产品名，用逗号隔开"), axis: .vertical).lineLimit(1...4)
+            } header: { Text("每场会议都用") }
+            Section {
+                if model.glossaries.isEmpty {
+                    Text("还没有词库。可以给每个客户或项目建一个，会议名称里出现它的名字时自动用上。").foregroundStyle(.secondary)
+                }
+                ForEach(model.glossaries.keys.sorted(), id: \.self) { name in
+                    DisclosureGroup(isExpanded: Binding(get: { model.selected == name }, set: { model.selected = $0 ? name : nil })) {
+                        GlossaryFields(model: model, name: name)
+                    } label: {
+                        HStack {
+                            Text(name)
+                            Spacer()
+                            Text(count(model.glossaries[name] ?? "")).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Button("新建词库", systemImage: "plus", action: model.addGlossary)
+            } header: { Text("按客户或项目") } footer: {
+                Text("词库能减少人名和产品名认错。下一场会议开始时生效，每场最多用 100 个词。").font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section {
+                ForEach(model.replacements.keys.sorted(), id: \.self) { wrong in
+                    HStack {
+                        Text(wrong)
+                        Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityLabel("改成")
+                        Text(model.replacements[wrong] ?? "")
+                        Spacer()
+                        Button { model.removeReplacement(wrong) } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless).accessibilityLabel("删除 \(wrong)").help("删除")
+                    }
+                }
+                HStack {
+                    TextField("认错的写法", text: $model.newWrong, prompt: Text("认错的写法")).labelsHidden()
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityLabel("改成")
+                    TextField("正确的写法", text: $model.newRight, prompt: Text("正确的写法")).labelsHidden().onSubmit(model.addReplacement)
+                    Button("添加", action: model.addReplacement)
+                        .disabled(model.newWrong.trimmingCharacters(in: .whitespaces).isEmpty || model.newRight.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .textFieldStyle(.roundedBorder)
+            } header: { Text("自动改错词") } footer: {
+                Text("总是认错的词，填在这里就会自动改过来，实时字幕和会后记录都管用。").font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func count(_ words: String) -> String {
+        let n = words.components(separatedBy: CharacterSet(charactersIn: ",，;；\n")).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        return n == 0 ? "空" : "\(n) 个词"
+    }
+}
+
+private struct GlossaryFields: View {
+    @Bindable var model: SettingsModel
+    let name: String
+    @FocusState private var naming: Bool
+
+    var body: some View {
+        // 失去焦点或按回车才改名，免得边打字边重排
+        TextField("名称", text: Binding(get: { model.typed["词库" + name] ?? name }, set: { model.typed["词库" + name] = $0 }))
+            .focused($naming).onSubmit(rename).onChange(of: naming) { if !naming { rename() } }
+        TextField("词", text: Binding(get: { model.glossaries[name] ?? "" }, set: { model.editGlossary(name, $0) }),
+                  prompt: Text("人名、产品名、术语，用逗号隔开"), axis: .vertical).lineLimit(3...8)
+        Button("删除这个词库", role: .destructive, action: model.removeGlossary)
+    }
+
+    private func rename() {
+        let text = model.typed.removeValue(forKey: "词库" + name) ?? name
+        if !model.renameGlossary(name, to: text) { NSSound.beep() }
+    }
+}
+
+// MARK: - 发到群里
+
+private struct PushPane: View {
+    @Bindable var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(PushService.all) { service in
+                    DisclosureGroup(isExpanded: Binding(get: { model.pushOpen == service.id }, set: { model.pushOpen = $0 ? service.id : nil })) {
+                        PushFields(model: model, service: service)
+                    } label: {
+                        HStack {
+                            Text(service.name)
+                            Spacer()
+                            if model.pushSaved.contains(service.keyService) {
+                                Label("已填好", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                            } else { Text("没填").foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            } header: { Text("机器人地址") } footer: {
+                Text("只有你点了发送，并确认之后才会发，只发纪要和待办。地址等于发消息的权限，所以和密钥一样存在这台 Mac 的钥匙串里。")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct PushFields: View {
+    @Bindable var model: SettingsModel
+    let service: PushService
+
+    var body: some View {
+        Text(service.help).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        field("地址", service.keyService, service.sample)
+        if service.signed { field("签名密钥（可选）", service.secretService, "没开就不填") }
+        HStack(spacing: 14) {
+            switch model.checks["push" + service.id] ?? .none {
+            case .good(let text): Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+            case .bad(let text): Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.caution)
+            default: EmptyView()
+            }
+            Spacer()
+            if model.pushSaved.contains(service.keyService) { Button("移除") { model.removePush(service) }.buttonStyle(.link) }
+            Button("保存") { model.savePush(service) }
+                .disabled([service.keyService, service.secretService].allSatisfy { model.typed[$0]?.isEmpty ?? true })
+        }
+        .font(.callout)
+    }
+
+    private func field(_ title: String, _ name: String, _ sample: String) -> some View {
+        LabeledContent(title) {
+            SecureField(title, text: Binding(get: { model.typed[name] ?? "" }, set: { model.typed[name] = $0 }),
+                        prompt: Text(model.pushSaved.contains(name) ? "已保存，不改就留空" : sample))
+                .labelsHidden().textFieldStyle(.roundedBorder).onSubmit { model.savePush(service) }
+        }
+    }
+}
+
+// MARK: - 通用
+
+private struct GeneralPane: View {
+    @Bindable var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section("会议") {
+                Picker("会议语言", selection: model.text("language")) {
+                    ForEach(Services.meetingLanguages, id: \.code) { Text($0.name).tag($0.code) }
+                }
+                Picker("纪要模板", selection: model.text("summary_template")) {
+                    ForEach(model.templates) { Text($0.name).tag($0.id) }
+                    if !model.templates.contains(where: { $0.id == model.config.string("summary_template") }) {
+                        Text("通用会议").tag(model.config.string("summary_template"))
+                    }
+                }
+                TextField("对纪要的额外要求", text: model.text("summary_instructions"), prompt: Text("例如 待办事项写明负责人"), axis: .vertical).lineLimit(1...4)
+                Toggle(isOn: Binding(get: { model.config.raw["use_calendar"] as? Bool ?? false }, set: model.useCalendar)) {
+                    Text("从日历填会议名称")
+                    if let note = model.calendarNote { Text(note).foregroundStyle(Theme.caution) } else {
+                        Text("准备开会时，把日历里这场会的名称和参会人填好，你可以改。参会人的名字会随录音发给云端识别服务，好少认错人名。")
+                    }
+                }
+                Toggle(isOn: model.flag("auto_title")) {
+                    Text("自动起名")
+                    Text("没填会议名称时，会后按纪要内容起一个。")
+                }
+                Toggle(isOn: model.flag("echo_reduction")) {
+                    Text("去掉麦克风里的回声")
+                    Text("不戴耳机开会时，对方的声音会漏进麦克风。只处理识别用的副本，存档录音保持原样。")
+                }
+                Toggle(isOn: model.flag("diarize")) {
+                    Text("区分多位发言人")
+                    Text("会后把「对方」分成几个人。只有部分识别服务支持。")
+                }
+            }
+            Section("录音") {
+                Toggle(isOn: model.flag("detect_meetings")) {
+                    Text("开会时提醒录音")
+                    Text("发现 Zoom、Teams、腾讯会议等在用麦克风时问一声，点了才录。只看是哪个应用在用，不听内容。")
+                }
+                hotKey(.record, "开始和结束录音的快捷键", "在任何应用里按都管用。")
+                hotKey(.mark, "标重点的快捷键", "开会时听到要紧的话就按一下，纪要里会写得更细。")
+            }
+            Section("存档") {
+                LabeledContent {
+                    Button("更改…") { chooseFolder("output_dir", "以后的会议记录会存到这个文件夹。已有的记录留在原处。") }
+                } label: {
+                    Text("保存位置")
+                    Text((model.config.outputDir as NSString).abbreviatingWithTildeInPath).textSelection(.enabled)
+                }
+                LabeledContent {
+                    if !notes.isEmpty { Button("清除") { model.set("notes_dir", "") } }
+                    Button("选择…") { chooseFolder("notes_dir", "以后每次整理完，会在这个文件夹里也放一份 Markdown。") }
+                } label: {
+                    Text("同时放到笔记文件夹")
+                    Text(notes.isEmpty ? "比如 Obsidian 的库。整理完会放进一份 Markdown，你改过的不会被覆盖。" : (notes as NSString).abbreviatingWithTildeInPath)
+                }
+                LabeledContent {
+                    Menu("清理旧录音") {
+                        ForEach([(30, "30 天"), (90, "90 天"), (180, "半年"), (365, "一年")], id: \.0) { days, title in
+                            let old = model.recordings(olderThan: days)
+                            Button("\(title)以前的，\(old.count) 场，\(fileSize(old.reduce(0) { $0 + $1.bytes }))…") { model.clearRecordings(old, "\(title)以前") }.disabled(old.isEmpty)
+                        }
+                    }
+                    .fixedSize().disabled(model.clearing || (model.recordings ?? []).isEmpty)
+                } label: {
+                    Text("录音占用")
+                    Text(model.audioNote ?? model.recordings.map { $0.isEmpty ? "还没有录音" : "\($0.count) 场，共 \(fileSize($0.reduce(0) { $0 + $1.bytes }))" } ?? "正在计算…")
+                }
+                Toggle(isOn: model.flag("keep_raw")) {
+                    Text("保留原始录音")
+                    Text("整理成功后，默认把两路原始录音移到废纸篓，只留合成好的录音。")
+                }
+            }
+            Section("其他应用") {
+                LabeledContent {
+                    Button("复制配置") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(SettingsModel.mcpConfig, forType: .string)
+                    }
+                } label: {
+                    Text("让 AI 工具查会议记录")
+                    Text("把配置粘到 Claude 等支持 MCP 的应用里，它们就能查找和读取会议全文，但不能改动。读到的内容会发给那个应用用的服务。")
+                }
+            }
+            Section("关于") {
+                LabeledContent("版本", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "开发版")
+                LabeledContent("日志") { Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: Paths.logs)) } }
+                Link("项目主页和使用说明", destination: URL(string: "https://github.com/inkharbor7665/Hearlate")!)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func hotKey(_ which: SettingsModel.HotKey, _ title: String, _ detail: String) -> some View {
+        let capturing = model.capturing == which, combo = model.hotKey(which)
+        return LabeledContent {
+            if combo != nil, !capturing { Button("清除") { model.clearHotKey(which) }.accessibilityLabel("清除\(title)") }
+            Button(capturing ? "请按键，Esc 取消" : combo?.symbols ?? "设置…") { if capturing { model.stopCapture() } else { model.captureHotKey(which) } }
+                .accessibilityLabel(capturing ? "请按键，Esc 取消" : "\(title)，\(combo?.symbols ?? "没设置")")
+        } label: {
+            Text(title)
+            if capturing, let note = model.hotKeyNote { Text(note).foregroundStyle(Theme.caution) } else { Text(detail) }
+        }
+    }
+
+    private var notes: String { model.config.string("notes_dir") }
+
+    private func chooseFolder(_ key: String, _ message: String) {
+        let open = NSOpenPanel()
+        open.canChooseDirectories = true
+        open.canChooseFiles = false
+        open.canCreateDirectories = true
+        open.prompt = "存到这里"
+        open.message = message
+        if open.runModal() == .OK, let url = open.url { model.set(key, url.path) }
+    }
+}

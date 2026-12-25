@@ -235,7 +235,7 @@ enum LiveSources {
     }
 
     /// 备用服务商用它自己的地址和模型，不套用主服务商的。规则和 providers.py 一致。
-    static func fallback(_ config: Config) -> Endpoint? {
+    nonisolated static func fallback(_ config: Config) -> Endpoint? {
         let id = config.string("fallback_provider")
         guard !id.isEmpty, id != Services.chatProvider(config)?.id,
               let p = Services.chatProviders.first(where: { $0.id == id }) else { return nil }

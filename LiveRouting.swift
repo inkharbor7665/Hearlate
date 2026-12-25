@@ -1,22 +1,26 @@
 import Foundation
 
 /// 仅主线程访问。未定稿的声音以录音采样位置为坐标，切换时由新引擎重听。
-/// 永远不根据 xAI 同一连接内的词时间去重。
+/// 永远不根据云端同一连接内的词时间去重。
 @MainActor
 final class LiveRouting {
     typealias SourceFactory = () -> CaptionSource
-    let cloudFactory: SourceFactory?
-    let localFactory: SourceFactory
-    let language: String
+    private(set) var cloudFactory: SourceFactory?
+    private(set) var localFactory: SourceFactory?   // 没装本机识别时为空，断线后只等云端重连
+    private(set) var language: String
     var onEvent: (([String: Any]) -> Void)?
     var state = "正在准备"
+    var cloudName = "云端"             // 显示给用户看的服务商名字
+    var localName = "本机 Whisper"
     private(set) var cloudUnavailable = false
+    var isListening: Bool { cloud != nil || local != nil }
     private var cloud: CaptionSource?
     private var local: CaptionSource?
     private var active: CaptionSource?
     private var localReady = false
     private var stopped = false
     private var attempts = 0
+    private var rejected = false
     private var localFailures = 0
     private var origin = 0
     private var sequence = 0
@@ -26,28 +30,48 @@ final class LiveRouting {
     private var tail: [Float] = []
     private let limit = 16000 * 60
 
-    init(language: String, cloud: SourceFactory?, local: @escaping SourceFactory) {
+    init(language: String, cloud: SourceFactory?, local: SourceFactory?) {
         self.language = language
         cloudFactory = cloud
         localFactory = local
     }
 
     func start() {
-        state = cloudFactory == nil ? "本机预热" : "连接云端 · 本机预热"
+        state = [cloudFactory.map { _ in "连接云端" }, localFactory.map { _ in "本机预热" }].compactMap { $0 }.joined(separator: " · ")
         warm()
         if cloudFactory == nil { useLocal() } else { connect() }
     }
 
+    /// 会议中途换语言。时间接着往下排，还没定稿的那一段（最多一分钟）用新语言重听。
+    func change(to next: LiveRouting) {
+        guard !stopped else { return }
+        language = next.language
+        cloudFactory = next.cloudFactory
+        localFactory = next.localFactory
+        cloudName = next.cloudName
+        localName = next.localName
+        let old = [cloud, local]
+        cloud = nil
+        local = nil
+        active = nil
+        attempts = 0
+        localFailures = 0
+        rejected = false
+        old.forEach { $0?.finish() }
+        onEvent?(["t":"switch"])
+        start()
+    }
+
     private func warm() {
-        guard !stopped, local == nil, localFailures < 3 else { return }
-        let w = localFactory()
+        guard !stopped, local == nil, localFailures < 3, let make = localFactory else { return }
+        let w = make()
         local = w
         localReady = false
         w.onEvent = { [weak self, weak w] obj in
             guard let self, let w, self.local === w, !self.stopped else { return }
             if obj["t"] as? String == "ready" {
                 self.localReady = true
-                if self.active === w { self.state = "本机 Whisper"; self.forward(obj) }
+                if self.active === w { self.state = self.localName; self.forward(obj) }
             } else if self.active === w { self.forward(obj) }
         }
         w.onExit = { [weak self, weak w] _ in
@@ -74,7 +98,7 @@ final class LiveRouting {
             guard let self, let w, self.cloud === w, !self.stopped else { return }
             if obj["t"] as? String == "ready" {
                 self.cloudUnavailable = false
-                self.state = "云端 xAI"
+                self.state = self.cloudName
                 let previous = self.active
                 self.switchTo(w)
                 if let previous, previous === self.local {
@@ -88,14 +112,17 @@ final class LiveRouting {
                 self.forward(obj)
             }
         }
-        w.onExit = { [weak self, weak w] _ in
+        w.onExit = { [weak self, weak w] code in
             guard let self, let w, self.cloud === w, !self.stopped else { return }
+            self.rejected = [400, 401, 402, 403].contains(code)
             self.cloud = nil
             self.cloudUnavailable = true
             if self.active === w { self.active = nil }
             self.useLocal()
             self.attempts += 1
-            let delay = min(60, 8 * (1 << min(3, self.attempts - 1)))
+            // 没有本机识别顶着时重连要快：断线期间只留最近一分钟的声音补听
+            let (first, most) = self.localFactory == nil ? (2, 20) : (8, 60)
+            let delay = min(most, first * (1 << min(4, self.attempts - 1)))
             DispatchQueue.main.asyncAfter(deadline: .now()+Double(delay)) { [weak self] in self?.connect() }
         }
         do { try w.start(language: language) }
@@ -103,9 +130,13 @@ final class LiveRouting {
     }
 
     private func useLocal() {
-        guard let w = local else { state = "识别不可用 · 录音继续"; return }
+        guard let w = local else {
+            state = localFactory != nil || cloudFactory == nil ? "识别不可用 · 录音继续"
+                : rejected ? "\(cloudName) 拒绝了密钥或余额不足 · 录音继续" : "云端断线，正在重连 · 录音继续"
+            return
+        }
         guard active !== w else { return }
-        state = localReady ? "本机 Whisper" : "本机预热"
+        state = localReady ? localName : "本机预热"
         switchTo(w)
         if localReady { forward(["t":"ready"]) }
     }

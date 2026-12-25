@@ -14,7 +14,7 @@
 
 ### 跑测试
 
-macOS 需要 Swift 命令行工具、FFmpeg，以及装了 NumPy 的 Python 3.10 以上版本。测试使用临时目录，不需要密钥，也不下载模型。
+macOS 需要 Swift 命令行工具，以及装了 NumPy 的 Python 3.10 以上版本。测试使用临时目录，不需要密钥，也不下载模型。
 
 ```bash
 MEETING_PYTHON=/path/to/python bash tests/run.sh
@@ -63,7 +63,7 @@ Issues, documentation fixes, bug fixes and features are all welcome. Send small 
 - Tests must not call real cloud services, use a personal keychain, or touch an installed copy of the app.
 - The macOS client is in the repository root, its Python backend in `meeting_translate/`, and the Windows client in `windows/`. The two clients share no code.
 
-**macOS tests** need the Swift command line tools, FFmpeg, and Python 3.10+ with NumPy: `MEETING_PYTHON=/path/to/python bash tests/run.sh`, then `./build.sh --dry`.
+**macOS tests** need the Swift command line tools and Python 3.10+ with NumPy: `MEETING_PYTHON=/path/to/python bash tests/run.sh`, then `./build.sh --dry`.
 
 **Windows tests** need Node.js 22 and Google Chrome: run `npm ci` and `npm test` in `windows/`. On a Mac, run the test files one by one and start the desktop test with `npx electron --use-mock-keychain tests/desktop.cjs`, so it stays away from your keychain.
 
