@@ -5,6 +5,11 @@
 ## 未发布
 
 - macOS 界面重做：新的主窗口可以看、搜、问全部会议，设置不用再改 config.json。字幕窗、开会前检查和图标也换了新的。
+- macOS 提供可直接下载的 DMG，自带 Python，不再需要 Homebrew、Python 和 FFmpeg。
+- 在设置里填写、测试、更换和移除密钥，不用再敲命令。
+- 本机识别改为可选，在设置里一键安装。没装时断线会自动重连，录音不受影响。
+- 会后整理中途失败时，重新整理只补没认完的部分，不重复上传已经认好的录音。
+- 从源码安装只需要 Xcode 命令行工具。`install.sh` 去掉了 `--offline`，新增 `--with-local`。配置里的 `ffmpeg`、`ffprobe` 不再使用。用旧版装过的，把 `python` 改成空字符串就会换用自带的 Python。
 - 发现会议应用在用麦克风时，会问要不要录音，点了才录。可以设全局快捷键来开始和结束录音、标重点。
 - 可以从日历填会议名称和参会人，默认不开。
 - macOS 识别服务不再只有 xAI，新增 OpenAI、Deepgram、ElevenLabs、AssemblyAI、Soniox、Gemini、阿里云百炼、Groq、Mistral、硅基流动和自定义地址。翻译和纪要可以选 15 种服务，包括 Claude、Gemini、通义千问、智谱、Kimi，以及在本机运行的 Ollama、LM Studio。见[选择服务](docs/services.md)。

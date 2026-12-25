@@ -1,0 +1,63 @@
+# 推送 v1.2.3 这样的标签后，构建 macOS 安装包并建一个草稿发布。检查无误后由维护者手动发布。
+# 也可以手动运行，只构建和检查，不建发布。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: 标签与版本号一致
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(sed -n 's/.*CFBundleShortVersionString<\/key><string>\([^<]*\)<.*/\1/p' build.sh)"
+          test "$GITHUB_REF_NAME" = "v$version"
+          grep -q "^## $version（" CHANGELOG.md
+      - run: ./package.sh
+      - name: 从 DMG 取出应用，只用自带的 Python 跑离线测试
+        run: |
+          mkdir "$RUNNER_TEMP/disk"
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" dist/*.dmg
+          ditto "$RUNNER_TEMP/disk/Hearlate.app" "$RUNNER_TEMP/Hearlate.app"
+          python="$RUNNER_TEMP/Hearlate.app/Contents/Resources/python/bin/python3.12"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin MEETING_HOME="$RUNNER_TEMP/home" MEETING_KEEP_RAW=1 \
+            "$python" -IB -m unittest discover -s tests
+          codesign --verify --strict "$RUNNER_TEMP/Hearlate.app"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: 建草稿发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd files && sha256sum -- * > SHA256SUMS.txt)
+          # 发布说明取自更新日志里这个版本的一节
+          awk -v head="## ${GITHUB_REF_NAME#v}（" 'index($0, "## ") == 1 { on = index($0, head) == 1; next } on' \
+            CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Hearlate $GITHUB_REF_NAME" \
+            --notes-file notes.md files/*

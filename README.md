@@ -212,6 +212,8 @@ npm start
 
 - `./build.sh` 或 `./build.sh --dry` 只在新建的临时目录编译、签名、校验，最后输出应用路径。不会安装或启动。这样构建的应用不含 Python，加上 `--with-runtime` 才是完整应用。
 - `bash tests/run.sh` 在 macOS 桌面会话运行 Swift 与 Python 离线测试，只需要 Xcode 命令行工具。本机没有带 NumPy 的 Python 时，会下载发布版用的那一份。测试使用临时数据目录、临时钥匙串、合成输入和模拟服务，无需密钥或模型。
+- `./package.sh` 生成 macOS 的 DMG，放在 `dist/`。
+- 推送 `v` 加版本号的标签后，自动构建 macOS 安装包并建一个草稿发布，检查后手动发布。标签要和版本号、[更新日志](CHANGELOG.md)里的版本一致。
 - `bash tests/preview.sh` 在临时目录把字幕窗、设置等界面画成图片。`docs/` 里的 macOS 截图就是这样生成的，内容是虚构的。
 - 在 `windows/` 安装依赖后运行 `npm test`。界面测试需要 Google Chrome，Electron 测试需要桌面会话。测试覆盖密钥存取逻辑、音频缓冲、字幕、失败重试、回听页和进程通信。
 - 已安装 Ruff 时可运行 `ruff check .` 和 `ruff format --check .`。
@@ -227,7 +229,7 @@ npm start
 | `CaptionWatch.swift`、`AudioClip.swift` | 发现一直没认出字、截一段录音 |
 | `MeetingDetector.swift`、`MeetingCalendar.swift`、`TodoReminders.swift`、`HotKey.swift` | 发现会议应用、读日历、放进提醒事项、全局快捷键 |
 | `system-speech/` | 调用 Mac 自带识别的小程序 |
-| `runtime.sh`、`install_local.py` | 准备随应用打包的 Python，安装本机识别 |
+| `runtime.sh`、`package.sh`、`install_local.py` | 准备随应用打包的 Python，生成 DMG，安装本机识别 |
 | `hearlate.py`、`live_worker.py`、`finalize.py` | Swift 启动的三个命令行入口 |
 | `meeting_translate/config.py`、`defaults.json`、`providers.json` | 路径解析、默认值、配置校验、服务商列表 |
 | `audio.py`、`speech.py`、`cloud.py`、`local.py`、`system.py`、`live.py` | 音频分段，云端、Whisper 和系统自带识别，实时工作进程 |
