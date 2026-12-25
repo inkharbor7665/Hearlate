@@ -518,8 +518,8 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         precondition(s.kinds("partial").map { $0["text"] as! String } == ["Hel", "Hello", "Hello there", "Next"], "\(s.kinds("partial"))")
         precondition(s.kinds("final")[0]["start"] as? Double == 0.1 && s.kinds("final")[1]["end"] as? Double == 1.2)
         s.source.finish()
-        try await s.wait("收尾") { !s.source.isRunning }
-        precondition(s.finals.last == "bye")
+        // 断开以后，最后一句还要排队回到主线程，得一起等
+        try await s.wait("收尾") { !s.source.isRunning && s.finals.last == "bye" }
         server.stop()
         print("PASS Soniox")
     }
