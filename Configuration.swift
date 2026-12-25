@@ -12,7 +12,16 @@ enum Paths {
     static let recordings = appSupport + "/录制中"
     static let config = appSupport + "/config.json"
     static let logs = resolve(env("MEETING_LOG_DIR") ?? "Logs")
-    static var python: String { resolve(Config.load().string("python")) }
+    /// 配置里填了解释器就用它，留空则用应用自带的。
+    static var python: String {
+        let value = Config.load().string("python")
+        return value.isEmpty ? (Bundle.main.resourcePath ?? "") + "/python/bin/python3.12" : resolve(value)
+    }
+    /// 本机识别能不能用。用自己的 Python 时，依赖由用户保证。目录名见 config.local_packages。
+    static var localReady: Bool {
+        FileManager.default.fileExists(atPath:
+            Config.load().string("python").isEmpty ? appSupport + "/local-asr/python3.12" : python)
+    }
 
     static func resolve(_ value: String) -> String {
         let path = (value as NSString).expandingTildeInPath

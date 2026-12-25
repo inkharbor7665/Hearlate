@@ -1,12 +1,18 @@
 """本地模型定位、噪声过滤和 Whisper 识别。"""
 
 import difflib
+import importlib.util
 import re
 from pathlib import Path
 
 import numpy as np
 
 from .config import data_path
+
+
+def installed():
+    """本机识别是可选组件，没装时只用云端。"""
+    return importlib.util.find_spec("mlx_whisper") is not None
 
 
 def model_path(cfg, *, download=False):

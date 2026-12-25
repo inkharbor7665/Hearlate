@@ -2,7 +2,7 @@
 
 import json
 import os
-import shutil
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -18,13 +18,6 @@ def app_dir() -> Path:
 
 def data_path(value: str) -> Path:
     return app_dir() / Path(value).expanduser()
-
-
-def executable(value: str) -> str:
-    """安装时将 PATH 中的程序解析为绝对路径，便于从 Finder 启动。"""
-    if "/" in value:
-        return str(data_path(value))
-    return shutil.which(value) or value
 
 
 def load_config() -> dict:
@@ -57,6 +50,17 @@ def load_config() -> dict:
     return cfg
 
 
+def local_packages() -> Path:
+    """在设置里安装的本机识别组件。组件跟 Python 版本绑定，目录名带上版本，升级后不会混用。"""
+    return app_dir() / "local-asr" / f"python{sys.version_info[0]}.{sys.version_info[1]}"
+
+
+def use_local_packages():
+    """入口脚本在导入 NumPy 之前调用，让本机识别用上自己那套依赖。"""
+    if (folder := local_packages()).is_dir():
+        sys.path.insert(0, str(folder))
+
+
 def output_dir(cfg) -> Path:
     return data_path(os.getenv("MEETING_OUTPUT_DIR") or cfg["output_dir"])
 
@@ -71,6 +75,10 @@ def log(name, msg):
 def report(msg):
     log("finalize", msg)
     print(msg, flush=True)
+
+
+class UserError(RuntimeError):
+    """错误说明可以直接给用户看，不含会议内容和服务返回的正文。"""
 
 
 def describe(exc):

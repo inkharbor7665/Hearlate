@@ -4,6 +4,12 @@
 
 ## 未发布
 
+- macOS 提供可直接下载的 DMG，自带 Python，不再需要 Homebrew、Python 和 FFmpeg。
+- macOS 新增设置窗口：填写、检查、更换和移除密钥，不用再敲命令。首次打开时自动弹出。
+- 本机识别改为可选，在设置窗口里一键安装。没装时断线会自动重连，录音不受影响。
+- 会后整理中途失败时，重新整理只补没认完的部分，不重复上传已经认好的录音。
+- Windows 提供安装包，填密钥的页面加了「获取密钥」入口。
+- 从源码安装只需要 Xcode 命令行工具。`install.sh` 去掉了 `--offline`，新增 `--with-local`。配置里的 `ffmpeg`、`ffprobe` 不再使用。用旧版装过的，把 `python` 改成空字符串就会换用自带的 Python。
 - 新增英文说明 [README.en.md](README.en.md)、[贡献指南](CONTRIBUTING.md)和[安全说明](SECURITY.md)。
 - 推送到 `main` 或提 PR 时，自动运行 macOS、Windows 测试和代码检查。
 - Windows 客户端版本号改为 1.2.3，与 macOS 一致，功能没有变化。

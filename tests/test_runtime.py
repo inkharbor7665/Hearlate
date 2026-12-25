@@ -40,18 +40,18 @@ class TestRuntime(unittest.TestCase):
         self.assertEqual(cfg["vocabulary"], "")
         self.assertEqual(cfg["meeting_context"], "")
         self.assertEqual(config.output_dir(cfg), self.home / "Archives")
-        self.assertEqual(config.data_path(cfg["python"]), self.home / "venv/bin/python")
+        self.assertEqual(cfg["python"], "")  # 留空就用应用自带的
         self.assertEqual(pipeline.status_path(self.base / "test"), self.home / "status/test.json")
         self.assertNotIn("api_key", json.dumps(cfg).lower())
 
     def test_custom_paths_and_overrides(self):
         config.atomic_json(
             self.file,
-            {"output_dir": "shared", "python": "runtime/bin/python", "ffmpeg": "tools/encoder"},
+            {"output_dir": "shared", "python": "runtime/bin/python", "ffmpeg": "/旧版本留下的配置"},
         )
         cfg = config.load_config()
         self.assertEqual(config.output_dir(cfg), self.home / "shared")
-        self.assertEqual(config.executable(cfg["ffmpeg"]), str(self.home / "tools/encoder"))
+        self.assertEqual(config.data_path(cfg["python"]), self.home / "runtime/bin/python")
         self.assertEqual(config.data_path("~/test"), Path.home() / "test")
         with patch.dict(
             os.environ, MEETING_OUTPUT_DIR=str(self.base / "results"), MEETING_LOG_DIR="log"
@@ -67,7 +67,7 @@ class TestRuntime(unittest.TestCase):
             '{"live_asr":"unknown"}',
             '{"final_asr":false}',
             '{"keep_raw":1}',
-            '{"python":""}',
+            '{"output_dir":""}',
             '{"customer_glossaries":{"test":5}}',
             '{"chat_base_url":"http://example.invalid"}',
             '{"chat_base_url":"https://a:b@example.invalid"}',
@@ -83,14 +83,14 @@ class TestRuntime(unittest.TestCase):
             "language": "zh",
             "vocabulary": "Demo",
             "chat_base_url": "https://example.invalid",
-            "ffmpeg": "other",
+            "python": "other",
             "output_dir": "other",
         }
         config.atomic_json(self.base / "meta.json", meta)
         cfg, _, _ = pipeline.read_meeting(self.base)
         self.assertEqual(cfg["language"], "zh")
         self.assertEqual(cfg["vocabulary"], "Demo")
-        for key in ("chat_base_url", "ffmpeg", "output_dir"):
+        for key in ("chat_base_url", "python", "output_dir"):
             self.assertEqual(cfg[key], config.DEFAULT_CONFIG[key])
 
     def test_key_from_env_never_persisted(self):
@@ -185,7 +185,7 @@ class TestRuntime(unittest.TestCase):
         marker = target / "marker"
         marker.write_text("unchanged")
         result = subprocess.run(
-            ["bash", str(ROOT / "install.sh"), "--offline"],
+            ["bash", str(ROOT / "install.sh")],
             env={**os.environ, "MEETING_INSTALL_DIR": str(self.base)},
             check=False,
             capture_output=True,

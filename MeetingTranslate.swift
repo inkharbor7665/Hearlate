@@ -36,21 +36,6 @@ func errorCode(_ error: Error, _ response: URLResponse? = nil) -> String {
     return "\(e.domain) \(e.code)" + (status >= 400 ? " HTTP \(status)" : "")
 }
 
-func readAPIKey(service: String, env: String = "") -> String? {
-    if !env.isEmpty, let key = ProcessInfo.processInfo.environment[env], !key.isEmpty { return key }
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-    p.arguments = ["find-generic-password", "-s", service, "-w"]
-    let pipe = Pipe()
-    p.standardOutput = pipe
-    p.standardError = Pipe()
-    do { try p.run() } catch { return nil }
-    p.waitUntilExit()
-    let key = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    return (key?.isEmpty ?? true) ? nil : key
-}
-
 // MARK: - 时间
 
 let timebase: mach_timebase_info_data_t = {
@@ -468,13 +453,13 @@ final class XaiLiveSTT: CaptionSource {
                 case .failure(let e):
                     if self.finishing { self.done(); return }
                     log("xai stt: \(errorCode(e, t.response))")
-                    self.failed(id)
+                    self.failed(id, status: (t.response as? HTTPURLResponse)?.statusCode ?? 0)
                 }
             }
         }
     }
 
-    private func failed(_ id: Int) {
+    private func failed(_ id: Int, status: Int = 0) {
         guard conn == id, !stopped else { return }
         if finishing { done(); return }
         conn += 1  // 取消和超时可能同时返回，只接受一次
@@ -485,7 +470,7 @@ final class XaiLiveSTT: CaptionSource {
         flushAll()
         dropPartial()
         let cb = onExit
-        DispatchQueue.main.async { cb?(1) }
+        DispatchQueue.main.async { cb?(status >= 400 ? Int32(status) : 1) }
     }
 
     private func done() {
@@ -978,9 +963,15 @@ final class Controller: NSObject, NSApplicationDelegate {
         signal(SIGPIPE, SIG_IGN)
         try? FileManager.default.createDirectory(atPath: Paths.recordings, withIntermediateDirectories: true)
         buildWindow()
+        buildMainMenu()
         buildStatusItem()
         refreshRetryItem()
         log("launched")
+        let config = Config.load()
+        // 菜单栏图标不显眼，第一次打开时直接把设置窗口送到眼前
+        if config.valid, !SettingsWindow.canRecognize(config) {
+            settings.show("欢迎使用 Hearlate。填好下面两个密钥，就可以从菜单栏的「译」开始会议。费用由服务商按用量收取。")
+        }
         // 测试用：open -a Hearlate --args --autostart 名称 --autostop 秒数
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--autostart") {
@@ -1080,10 +1071,30 @@ final class Controller: NSObject, NSApplicationDelegate {
         retryItem.isHidden = true
         menu.addItem(withTitle: "打开会议记录文件夹", action: #selector(openOutputFolder), keyEquivalent: "")
         menu.addItem(.separator())
+        menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
         menu.addItem(withTitle: "退出 Hearlate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         statusItem.menu = menu
     }
+
+    /// 菜单栏应用没有可见的主菜单，但少了它，输入框里的 ⌘V、⌘C、⌘A 都不起作用。
+    func buildMainMenu() {
+        let main = NSMenu()
+        let file = NSMenu(title: "文件"), edit = NSMenu(title: "编辑")
+        file.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        for menu in [NSMenu(title: "Hearlate"), file, edit] {
+            main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "").submenu = menu
+        }
+        NSApp.mainMenu = main
+    }
+
+    let settings = SettingsWindow()
+    @objc func showSettings() { settings.show() }
 
     var glossaryMenu: NSMenu?
     func refreshGlossaries() {
@@ -1213,6 +1224,11 @@ final class Controller: NSObject, NSApplicationDelegate {
     }
 
     func askAndStart() {
+        let config = Config.load()
+        guard !config.valid || SettingsWindow.canRecognize(config) else {
+            settings.show("开会前先填好 xAI 密钥，或者安装本机识别。")
+            return
+        }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "开始会议"
@@ -1271,7 +1287,11 @@ final class Controller: NSObject, NSApplicationDelegate {
             return
         }
         guard FileManager.default.isExecutableFile(atPath: Paths.python) else {
-            showMessage("找不到 Python 环境，请运行安装脚本或检查配置。")
+            showMessage("找不到 Python，请重新下载应用，或检查 config.json 里的 python。")
+            return
+        }
+        guard SettingsWindow.canRecognize(config) else {
+            settings.show("开会前先填好 xAI 密钥，或者安装本机识别。")
             return
         }
         language = config.language
@@ -1279,7 +1299,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         selectedGlossary = nil
         extraTerms = ""
         translator = nil
-        if language != "zh", let key = readAPIKey(service: config.chatKeyService, env: "DEEPSEEK_API_KEY") {
+        if language != "zh", let key = Keychain.read(service: config.chatKeyService, env: "DEEPSEEK_API_KEY") {
             translator = Translator(model: config.liveModel, apiKey: key, baseURL: config.chatBaseURL, meetingContext: config.string("meeting_context"))
             translator?.glossary = terms.joined(separator: ", ")
         }
@@ -1359,14 +1379,15 @@ final class Controller: NSObject, NSApplicationDelegate {
     func startWorker(_ config: Config) {
         let words = terms
         var cloud: LiveRouting.SourceFactory?
-        if config.liveASR == "xai", let key = readAPIKey(service: config.keychainService, env: "XAI_API_KEY") {
+        if config.liveASR == "xai", let key = Keychain.read(service: config.keychainService, env: "XAI_API_KEY") {
             cloud = { XaiLiveSTT(apiKey: key, model: config.sttModel, keyterms: words) }
         }
-        let router = LiveRouting(language: language, cloud: cloud) {
-            let local = LiveWorker()
-            local.vocabulary = words.joined(separator: ", ")
-            return local
+        let local: LiveRouting.SourceFactory = {
+            let worker = LiveWorker()
+            worker.vocabulary = words.joined(separator: ", ")
+            return worker
         }
+        let router = LiveRouting(language: language, cloud: cloud, local: Paths.localReady ? local : nil)
         let id = sessionID
         router.onEvent = { [weak self] event in
             guard let self, self.sessionID == id else { return }

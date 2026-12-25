@@ -2,8 +2,9 @@
 # 只在新的临时目录构建。标准输出仅包含应用路径，供 install.sh 使用。
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ $# -gt 1 || ( $# == 1 && "$1" != --dry ) ]]; then
-  echo "用法: ./build.sh [--dry]" >&2
+if [[ $# -gt 1 || ( $# == 1 && "$1" != --dry && "$1" != --with-runtime ) ]]; then
+  echo "用法: ./build.sh [--dry | --with-runtime]" >&2
+  echo "默认和 --dry 只编译，不含 Python，用来快速检查。--with-runtime 构建可以直接使用的完整应用。" >&2
   exit 2
 fi
 
@@ -15,7 +16,7 @@ PY_DIR="$APP/Contents/Resources/py"
 mkdir -p "$APP/Contents/MacOS" "$PY_DIR/meeting_translate"
 
 swiftc -O -parse-as-library -swift-version 5 -target arm64-apple-macosx14.4 \
-  MeetingTranslate.swift Configuration.swift LiveRouting.swift Glossary.swift CaptionHistory.swift \
+  MeetingTranslate.swift Settings.swift Configuration.swift LiveRouting.swift Glossary.swift CaptionHistory.swift \
   -o "$APP/Contents/MacOS/$APP_NAME"
 
 cat >"$APP/Contents/Info.plist" <<PLIST
@@ -44,8 +45,9 @@ cat >"$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 cp -X LICENSE "$APP/Contents/Resources/"
-cp -X live_worker.py finalize.py "$PY_DIR/"
+cp -X live_worker.py finalize.py install_local.py requirements-local.txt "$PY_DIR/"
 cp -X meeting_translate/*.py meeting_translate/defaults.json "$PY_DIR/meeting_translate/"
+if [[ "${1:-}" == --with-runtime ]]; then ./runtime.sh "$APP/Contents/Resources/python"; fi
 plutil -lint "$APP/Contents/Info.plist" >&2
 codesign --sign "${MEETING_SIGN_ID:--}" --timestamp=none "$APP" >&2
 codesign --verify --strict "$APP" >&2

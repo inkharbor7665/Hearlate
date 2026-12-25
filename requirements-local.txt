@@ -1,0 +1,3 @@
+# 可选的本机识别，由 install_local.py 装到数据目录。
+mlx-whisper==0.4.3
+huggingface-hub>=0.24,<3

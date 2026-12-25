@@ -22,6 +22,15 @@ import AppKit
             v.cacheDisplay(in:v.bounds,to:bitmap)
             try bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:CommandLine.arguments[1]).appendingPathComponent(compact ? "精简字幕.png":"字幕预览.png"))
         }
+        let settings = SettingsWindow()
+        settings.build()
+        settings.view!.window!.appearance = NSAppearance(named:.aqua)
+        settings.view!.window!.backgroundColor = .windowBackgroundColor
+        // 连标题栏一起画出来
+        let frame = settings.view!.superview!
+        let bitmap = frame.bitmapImageRepForCachingDisplay(in:frame.bounds)!
+        frame.cacheDisplay(in:frame.bounds,to:bitmap)
+        try bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:CommandLine.arguments[1]).appendingPathComponent("设置.png"))
     }
 }
 #endif

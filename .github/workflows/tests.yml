@@ -38,16 +38,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - run: pip install 'numpy>=1.26,<3'
-      - name: 安装 FFmpeg
-        run: command -v ffmpeg && command -v ffprobe || brew install ffmpeg
       - name: Swift 与 Python 离线测试
-        run: MEETING_PYTHON="$(command -v python)" bash tests/run.sh
-      - name: 试构建
-        run: ./build.sh --dry
+        run: bash tests/run.sh
+      - name: 试构建完整应用
+        run: ./build.sh --with-runtime
 
   windows:
     runs-on: windows-latest

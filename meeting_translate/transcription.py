@@ -1,17 +1,19 @@
 """双声道分段转写，失败时仅补认对应音频。"""
 
 import concurrent.futures
+import json
 import os
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
 from . import audio as pcm
 from . import cloud, local, quality
 from .audio import SR
-from .config import describe
+from .config import UserError, atomic_json, describe
 from .config import report as log
 from .quality import fmt_time
 
@@ -31,6 +33,54 @@ class RecognitionState:
     failures: int = 0
     echo: list = field(default_factory=list)
     engines: set[str] = field(default_factory=set)
+
+
+class Recognized:
+    """云端已经认好的段落，存在录音目录里。整理失败后重来时只补没认成的段，不重复上传和计费。"""
+
+    def __init__(self, cfg, path, language):
+        self.file = Path(path).with_name("recognized.json")
+        self.scope = [Path(path).stem, cfg["stt_model"], language, *cloud.keyterms(cfg)]
+        try:
+            self.items = json.loads(self.file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.items = {}
+        if not isinstance(self.items, dict):
+            self.items = {}
+
+    def key(self, piece):
+        return json.dumps([*self.scope, *(round(t, 2) for t in piece)], ensure_ascii=False)
+
+    def get(self, piece):
+        return self.items.get(self.key(piece))
+
+    def save(self, piece, words):
+        self.items[self.key(piece)] = words
+        try:
+            atomic_json(self.file, self.items)
+        except OSError as e:
+            log(f"recognized pieces not saved: {describe(e)}")
+
+
+def unrecognizable(exc, others_ok):
+    """云端能连上，就是认不了这一段，重来也一样。标成听不清，不让它挡住整场会议。"""
+    if isinstance(exc, cloud.ServiceError):
+        return others_ok and exc.status in (400, 413, 422)
+    return isinstance(exc, (ValueError, TypeError, KeyError, IndexError))
+
+
+def cloud_failure(exc):
+    """没装本机识别时，把云端失败的原因说清楚。"""
+    status = getattr(exc, "status", None)
+    if isinstance(exc, cloud.MissingKeyError):
+        reason = "还没填 xAI 密钥，请在菜单「设置」里填好"
+    elif status == 429:
+        reason = "xAI 请求太频繁或额度用完，请稍后再试"
+    elif isinstance(exc, cloud.PermanentError):
+        reason = f"xAI 拒绝了请求（HTTP {status}），请在菜单「设置」里检查密钥"
+    else:
+        reason = "连不上 xAI，请检查网络"
+    return UserError(f"{reason}，再重新整理。已认好的部分不会重复上传")
 
 
 def transcribe_channel(cfg, path, language, speaker, status, state):
@@ -65,20 +115,29 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     log(f"{speaker}: {len(audio) / SR:.0f}s audio, {len(regions)} regions, {total:.0f}s speech")
     if not regions:
         return []
-    if cfg.get("final_asr", "xai") != "xai" or state.offline:
+    use_local = local.installed()
+    only_local = cfg.get("final_asr", "xai") != "xai"
+    if only_local and not use_local:
+        raise UserError("还没安装本机识别，请在菜单「设置」里安装，再重新整理")
+    if only_local or state.offline:
         state.engines.add("whisper")
         return whisper_regions(audio, regions, language, cfg, speaker, status, label)
 
     pieces = split_pieces(audio, regions)
     log(f"{speaker}: {len(pieces)} pieces for xAI")
-    results, failed = {}, []
-    done = 0
+    recognized = Recognized(cfg, path, language)
+    results = {i: words for i, p in enumerate(pieces) if (words := recognized.get(p)) is not None}
+    todo = [i for i in range(len(pieces)) if i not in results]
+    if results:
+        log(f"{speaker}: {len(results)} pieces already recognized")
+    failed, errors = [], {}
 
     guard = threading.Lock()
 
-    def piece_failed():
-        """一段彻底没认成。连着 GIVE_UP_AFTER 段都这样，才认定云端用不了，剩下的整场改用本机。"""
+    def piece_failed(i, exc):
+        """一段彻底没认成。连着 GIVE_UP_AFTER 段都这样，才认定云端用不了，剩下的不再等云端。"""
         with guard:
+            errors[i] = exc
             state.failures += 1
             if state.failures >= GIVE_UP_AFTER:
                 state.offline = True
@@ -101,10 +160,11 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
                 if n < tries and not isinstance(e, cloud.PermanentError):
                     time.sleep(RETRY_WAIT)
                     continue
-                piece_failed()
+                piece_failed(i, e)
                 return None
             with guard:
                 state.failures = 0
+                recognized.save(pieces[i], words)
             log(
                 f"xai stt {speaker} piece {i}: {b - a:.0f}s audio, {len(words)} words, took {time.time() - t:.1f}s"
             )
@@ -113,20 +173,28 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
             return words
 
     status.set("running", f"认{label}说的话 0%")
-    first = 0
-    if state.probe:
-        # 会议结束时云端就连不上：先拿一段试，不行就整场用本机，免得每段都等到超时
+    if state.probe and todo:
+        # 会议结束时云端就连不上：先拿一段试，不行就不再试别的段，免得每段都等到超时
         state.probe = False
-        words = work(0, timeout=PROBE_TIMEOUT, tries=1)
-        if words is None:
+        i = todo[0]
+        words = work(i, timeout=PROBE_TIMEOUT, tries=1)
+        if words is not None:
+            results[todo.pop(0)] = words
+        elif use_local:
             state.offline = True
             log("probe failed, using local recognition")
-            state.engines.add("whisper")
-            return whisper_regions(audio, regions, language, cfg, speaker, status, label + "（本机）")
-        results[0] = words
-        first = done = 1
+            if not results:
+                state.engines.add("whisper")
+                return whisper_regions(
+                    audio, regions, language, cfg, speaker, status, label + "（本机）"
+                )
+        elif unrecognizable(errors[i], bool(results)):
+            failed.append(todo.pop(0))
+        else:
+            raise cloud_failure(errors[i])
+    done = len(pieces) - len(todo)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futs = {pool.submit(work, i): i for i in range(first, len(pieces))}
+        futs = {pool.submit(work, i): i for i in todo}
         for fut in concurrent.futures.as_completed(futs):
             i = futs[fut]
             words = fut.result()
@@ -136,7 +204,13 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
                 results[i] = words
             done += 1
             status.set("running", f"认{label}说的话 {int(done / len(pieces) * 100)}%")
-    if state.offline:
+    if failed and not use_local:
+        for i in failed:
+            if not unrecognizable(errors.get(i), bool(results)):
+                raise cloud_failure(errors.get(i) or next(iter(errors.values())))
+        state.offline, state.failures = False, 0  # 云端是通的，另一路照常认
+        log(f"{speaker}: {len(failed)} pieces marked unclear")
+    elif state.offline:
         log("cloud unavailable, using local recognition for the rest")
 
     out = []
@@ -150,7 +224,18 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
             out.append({**s, "speaker": speaker})
     if results:
         state.engines.add("xai")
-    if failed:
+    if failed and not use_local:
+        out += [
+            {
+                "start": pieces[i][0],
+                "end": pieces[i][1],
+                "speaker": speaker,
+                "text": local.UNCLEAR,
+                "unclear": True,
+            }
+            for i in failed
+        ]
+    elif failed:
         # xAI 没认成的几段（多半是断网），用本机 whisper 补上
         state.engines.add("whisper")
         sub = [

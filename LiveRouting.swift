@@ -6,7 +6,7 @@ import Foundation
 final class LiveRouting {
     typealias SourceFactory = () -> CaptionSource
     let cloudFactory: SourceFactory?
-    let localFactory: SourceFactory
+    let localFactory: SourceFactory?   // 没装本机识别时为空，断线后只等云端重连
     let language: String
     var onEvent: (([String: Any]) -> Void)?
     var state = "正在准备"
@@ -17,6 +17,7 @@ final class LiveRouting {
     private var localReady = false
     private var stopped = false
     private var attempts = 0
+    private var rejected = false
     private var localFailures = 0
     private var origin = 0
     private var sequence = 0
@@ -26,21 +27,21 @@ final class LiveRouting {
     private var tail: [Float] = []
     private let limit = 16000 * 60
 
-    init(language: String, cloud: SourceFactory?, local: @escaping SourceFactory) {
+    init(language: String, cloud: SourceFactory?, local: SourceFactory?) {
         self.language = language
         cloudFactory = cloud
         localFactory = local
     }
 
     func start() {
-        state = cloudFactory == nil ? "本机预热" : "连接云端 · 本机预热"
+        state = [cloudFactory.map { _ in "连接云端" }, localFactory.map { _ in "本机预热" }].compactMap { $0 }.joined(separator: " · ")
         warm()
         if cloudFactory == nil { useLocal() } else { connect() }
     }
 
     private func warm() {
-        guard !stopped, local == nil, localFailures < 3 else { return }
-        let w = localFactory()
+        guard !stopped, local == nil, localFailures < 3, let make = localFactory else { return }
+        let w = make()
         local = w
         localReady = false
         w.onEvent = { [weak self, weak w] obj in
@@ -88,14 +89,17 @@ final class LiveRouting {
                 self.forward(obj)
             }
         }
-        w.onExit = { [weak self, weak w] _ in
+        w.onExit = { [weak self, weak w] code in
             guard let self, let w, self.cloud === w, !self.stopped else { return }
+            self.rejected = [400, 401, 402, 403].contains(code)
             self.cloud = nil
             self.cloudUnavailable = true
             if self.active === w { self.active = nil }
             self.useLocal()
             self.attempts += 1
-            let delay = min(60, 8 * (1 << min(3, self.attempts - 1)))
+            // 没有本机识别顶着时重连要快：断线期间只留最近一分钟的声音补听
+            let (first, most) = self.localFactory == nil ? (2, 20) : (8, 60)
+            let delay = min(most, first * (1 << min(4, self.attempts - 1)))
             DispatchQueue.main.asyncAfter(deadline: .now()+Double(delay)) { [weak self] in self?.connect() }
         }
         do { try w.start(language: language) }
@@ -103,7 +107,11 @@ final class LiveRouting {
     }
 
     private func useLocal() {
-        guard let w = local else { state = "识别不可用 · 录音继续"; return }
+        guard let w = local else {
+            state = localFactory != nil || cloudFactory == nil ? "识别不可用 · 录音继续"
+                : rejected ? "xAI 拒绝了密钥或余额不足 · 录音继续" : "云端断线，正在重连 · 录音继续"
+            return
+        }
         guard active !== w else { return }
         state = localReady ? "本机 Whisper" : "本机预热"
         switchTo(w)

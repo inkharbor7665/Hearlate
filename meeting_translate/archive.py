@@ -2,17 +2,19 @@
 
 import datetime as dt
 import html
-import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 
+import numpy as np
+
 from . import quality
-from .audio import SR, wav_samples
-from .config import app_dir, data_path, executable, output_dir
+from .audio import AFCONVERT, AFINFO, SR, wav_samples
+from .config import app_dir, data_path, output_dir
 from .quality import fmt_time
 
 LANG_NAMES = {"pt": "葡萄牙语", "en": "英语", "es": "西班牙语", "zh": "中文", "auto": "自动识别"}
@@ -71,7 +73,7 @@ def to_docx(html_text, path):
         raise RuntimeError("生成 Word 失败：" + r.stderr[:200])
 
 
-def write_outputs(cfg, meta, paras, summary, rec_dir, folder, duration):
+def write_outputs(meta, paras, summary, rec_dir, folder, duration):
     os.makedirs(folder, exist_ok=True)
     title = meta.get("name") or "会议"
     info = (
@@ -124,57 +126,48 @@ def write_outputs(cfg, meta, paras, summary, rec_dir, folder, duration):
 
     with open(os.path.join(folder, "会议回听.html"), "w", encoding="utf-8") as f:
         f.write(quality.playback(title, summary, paras, fmt_time))
-    export_audio(cfg, rec_dir, os.path.join(folder, "录音.m4a"))
+    export_audio(rec_dir, os.path.join(folder, "录音.m4a"))
 
 
-def export_audio(cfg, rec_dir, audio_out):
+def export_audio(rec_dir, audio_out):
+    """合成双声道 M4A：左声道麦克风，右声道系统声音。短的一路补静音，时间轴保持对齐。"""
     # 直接读取 AlignedWriter 固定格式的 PCM，绕过未正常关闭的 WAV 长度字段。
-    cmd = [executable(cfg["ffmpeg"]), "-nostdin", "-v", "error"]
-    lengths = []
+    tracks = []
     for filename in ("mic.wav", "system.wav"):
         path = os.path.join(rec_dir, filename)
         n = wav_samples(path) if os.path.isfile(path) and os.path.getsize(path) > 44 else 0
-        lengths.append(n)
-        if n:
-            cmd += ["-skip_initial_bytes", "44", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", path]
-        else:
-            cmd += ["-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono"]
-    n = max(lengths)
-    if n <= 0:
+        tracks.append(np.memmap(path, mode="r", dtype="<i2", offset=44, shape=(n,)) if n else [])
+    total = max(map(len, tracks))
+    if total <= 0:
         raise ValueError("两路均无录音")
-    chain = "".join(
-        f"[{i}:a]apad=whole_len={n},atrim=end_sample={n},aformat=channel_layouts=mono[c{i}];"
-        for i in range(2)
-    )
-    cmd += [
-        "-filter_complex",
-        chain + "[c0][c1]amerge=inputs=2[a]",
-        "-map",
-        "[a]",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "96k",
-        "-movflags",
-        "+faststart",
-        audio_out,
-    ]
-    subprocess.run(cmd, check=True, capture_output=True)
-    probe = subprocess.check_output(
-        [
-            executable(cfg["ffprobe"]),
-            "-v",
-            "error",
-            "-show_entries",
-            "stream=channels,duration",
-            "-of",
-            "json",
-            audio_out,
-        ]
-    )
-    stream = json.loads(probe)["streams"][0]
-    if stream["channels"] != 2 or abs(float(stream["duration"]) - n / SR) > 0.15:
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(audio_out), prefix=".audio-") as folder:
+        mixed = os.path.join(folder, "mixed.wav")
+        with wave.open(mixed, "wb") as w:
+            w.setparams((2, 2, SR, total, "NONE", "NONE"))
+            for pos in range(0, total, 60 * SR):  # 每次一分钟，长会议也不占内存
+                block = np.zeros((min(60 * SR, total - pos), 2), dtype="<i2")
+                for channel, track in enumerate(tracks):
+                    part = track[pos : pos + len(block)]
+                    block[: len(part), channel] = part
+                w.writeframes(block.tobytes())
+        subprocess.run(
+            [AFCONVERT, "-f", "m4af", "-d", "aac", "-b", "96000", mixed, audio_out],
+            check=True,
+            capture_output=True,
+        )
+    channels, seconds = audio_info(audio_out)
+    if channels != 2 or abs(seconds - total / SR) > 0.15:
         raise RuntimeError("录音校验失败，已保留原始录音")
+
+
+def audio_info(path):
+    """返回（声道数，秒数）。读不出来时报 ValueError。"""
+    out = subprocess.run([AFINFO, path], check=True, capture_output=True).stdout.decode(errors="replace")
+    channels = re.search(r"^Data format:\s+(\d+) ch,", out, re.M)
+    seconds = re.search(r"^estimated duration: ([\d.]+) sec", out, re.M)
+    if not channels or not seconds:
+        raise ValueError("读不出录音信息")
+    return int(channels[1]), float(seconds[1])
 
 
 def safe_name(s):
@@ -212,7 +205,7 @@ def publish(cfg, meta, paras, summary, directory, started, duration, status, *, 
         raise ValueError("存档目录不能放在本场临时录音目录内")
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=base, prefix=".meeting-") as stage:
-        write_outputs(cfg, meta, paras, summary, directory, stage, duration)
+        write_outputs(meta, paras, summary, directory, stage, duration)
         folder = reserve_folder(base, meta, started, status.folder)
         status.folder = str(folder)
         status.set("running", "保存已校验的文件")
