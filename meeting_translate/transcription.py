@@ -154,7 +154,7 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
     use_local = "whisper" if local.installed() else None
     if use_local is None and endpoint.api != "system" and system.ready(language):
         use_local = "system"  # 没装 Whisper 时，用 Mac 自带的顶上
-    if only_local or (state.offline and use_local):
+    if only_local:
         state.engines.add(use_local)
         return local_regions(use_local, audio, regions, language, cfg, speaker, status, label)
 
@@ -173,6 +173,9 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
     todo = [i for i in range(len(pieces)) if i not in results]
     if results:
         log(f"{speaker}: {len(results)} pieces already recognized")
+    elif state.offline and use_local:  # 有认好的就留着，只补缺的
+        state.engines.add(use_local)
+        return local_regions(use_local, audio, regions, language, cfg, speaker, status, label)
     failed, errors = [], {}
 
     guard = threading.Lock()

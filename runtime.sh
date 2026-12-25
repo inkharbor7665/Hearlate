@@ -18,7 +18,7 @@ ARCHIVE="$CACHE/$NAME"
 matches() { [[ "$(shasum -a 256 "$1" | cut -d' ' -f1)" == "$SHA256" ]]; }
 if [[ ! -f "$ARCHIVE" ]] || ! matches "$ARCHIVE"; then
   mkdir -p "$CACHE"
-  echo "下载 Python $VERSION（约 22 MB）" >&2
+  echo "下载 Python ${VERSION}（约 22 MB）" >&2
   PART="$(mktemp "$CACHE/download.XXXXXXXX")"
   trap 'rm -f "$PART"' EXIT
   if [[ -t 2 ]]; then SHOW=(--progress-bar); else SHOW=(-sS); fi

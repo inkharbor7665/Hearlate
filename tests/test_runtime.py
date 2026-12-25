@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,16 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from meeting_translate import archive, cloud, config, live, pipeline, translation  # noqa: E402
+
+
+class TestScripts(unittest.TestCase):
+    def test_variables_next_to_chinese_are_braced(self):
+        """系统自带的 bash 在非中文环境里，会把紧跟着的中文字节当成变量名的一部分。"""
+        files = [*ROOT.glob("*.sh"), *ROOT.glob("*/*.sh"), *ROOT.glob(".github/workflows/*.yml")]
+        self.assertGreater(len(files), 4)
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]", text), [], path)
 
 
 class TestRuntime(unittest.TestCase):

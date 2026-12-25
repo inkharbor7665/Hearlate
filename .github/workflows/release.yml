@@ -21,7 +21,7 @@ jobs:
         run: |
           version="$(sed -n 's/.*CFBundleShortVersionString<\/key><string>\([^<]*\)<.*/\1/p' build.sh)"
           test "$GITHUB_REF_NAME" = "v$version"
-          grep -q "^## $version（" CHANGELOG.md
+          grep -q "^## ${version}（" CHANGELOG.md
       - run: ./package.sh
       - name: 从 DMG 取出应用，只用自带的 Python 跑离线测试
         run: |

@@ -374,6 +374,18 @@ class TestCloudPieces(unittest.TestCase):
         self.run_channel()  # 另一路不再等云端
         self.assertEqual(len(self.calls), before)
 
+    def test_going_offline_keeps_pieces_already_recognized(self):
+        """第一次认好两段，其中一段云端说没有字。重来时另一路先断了网，也只补没认成的那段。"""
+        self.has_local = False
+        self.plan = {1: [[]], 2: [TimeoutError(), TimeoutError()]}
+        with self.assertRaises(config.UserError):
+            self.run_channel()
+        self.has_local, self.state, self.calls = True, stt.RecognitionState(offline=True), []
+        out = self.run_channel()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.local_regions(), [(1.0, 3.0)])
+        self.assertEqual([(s["start"], s["text"]) for s in out], [(1.0, "local"), (3.0, "olá.")])
+
     def test_no_speech_is_left_blank(self):
         self.plan = {2: [[]]}
         out = self.run_channel()

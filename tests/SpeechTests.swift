@@ -648,6 +648,18 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         t.localHosts = ["127.0.0.1", "localhost"]   // 本机模型不用遮
         _ = try await t.translate("打13800138000", context: []) { _ in }
         precondition(asked(1).contains("13800138000"))
+        // 会议背景和词库也在提示词里，一样要遮。同一个号码用同一个代号，编号从邮箱开始
+        for api in ["openai", "anthropic"] {
+            let reply = try HTTPServer([api == "openai" ? HTTPServer.openAI("PHONE_2") : HTTPServer.status(500)])
+            let all = LiveTranslator(services: [service("m", reply.url, api: api)], target: "English", meeting: "联系人电话 13800138000")
+            all.glossary = "b@example.com"
+            all.hideNumbers = true
+            all.localHosts = []
+            let text = try? await all.translate("打13800138000", context: []) { _ in }
+            precondition(text == (api == "openai" ? "13800138000" : nil))
+            let sent = String(data: try JSONSerialization.data(withJSONObject: reply.requests[0].body), encoding: .utf8)!
+            precondition(!sent.contains("13800138000") && !sent.contains("b@example.com") && sent.contains("PHONE_") && sent.contains("EMAIL_"), sent)
+        }
         print("PASS number masking")
     }
 

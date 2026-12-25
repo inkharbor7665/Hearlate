@@ -137,9 +137,12 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
         guard let url = URL(string: e.baseURL + (anthropic ? "/messages" : "/chat/completions")) else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        var mask = NumberMask()
-        let hide = hideNumbers && !localHosts.contains(url.host ?? "")
-        let before = hide ? context.map { mask.hide($0) } : context, sent = hide ? mask.hide(source) : source
+        var mask = NumberMask(), sent = body(e, source, context, plain: plain)
+        if hideNumbers, !localHosts.contains(url.host ?? "") {
+            // 整份提示词都要遮：会议背景和词库里也可能有号码
+            if let system = sent["system"] as? String { sent["system"] = mask.hide(system) }
+            sent["messages"] = (sent["messages"] as? [[String: String]])?.map { $0.merging(["content": mask.hide($0["content"] ?? "")]) { $1 } }
+        }
         // 本机模型第一次要先载入，给它多点时间
         request.timeoutInterval = url.scheme == "http" ? 30 : 6
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -149,7 +152,7 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
         } else if !service.key.isEmpty {
             request.setValue("Bearer " + service.key, forHTTPHeaderField: "Authorization")
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body(e, sent, before, plain: plain))
+        request.httpBody = try JSONSerialization.data(withJSONObject: sent)
 
         let (bytes, response) = try await session.bytes(for: request, delegate: self)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
