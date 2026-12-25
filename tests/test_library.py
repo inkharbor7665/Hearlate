@@ -35,6 +35,7 @@ from meeting_translate import (  # noqa: E402
     library,
     mcp,
     notes,
+    pipeline,
     push,
     quality,
     records,
@@ -384,6 +385,20 @@ class TestImport(Case):
         self.assertEqual(list(usage["tokens"].values()), [{"input": 200, "output": 14}])
         (heard,) = usage["audio_seconds"].values()
         self.assertGreater(heard, 1)
+
+        # 刚放好录音就被强制退出：再整理时仍然更新原来那场，不会多出一场一样的
+        waiting = set(self.home.glob("录制中/*"))
+        move = Path.rename
+
+        def killed(path, target):
+            move(path, target)
+            raise KeyboardInterrupt
+
+        with patch.object(Path, "rename", killed), self.assertRaises(KeyboardInterrupt):
+            library.redo(folder, "en")
+        (left,) = set(self.home.glob("录制中/*")) - waiting
+        self.assertEqual(pipeline.main(str(left)), 0)
+        self.assertEqual([f for f, _ in records.every()], [folder.resolve()])
 
     def test_import_a_folder(self):
         source = self.home / "录音"

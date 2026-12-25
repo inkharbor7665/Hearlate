@@ -258,10 +258,7 @@ def redo(folder, language="", listen=None):
         }
         (ready / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         notes.write(ready, meeting.get("notes", []))
-        directory = _place(ready, "重新识别")
-    status = pipeline.Status(directory)
-    status.folder = str(folder)
-    status.set("running", "准备中")
+        directory = _place(ready, "重新识别", folder)
     code, status = _organize(directory, listen)
     if code != 0:
         raise UserError(status["message"] + "。原来的记录没有改动")
@@ -296,8 +293,8 @@ def _split_stereo(source, left, right):
                         w.writeframes(both[:, channel].tobytes())
 
 
-def _place(ready, label):
-    """放进录音目录，撞名时加编号。"""
+def _place(ready, label, folder=None):
+    """放进录音目录，撞名时加编号。folder 是要更新的存档，新会议不填。"""
     base = config.app_dir() / "录制中"
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     stem = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{label}"
@@ -305,6 +302,10 @@ def _place(ready, label):
     while directory.exists():
         index += 1
         directory = base / f"{stem}{index}"
+    if folder:  # 要先写。放好录音才写的话，正好断在中间，再整理时会多出一场一样的会议
+        status = pipeline.Status(directory)
+        status.folder = str(folder)
+        status.set("running", "准备中")
     ready.rename(directory)
     return directory
 
