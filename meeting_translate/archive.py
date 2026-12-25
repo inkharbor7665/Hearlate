@@ -17,7 +17,7 @@ import numpy as np
 
 from . import exports, notes, playback, providers, quality, records
 from .audio import AFCONVERT, AFINFO, SR, wav_samples
-from .config import app_dir, data_path, describe, load_config, output_dir
+from .config import app_dir, data_path, describe, load_config, output_dir, workspace
 from .config import report as log
 from .quality import fmt_time
 
@@ -161,7 +161,7 @@ def write_outputs(meta, paras, summary, rec_dir, folder, duration, started, form
 def rewrite(folder, meeting, formats=()):
     """改名、换纪要或换译文后重新生成文件。先在旁边写好再替换，中途失败不影响原来的。"""
     folder = Path(folder)
-    with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".meeting-") as stage:
+    with workspace(folder.parent, "meeting") as stage:
         write_documents(meeting, stage, formats)
         copy_note(folder, meeting)
         written = data.stat().st_mtime if (data := folder / records.DATA).is_file() else None
@@ -284,7 +284,7 @@ def publish(cfg, meta, paras, summary, directory, started, duration, status, *, 
     if base.resolve().is_relative_to(directory.resolve()):
         raise ValueError("存档目录不能放在本场临时录音目录内")
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=base, prefix=".meeting-") as stage:
+    with workspace(base, "meeting") as stage:
         write_outputs(meta, paras, summary, directory, stage, duration, started, cfg.get("exports", ()))
         folder = reserve_folder(base, meta, started, status.folder)
         status.folder = str(folder)

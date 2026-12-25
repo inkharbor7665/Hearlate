@@ -228,7 +228,7 @@ def redo(folder, language="", listen=None):
     if "source" not in meeting and any(p["speaker"].startswith("发言人") for p in meeting["paragraphs"]):
         source = "import"  # 以前的存档没记来源，那时只有导入的文件叫「发言人」
     imported = source == "import"
-    with tempfile.TemporaryDirectory(dir=config.app_dir(), prefix=".redo-") as stage:
+    with config.workspace(config.app_dir(), "redo") as stage:
         if listen:
             listen("running", "读取录音")
         raw, ready = Path(stage, "raw.wav"), Path(stage, "meeting")
@@ -442,7 +442,7 @@ def import_file(source, name="", language="", listen=None):
     started = dt.datetime.fromtimestamp(source.stat().st_mtime).astimezone()
     config.app_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
     # 先在旁边转换，成功后才放进录音目录，免得留下打不开的半成品
-    with tempfile.TemporaryDirectory(dir=config.app_dir(), prefix=".import-") as stage:
+    with config.workspace(config.app_dir(), "import") as stage:
         if listen:
             listen("running", "读取文件")
         _to_wav(source, Path(stage, "raw.wav"))

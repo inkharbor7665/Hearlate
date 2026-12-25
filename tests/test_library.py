@@ -597,6 +597,46 @@ class TestStorage(Case):
         self.assertEqual(self.cli("storage")[1][-1]["meetings"], [])
 
 
+class TestLeftovers(Case):
+    def test_only_abandoned_folders_are_cleared(self):
+        folder = self.meeting()
+        base = folder.parent
+        old = dt.datetime.now().timestamp() - 7200
+
+        def make(name, age=old):
+            path = base / name
+            path.mkdir()
+            (path / "会议数据.json").write_text("{}")
+            os.utime(path, (age, age))
+            return path
+
+        gone = [make(".meeting-abcd1234"), make(".redo-abcd_234"), make(".import-abcd1234")]
+        kept = [make(".meeting-notes"), make("meeting-abcd1234"), make(".meeting-new12345", old + 7000)]
+        outside = self.home / "别处"
+        outside.mkdir()
+        (outside / "重要.txt").write_text("x")
+        link = base / ".meeting-link1234"
+        link.symlink_to(outside)
+        os.utime(link, (old, old), follow_symlinks=False)
+        busy = make(".meeting-busy1234")
+        code = (
+            "import fcntl,os,sys;h=os.open(sys.argv[1],0);fcntl.flock(h,2);print(1,flush=True);input()"
+        )
+        with subprocess.Popen(
+            [sys.executable, "-c", code, str(busy)], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        ) as other:
+            other.stdout.readline()
+            library.rename(folder, name="新名字")  # 随便做一件要写文件的事
+            self.assertFalse(any(p.exists() for p in gone))
+            self.assertTrue(all((p / "会议数据.json").exists() for p in [*kept, busy]))
+            self.assertEqual((outside / "重要.txt").read_text(), "x")
+            other.kill()  # 占着的程序死了，锁就松开
+        library.rename(folder, name="再改一次")
+        self.assertFalse(busy.exists())
+        names = {p.name for p in base.iterdir()} - {p.name for p in kept} - {link.name}
+        self.assertEqual(names, {folder.name})  # 自己用的也删干净了
+
+
 class TestTimeZones(Case):
     def test_order_and_days_after_travelling(self):
         """每场会议存的是当时所在地的时间。换了时区以后，先后和天数仍要算对。"""

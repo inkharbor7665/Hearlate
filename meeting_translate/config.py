@@ -1,7 +1,11 @@
 """Swift 和 Python 共用 defaults.json。路径相对于独立的数据目录解析。"""
 
+import contextlib
+import fcntl
 import json
 import os
+import re
+import shutil
 import sys
 import tempfile
 import time
@@ -111,3 +115,43 @@ def atomic_json(path, data):
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- 临时文件夹
+
+_LEFTOVER = re.compile(r"\.(meeting|redo|import)-[a-z0-9_]{8}")
+
+
+@contextlib.contextmanager
+def workspace(parent, kind):
+    """在 parent 里开一个临时文件夹，用完就删。kind 是 meeting、redo 或 import。
+
+    里面有会议文字，可能还有录音。中途断电或被强制退出时来不及删，所以每次开工先清掉以前留下的。
+    """
+    clear_leftovers(parent)
+    with tempfile.TemporaryDirectory(dir=parent, prefix=f".{kind}-") as folder:
+        handle = os.open(folder, os.O_RDONLY)
+        try:
+            with contextlib.suppress(OSError):  # 有的网络盘不支持加锁
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            yield folder
+        finally:
+            os.close(handle)
+
+
+def clear_leftovers(parent, age=3600):
+    """只删自己开的临时文件夹：名字对得上、放了一小时以上，而且没有程序占着。"""
+    for folder in Path(parent).iterdir():
+        try:
+            if not _LEFTOVER.fullmatch(folder.name) or folder.is_symlink() or not folder.is_dir():
+                continue
+            if time.time() - folder.stat().st_mtime < age:
+                continue
+            handle = os.open(folder, os.O_RDONLY)
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # 占着的会在这里报错
+                shutil.rmtree(folder)
+            finally:
+                os.close(handle)
+        except OSError as exc:
+            log("app", f"leftover not removed: {describe(exc)}")
