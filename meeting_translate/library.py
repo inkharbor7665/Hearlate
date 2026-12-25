@@ -495,7 +495,7 @@ def import_many(paths, language="", listen=None):
             files.append(path)
     if not files:
         raise UserError("这里面没有录音或视频")
-    done = {(m["original"], m["started"]) for _, m in records.every() if m.get("original")}
+    done = {(m["original"], records.when(m["started"])) for _, m in records.every() if m.get("original")}
     results, files = [], list(dict.fromkeys(files))
     for number, file in enumerate(files, 1):
         prefix = f"第 {number} 个，共 {len(files)} 个："
@@ -508,8 +508,7 @@ def import_many(paths, language="", listen=None):
         results.append(entry)
         try:
             if file.is_file():
-                started = dt.datetime.fromtimestamp(file.stat().st_mtime).astimezone()
-                if (file.name, started.isoformat(timespec="seconds")) in done:
+                if (file.name, float(int(file.stat().st_mtime))) in done:
                     entry["note"] = "以前导入过，跳过了"
                     continue
             entry["folder"], entry["note"] = import_file(file, "", language, tell)
@@ -545,8 +544,8 @@ def drop_audio(folders=(), days=0):
     if bool(folders) == bool(days):
         raise UserError("请选要清理的会议，或者写明清理多少天以前的")
     if days:
-        before = (dt.datetime.now().astimezone() - dt.timedelta(days=days)).isoformat()
-        chosen = [folder for folder, m in records.every() if m["started"] and m["started"] < before]
+        before = records.days_ago(days)  # 没有时间的不算旧的，不动
+        chosen = [folder for folder, m in records.every() if 0 < records.when(m["started"]) < before]
     else:
         chosen = [records.locate(folder) for folder in folders]
     cfg = config.load_config()

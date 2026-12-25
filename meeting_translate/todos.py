@@ -3,7 +3,6 @@
 旧纪要没有方框，按小节标题认；勾的时候补上方框。
 """
 
-import datetime as dt
 import hashlib
 import re
 
@@ -58,10 +57,10 @@ def of(meeting):
 
 def every(days=0, include_done=False):
     """全部会议的待办，新的会议在前。days 为 0 表示不限时间。"""
-    since = (dt.datetime.now().astimezone() - dt.timedelta(days=days)).isoformat() if days else ""
+    since = records.days_ago(days)
     out = []
     for folder, meeting in records.every():
-        if days and meeting["started"] < since:
+        if days and records.when(meeting["started"]) < since:
             continue
         head = {"folder": str(folder), "name": meeting["name"] or folder.name}
         head["started"] = meeting["started"]

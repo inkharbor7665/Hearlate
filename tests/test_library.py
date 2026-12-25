@@ -597,6 +597,38 @@ class TestStorage(Case):
         self.assertEqual(self.cli("storage")[1][-1]["meetings"], [])
 
 
+class TestTimeZones(Case):
+    def test_order_and_days_after_travelling(self):
+        """每场会议存的是当时所在地的时间。换了时区以后，先后和天数仍要算对。"""
+        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        shanghai, brazil = (dt.timezone(dt.timedelta(hours=h)) for h in (8, -3))
+        early, late = self.meeting("在上海", day=1), self.meeting("在圣保罗", day=2)
+        for folder, ago, zone in ((early, 26, shanghai), (late, 22, brazil)):
+            started = (now - dt.timedelta(hours=ago)).astimezone(zone).isoformat()
+            summary = "## 待办\n- [ ] 发报价"
+            records.save(folder, {**records.load(folder), "started": started, "summary": summary})
+        self.assertEqual([m["name"] for _, m in records.every()], ["在圣保罗", "在上海"])
+        self.assertEqual({t["name"] for t in todos.every(1)}, {"在圣保罗"})
+        self.assertEqual([m["name"] for _, m in assistant._recent(1)], ["在圣保罗"])
+        self.configure(trash_dir=str(self.home / "trash"))
+        for folder in (early, late):
+            (folder / "录音.m4a").write_bytes(b"a")
+        records.save(late, {**records.load(late), "started": ""})  # 不知道时间的不能当成旧的
+        self.assertEqual(library.drop_audio(days=1)["folders"], [str(early)])
+
+    def test_import_is_recognised_in_another_time_zone(self):
+        source = self.home / "录音"
+        source.mkdir()
+        (source / "a.m4a").write_bytes(b"x")
+        when = dt.datetime.fromtimestamp(
+            int((source / "a.m4a").stat().st_mtime), dt.timezone(dt.timedelta(hours=-3))
+        )
+        folder = self.meeting("以前的")
+        records.save(folder, {**records.load(folder), "original": "a.m4a", "started": when.isoformat()})
+        with patch.object(library, "import_file", side_effect=AssertionError("不该再导入")):
+            self.assertIn("以前导入过", library.import_many([source])[0]["note"])
+
+
 class TestChapters(Case):
     def test_only_real_times_in_order(self):
         folder = self.meeting()

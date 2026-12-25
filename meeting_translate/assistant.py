@@ -92,8 +92,9 @@ def _chat(cfg, role, system, user, **settings):
 def _recent(days):
     found = [(folder, records.shown(m)) for folder, m in records.every()]
     if days:
-        since = (dt.datetime.now().astimezone() - dt.timedelta(days=days)).isoformat()
-        found = [(folder, m) for folder, m in found if m["started"] >= since[:19]]
+        found = [
+            (folder, m) for folder, m in found if records.when(m["started"]) >= records.days_ago(days)
+        ]
     if not found:
         raise UserError("这段时间没有会议记录" if days else "还没有会议记录")
     return found

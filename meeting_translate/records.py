@@ -5,10 +5,12 @@
 """
 
 import contextlib
+import datetime as dt
 import fcntl
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from . import notes, quality
@@ -152,6 +154,18 @@ def brief(folder, meeting):
     }
 
 
+def when(started):
+    """开始时间换成秒数再比。每场会议存的是当时所在时区的时间，人换了时区以后不能直接按文字比。"""
+    try:
+        return dt.datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return 0.0  # 很早的存档可能没有时间
+
+
+def days_ago(days):
+    return time.time() - days * 86400
+
+
 def every():
     """列出全部存档，新的在前。读不出来的跳过，不让一份坏文件挡住整个列表。"""
     base = output_dir(load_config())
@@ -164,7 +178,7 @@ def every():
                 found.append((folder.resolve(), load(folder)))
             except (OSError, ValueError, KeyError, IndexError, TypeError):
                 continue
-    return sorted(found, key=lambda item: item[1]["started"], reverse=True)
+    return sorted(found, key=lambda item: when(item[1]["started"]), reverse=True)
 
 
 def search(query, limit=100):
