@@ -195,6 +195,8 @@ Se você já tiver um modelo MLX Whisper em disco, aponte `whisper_model` para o
 
 - **Não abre / desenvolvedor não verificado:** Siga o passo 3 de [Instalar no macOS](#instalar-no-macos). Se «Abrir Mesmo Assim» não aparecer, dê um duplo clique no app uma vez e volte em Privacidade e Segurança.
 - **Nenhuma legenda aparece:** Abra 「开会前检查」 na tela de iniciar reunião, use 「试音」 (Teste de som) para confirmar que o áudio do sistema está chegando e confira o idioma da reunião. Se trocou de provedor, clique em 「测试」 em 「设置… → 服务」.
+- **Aviso de que o áudio não está sendo salvo:** O disco está cheio ou não aceita gravação. A gravação continua sozinha quando você libera espaço; o trecho que não foi salvo fica em silêncio e não pode ser recuperado.
+- **Aviso de que o microfone não está conectado:** O Hearlate reconecta automaticamente. Se não conseguir, escolha outro microfone em **Ajustes do Sistema → Som → Entrada**.
 - **Falha ao instalar reconhecimento local:** Verifique internet e espaço livre e clique em 「安装」 novamente (o download parcial é reaproveitado). Veja detalhes em `Logs/local-install.log`.
 - **Falha no processamento pós-reunião:** Confira `Logs/finalize.log`, `status/` e `录制中/` sem apagar a gravação. Respostas explicitamente vazias permanecem em branco; timeouts ou tempos ausentes são tentados novamente (com fallback local se instalado). Erros de rede ou chave pausam o processo para que a nova tentativa complete apenas o que faltou.
 - **Consultar códigos de erro:** Erros pós-reunião ficam em `Logs/finalize.log`; erros ao vivo ficam em `Logs/app.log`. Os logs registram apenas tipo e código do erro, nunca o corpo das respostas.
@@ -256,7 +258,7 @@ Relatos de bugs, melhorias de documentação e pull requests são bem-vindos. Le
 | `LiveSpeech.swift`, `LiveWorker.swift`, `LiveRouting.swift`, `LiveTranslate.swift` | Reconhecimento ao vivo em nuvem e local, reconexão e tradução ao vivo |
 | `Privacy.swift` | Ocultação de números sensíveis antes da tradução em nuvem |
 | `Sentences.swift`, `Glossary.swift`, `MeetingNotes.swift` | Quebra de frases, mesclagem de glossários, anotações e marcações |
-| `CaptionWatch.swift`, `AudioClip.swift` | Detecção de silêncio/idioma incorreto e recorte de áudio |
+| `CaptionWatch.swift`, `RecordingWatch.swift`, `AudioClip.swift` | Detecção de falta de texto ou idioma errado, áudio não salvo ou microfone desconectado; recorte de trechos de áudio |
 | `MeetingDetector.swift`, `MeetingCalendar.swift`, `TodoReminders.swift`, `HotKey.swift` | Detecção de apps de reunião, Calendário, Lembretes e atalhos globais |
 | `system-speech/` | Binário auxiliar para o reconhecimento nativo da Apple |
 | `runtime.sh`, `package.sh`, `install_local.py` | Empacotamento do Python, DMG e instalador do Whisper local |

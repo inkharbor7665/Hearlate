@@ -19,8 +19,7 @@ enum MeetingNotes {
         guard let handle = FileHandle(forWritingAtPath: path) else { return false }
         defer { try? handle.close() }
         do {
-            try handle.seekToEnd()
-            try handle.write(contentsOf: line)
+            try handle.append(line)
             return true
         } catch { return false }
     }
