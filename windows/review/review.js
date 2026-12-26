@@ -4,16 +4,166 @@ const handler = window.webkit?.messageHandlers?.review;
 const request = (op, id, extra = {}) =>
   handler ? handler.postMessage({ op, id, ...extra }) : window.review({ op, id, ...extra });
 const demo = !handler && !window.review;
+const isWeb = /^https?:$/.test(location.protocol);
+const queryLang = new URLSearchParams(location.search).get('lang')?.toLowerCase();
+let uiLang =
+  demo && (queryLang === 'en' || (!queryLang && isWeb && !/^zh/i.test(navigator.language || '')))
+    ? 'en'
+    : 'zh';
+
+const I18N = {
+  zh: {
+    htmlLang: 'zh-CN',
+    title: 'Hearlate · 商务核对',
+    modeDemo: '示例会议',
+    modeReview: '商务核对',
+    scopeDemo: '本机体验 · 不保存',
+    scopeReview: '本机核对 · 不上传',
+    switchText: 'EN',
+    switchAria: 'Switch demo interface to English',
+    labelMain: '本次会议',
+    labelOther: '对比另一场',
+    noCompare: '不对比',
+    pair: '葡萄牙语 → 简体中文',
+    play: '播放示例',
+    pause: '暂停',
+    resume: '继续播放',
+    replay: '重新播放',
+    prev: '上一句',
+    next: '下一句',
+    tip: '虚构双语对话，纪要和待办由本机规则提取。无需密钥或录音权限。搜「运费」或点时间重听。',
+    stop: '暂停回听',
+    tabsAria: '会议内容',
+    findAria: '搜索所选会议',
+    findText: '搜索所选会议的原文和译文',
+    findTab: (label) => '搜索所选会议的' + label,
+    labelOnly: '只看待核对',
+    footnote: '分类和数字比对由本机规则完成，可能有遗漏。点时间回听，核实发言人、价格和承诺。',
+    download: '下载应用',
+    tabs: {
+      all: '全文',
+      报价与数量: '报价与数量',
+      付款条件: '付款条件',
+      交期与承诺: '交期与承诺',
+      summary: '纪要',
+      todos: '待办',
+    },
+    lineAria: (n, t) => '播放第 ' + n + ' 句，' + t,
+    voiceSilent: '未检测到本机语音，播放字幕',
+    voiceTranslated: '本机朗读译文',
+    voiceOriginal: '本机朗读葡语原句',
+    replayTitle: (name) => '回听 ' + name,
+    unverifiedTime: '〔时间待核实〕',
+    emptyTodos: '没有匹配的待办',
+    emptyOther: '没有匹配的内容',
+    loading: '正在读取…',
+    result: (meetings, items, openTodos) =>
+      meetings +
+      ' 场会议 · ' +
+      items +
+      ' 条' +
+      (openTodos != null ? ' · ' + openTodos + ' 项未完成' : ''),
+    errAudio: '录音不可用。可以对照下方原句核实。',
+    errTodo: '保存待办失败，请重新打开这场会议。',
+    errRead: '无法读取记录，请确认会议文件仍在原位置。',
+    errEmpty: '没有已整理的会议。',
+    errInit: '无法载入会议。请关闭后重试。',
+    warnings: {
+      翻译待补: '翻译待补',
+      '核对数字、单位或币种': '核对数字、单位或币种',
+      核对数字对应项目: '核对数字对应项目',
+    },
+  },
+  en: {
+    htmlLang: 'en',
+    title: 'Hearlate · Interactive Demo',
+    modeDemo: 'Demo',
+    modeReview: 'Business Review',
+    scopeDemo: 'Runs locally · Not saved',
+    scopeReview: 'Local check · No upload',
+    switchText: '中文',
+    switchAria: '切换到简体中文界面',
+    labelMain: 'Current meeting',
+    labelOther: 'Compare with',
+    noCompare: 'No comparison',
+    pair: 'Portuguese → English',
+    play: 'Play demo',
+    pause: 'Pause',
+    resume: 'Resume',
+    replay: 'Replay',
+    prev: 'Prev',
+    next: 'Next',
+    tip: 'Fictional bilingual dialogue; minutes and tasks extracted by local rules. No API key or microphone needed. Search "freight" or click a timestamp.',
+    stop: 'Pause playback',
+    tabsAria: 'Meeting sections',
+    findAria: 'Search selected meetings',
+    findText: 'Search source & translation across selected meetings',
+    findTab: (label) => 'Search ' + label.toLowerCase(),
+    labelOnly: 'Flagged only',
+    footnote:
+      'Categories and number checks run locally via deterministic rules and may miss edge cases. Click a timestamp to verify speakers, prices, and commitments.',
+    download: 'Download app',
+    tabs: {
+      all: 'All',
+      报价与数量: 'Prices & Qty',
+      付款条件: 'Payment terms',
+      交期与承诺: 'Delivery & Tasks',
+      summary: 'Minutes',
+      todos: 'Tasks',
+    },
+    lineAria: (n, t) => 'Play line ' + n + ', ' + t,
+    voiceSilent: 'No local voice found; showing captions',
+    voiceTranslated: 'Local voice: English',
+    voiceOriginal: 'Local voice: Portuguese',
+    replayTitle: (name) => 'Play from ' + name,
+    unverifiedTime: '[unverified time]',
+    emptyTodos: 'No matching tasks',
+    emptyOther: 'No matching items',
+    loading: 'Loading…',
+    result: (meetings, items, openTodos) =>
+      meetings +
+      (meetings === 1 ? ' meeting' : ' meetings') +
+      ' · ' +
+      items +
+      (items === 1 ? ' item' : ' items') +
+      (openTodos != null ? ' · ' + openTodos + ' open' : ''),
+    errAudio: 'Audio unavailable. Check the original transcript below.',
+    errTodo: 'Failed to save task status. Please reopen this meeting.',
+    errRead: 'Unable to read meeting files.',
+    errEmpty: 'No processed meetings found.',
+    errInit: 'Unable to load meetings. Please close and try again.',
+    warnings: {
+      翻译待补: 'Translation pending',
+      '核对数字、单位或币种': 'Check numbers, units, or currency',
+      核对数字对应项目: 'Check number-to-item mapping',
+    },
+  },
+};
+
+const tr = () => I18N[uiLang];
+const meetingName = (m) => (uiLang === 'en' && m.nameEn ? m.nameEn : m.name);
+const speakerName = (r) => (uiLang === 'en' && r.whoEn ? r.whoEn : r.who);
+const translatedText = (r) => (uiLang === 'en' && r.en ? r.en : r.zh);
+const summaryText = (m) => (uiLang === 'en' && m.summaryEn != null ? m.summaryEn : m.summary);
+const todoText = (item) => (uiLang === 'en' && item.textEn ? item.textEn : item.text);
+const rowWarning = (row) => {
+  const raw =
+    uiLang === 'en' && demo ? Trade.warning({ text: row.text, zh: translatedText(row) }) : Trade.warning(row);
+  return (raw && tr().warnings[raw]) || raw;
+};
+
 const audio = new Audio();
 let catalog = [],
   shown = [],
-  tab = '全文',
+  tab = 'all',
   generation = 0,
   turn = 0,
   timer,
   run = 0,
-  playing = false,
+  playState = 'idle',
+  voiceMode = '',
   current;
+
 const stamp = (t) =>
   [...(t >= 3600 ? [Math.floor(t / 3600)] : []), Math.floor(t / 60) % 60, Math.floor(t % 60)]
     .map((n) => String(n).padStart(2, '0'))
@@ -33,10 +183,59 @@ function report(msg = '') {
   by('error').hidden = !msg;
   by('error').textContent = msg;
 }
+function updatePlayButton() {
+  const t = tr();
+  by('play').textContent =
+    playState === 'playing'
+      ? t.pause
+      : playState === 'paused'
+        ? t.resume
+        : playState === 'ended'
+          ? t.replay
+          : t.play;
+}
+function updateVoiceLabel() {
+  const t = tr();
+  by('voice').textContent =
+    voiceMode === 'silent'
+      ? t.voiceSilent
+      : voiceMode === 'translated'
+        ? t.voiceTranslated
+        : voiceMode === 'original'
+          ? t.voiceOriginal
+          : '';
+}
+function applyChrome() {
+  const t = tr();
+  document.documentElement.lang = t.htmlLang;
+  document.title = t.title;
+  by('mode').textContent = demo ? t.modeDemo : t.modeReview;
+  by('scope').textContent = demo ? t.scopeDemo : t.scopeReview;
+  if (demo) {
+    by('switch-lang').hidden = false;
+    by('switch-lang').textContent = t.switchText;
+    by('switch-lang').setAttribute('aria-label', t.switchAria);
+  }
+  by('label-main').textContent = t.labelMain;
+  by('label-other').textContent = t.labelOther;
+  by('lang').textContent = t.pair;
+  by('prev').textContent = t.prev;
+  by('next').textContent = t.next;
+  by('demo-tip').textContent = t.tip;
+  by('stop').textContent = t.stop;
+  by('tabs').setAttribute('aria-label', t.tabsAria);
+  by('find').setAttribute('aria-label', t.findAria);
+  by('label-only').textContent = t.labelOnly;
+  by('footnote').textContent = t.footnote;
+  by('download-link').textContent = t.download;
+  by('web-links').hidden = !(demo && isWeb);
+  updatePlayButton();
+  updateVoiceLabel();
+}
 function highlight(text, cls) {
   const p = node('p', null, cls);
   for (const piece of text.split(
-    /((?:R\$|US\$|USD|EUR|BRL|€)?\s*\d+(?:[.,/-]\d+)*(?:\s*(?:吨|公斤|美元|雷亚尔|件|箱|日|月|kg|%|％))?)/gi,
+    /((?:R\$|US\$|USD|EUR|BRL|€)?\s*\d+(?:[.,/-]\d+)*(?:\s*(?:吨|公斤|美元|雷亚尔|件|箱|日|月|%|％|(?:toneladas?|tons?|kg)\b))?)/gi,
   )) {
     p.append(/\d/.test(piece) ? node('mark', piece) : piece);
   }
@@ -45,9 +244,9 @@ function highlight(text, cls) {
 function pause() {
   clearTimeout(timer);
   run++;
-  playing = false;
+  if (playState === 'playing') playState = 'paused';
   if (demo) window.speechSynthesis?.cancel();
-  by('play').textContent = '继续播放';
+  updatePlayButton();
   audio.pause();
   if (handler && !by('recording').hidden) request('stop', '').catch(() => {});
   by('recording').hidden = true;
@@ -57,15 +256,15 @@ function caption(i) {
     row = m.rows[i];
   turn = i;
   by('original').textContent = row.text;
-  by('caption').textContent = row.zh;
-  by('speaker').textContent = row.who + ' · ' + m.name;
+  by('caption').textContent = translatedText(row);
+  by('speaker').textContent = speakerName(row) + ' · ' + meetingName(m);
   by('clock').textContent = stamp(row.s);
   by('prev').disabled = i === 0;
   by('next').disabled = i === m.rows.length - 1;
   by('timeline').replaceChildren(
     ...m.rows.map((r, n) => {
       const b = action('', () => play(m, n), n <= i ? 'past' : '');
-      b.setAttribute('aria-label', '播放第 ' + (n + 1) + ' 句，' + stamp(r.s));
+      b.setAttribute('aria-label', tr().lineAria(n + 1, stamp(r.s)));
       return b;
     }),
   );
@@ -77,8 +276,8 @@ function play(m, i) {
   current = m;
   caption(i);
   const serial = run;
-  playing = true;
-  by('play').textContent = '暂停';
+  playState = 'playing';
+  updatePlayButton();
   const row = m.rows[i],
     synth = window.speechSynthesis;
   let finished = false;
@@ -87,28 +286,31 @@ function play(m, i) {
     finished = true;
     clearTimeout(timer);
     if (i + 1 === m.rows.length) {
-      playing = false;
-      by('play').textContent = '重新播放';
+      playState = 'ended';
+      updatePlayButton();
       return;
     }
     timer = setTimeout(() => play(m, i + 1), 400);
   };
   const silent = () => {
     if (serial !== run || finished) return;
-    by('voice').textContent = '未检测到本机语音，播放字幕';
+    voiceMode = 'silent';
+    updateVoiceLabel();
     clearTimeout(timer);
     timer = setTimeout(next, 1000 * (m.rows[i + 1]?.s - row.s || 5));
   };
   // 不使用在线语音服务，声音不可用时仍能逐句浏览。
   const voices = synth?.getVoices().filter((v) => v.localService) || [];
+  const fallbackPattern = uiLang === 'en' ? /^en/i : /^zh/i;
   const voice =
     voices.find((v) => /^pt[-_]BR/i.test(v.lang)) ||
     voices.find((v) => /^pt/i.test(v.lang)) ||
-    voices.find((v) => /^zh/i.test(v.lang));
+    voices.find((v) => fallbackPattern.test(v.lang));
   if (!voice) return silent();
-  const zh = /^zh/i.test(voice.lang);
-  by('voice').textContent = zh ? '本机朗读译文' : '本机朗读葡语原句';
-  const speech = new SpeechSynthesisUtterance(zh ? row.zh : row.text);
+  const useTranslated = !/^pt/i.test(voice.lang);
+  voiceMode = useTranslated ? 'translated' : 'original';
+  updateVoiceLabel();
+  const speech = new SpeechSynthesisUtterance(useTranslated ? translatedText(row) : row.text);
   speech.voice = voice;
   speech.lang = voice.lang;
   speech.onend = next;
@@ -136,27 +338,28 @@ async function seek(m, sec) {
       await audio.play();
     }
     if (serial !== run) return;
-    by('playing').textContent = m.name + ' · ' + stamp(sec);
+    by('playing').textContent = meetingName(m) + ' · ' + stamp(sec);
     by('recording').hidden = false;
   } catch {
-    if (serial === run) report('录音不可用。可以对照下方原句核实。');
+    if (serial === run) report(tr().errAudio);
   }
 }
 audio.onended = pause;
 function timeLink(m, sec) {
   const b = action('▶ ' + stamp(sec), () => seek(m, sec), 'stamp');
-  b.title = '回听 ' + m.name;
+  b.title = tr().replayTitle(meetingName(m));
   return b;
 }
 function transcript(m, row, i) {
   const article = node('article');
   article.dataset.key = m.id + '-' + i;
   const line = node('div', null, 'line');
-  line.append(timeLink(m, row.s), node('span', row.who));
-  const warn = Trade.warning(row);
+  line.append(timeLink(m, row.s), node('span', speakerName(row)));
+  const warn = rowWarning(row);
   if (warn) line.append(node('strong', warn, 'warning'));
-  article.append(line, highlight(row.text, row.zh && row.zh !== row.text ? 'source' : ''));
-  if (row.zh && row.zh !== row.text) article.append(highlight(row.zh));
+  const target = translatedText(row);
+  article.append(line, highlight(row.text, target && target !== row.text ? 'source' : ''));
+  if (target && target !== row.text) article.append(highlight(target));
   return article;
 }
 function task(m, item) {
@@ -165,7 +368,7 @@ function task(m, item) {
     box = node('input');
   box.type = 'checkbox';
   box.checked = item.done;
-  label.append(box, item.text);
+  label.append(box, todoText(item));
   wrap.append(label);
   if (item.time != null && m.rows.some((r) => Math.floor(r.s) === item.time))
     wrap.append(timeLink(m, item.time));
@@ -177,7 +380,7 @@ function task(m, item) {
       if (!demo) await request('mark', m.id, { key: item.id, done });
       item.done = done;
     } catch {
-      report('保存待办失败，请重新打开这场会议。');
+      report(tr().errTodo);
     } finally {
       render();
     }
@@ -194,7 +397,7 @@ function entry(m, line) {
       const sec = match[1].split(':').reduce((a, n) => 60 * a + Number(n), 0);
       article.append(t.slice(from, match.index));
       article.append(
-        m.rows.some((r) => Math.floor(r.s) === sec) ? timeLink(m, sec) : '〔时间待核实〕',
+        m.rows.some((r) => Math.floor(r.s) === sec) ? timeLink(m, sec) : tr().unverifiedTime,
       );
       from = match.index + match[0].length;
     }
@@ -203,58 +406,64 @@ function entry(m, line) {
   return article;
 }
 function render() {
-  const tabs = ['全文', ...Object.keys(Trade.topics), '纪要', '待办'];
+  const t = tr();
+  const tabKeys = ['all', ...Object.keys(Trade.topics), 'summary', 'todos'];
   by('tabs').replaceChildren(
-    ...tabs.map((name) => {
-      const b = action(name, () => {
-        tab = name;
+    ...tabKeys.map((key) => {
+      const b = action(t.tabs[key], () => {
+        tab = key;
         render();
       });
-      b.setAttribute('aria-pressed', String(name === tab));
+      b.setAttribute('aria-pressed', String(key === tab));
       return b;
     }),
   );
-  const textMode = tab !== '纪要' && tab !== '待办';
+  const textMode = tab !== 'summary' && tab !== 'todos';
   by('flag').hidden = !textMode;
-  by('find').placeholder = textMode ? '搜索所选会议的原文和译文' : '搜索所选会议的' + tab;
+  by('find').placeholder = textMode ? t.findText : t.findTab(t.tabs[tab]);
   const words = by('find').value.trim().toLowerCase().split(/\s+/);
   const match = (text) => words.every((w) => text.toLowerCase().includes(w));
   let total = 0;
   by('columns').replaceChildren(
     ...shown.map((m) => {
       const section = node('section'),
-        head = node('div', m.name, 'heading'),
+        head = node('div', meetingName(m), 'heading'),
         body = node('div', null, 'content');
       head.append(node('small', m.date));
       section.append(head, body);
-      if (tab === '待办') {
-        for (const todo of m.todos) if (match(todo.text)) body.append(task(m, todo));
-      } else if (tab === '纪要') {
-        for (const line of m.summary.split(/\r?\n/))
+      if (tab === 'todos') {
+        for (const todo of m.todos) if (match(todoText(todo))) body.append(task(m, todo));
+      } else if (tab === 'summary') {
+        for (const line of summaryText(m).split(/\r?\n/))
           if (line.trim() && match(line)) body.append(entry(m, line));
       } else {
         m.rows.forEach((r, i) => {
-          const text = r.text + ' ' + (r.zh || '');
+          const text = r.text + ' ' + (translatedText(r) || '');
           if (!match(text) || (Trade.topics[tab] && !Trade.topics[tab].test(text))) return;
-          if (by('only').checked && !Trade.warning(r)) return;
+          if (by('only').checked && !rowWarning(r)) return;
           body.append(transcript(m, r, i));
         });
       }
       total += body.childElementCount;
       if (!body.childElementCount)
-        body.append(node('div', tab === '待办' ? '没有匹配的待办' : '没有匹配的内容', 'empty'));
+        body.append(node('div', tab === 'todos' ? t.emptyTodos : t.emptyOther, 'empty'));
       return section;
     }),
   );
-  by('result').textContent =
-    shown.length +
-    ' 场会议 · ' +
-    total +
-    ' 条' +
-    (tab === '待办'
-      ? ' · ' + shown.flatMap((m) => m.todos).filter((t) => !t.done).length + ' 项未完成'
-      : '');
+  const openTodos =
+    tab === 'todos' ? shown.flatMap((m) => m.todos).filter((item) => !item.done).length : null;
+  by('result').textContent = t.result(shown.length, total, openTodos);
   if (demo && current) caption(turn);
+}
+const option = (m) => new Option(meetingName(m) + ' · ' + m.date, m.id);
+function syncSelectors(primary, second) {
+  by('main').replaceChildren(...catalog.map(option));
+  by('main').value = primary;
+  by('other').replaceChildren(
+    new Option(tr().noCompare, ''),
+    ...catalog.filter((m) => m.id !== primary).map(option),
+  );
+  if (second && second !== primary) by('other').value = second;
 }
 async function load() {
   pause();
@@ -262,14 +471,10 @@ async function load() {
   const id = ++generation;
   const primary = by('main').value,
     second = by('other').value;
-  by('other').replaceChildren(
-    new Option('不对比', ''),
-    ...catalog.filter((m) => m.id !== primary).map(option),
-  );
-  if (second !== primary) by('other').value = second;
+  syncSelectors(primary, second);
   const ids = [primary, by('other').value].filter(Boolean);
   by('columns').replaceChildren();
-  by('result').textContent = '正在读取…';
+  by('result').textContent = tr().loading;
   shown = [];
   try {
     const rows = await Promise.all(
@@ -280,44 +485,50 @@ async function load() {
     if (demo) {
       current = shown[0];
       turn = 0;
-      by('play').textContent = '播放示例';
-      by('voice').textContent = '';
+      playState = 'idle';
+      voiceMode = '';
+      updatePlayButton();
+      updateVoiceLabel();
     }
     render();
   } catch {
     if (id === generation) {
-      report('无法读取记录，请确认会议文件仍在原位置。');
+      report(tr().errRead);
       by('result').textContent = '';
     }
   }
 }
-const option = (m) => new Option(m.name + ' · ' + m.date, m.id);
+function toggleLanguage() {
+  pause();
+  uiLang = uiLang === 'zh' ? 'en' : 'zh';
+  applyChrome();
+  syncSelectors(by('main').value, by('other').value);
+  render();
+}
 async function init() {
+  applyChrome();
   if (demo) {
     by('demo').hidden = false;
-    by('mode').textContent = '示例会议';
-    by('scope').textContent = '本机体验 · 不保存';
     window.speechSynthesis?.getVoices();
     catalog = samples;
   } else {
-    by('scope').textContent = '本机核对 · 不上传';
     catalog = await request('list', '');
     tab = '报价与数量';
   }
   if (!catalog.length) {
-    report('没有已整理的会议。');
+    report(tr().errEmpty);
     return;
   }
-  by('main').replaceChildren(...catalog.map(option));
-  if (demo) by('other').replaceChildren(option(catalog[1]));
+  syncSelectors(catalog[0].id, demo && catalog[1] ? catalog[1].id : '');
   by('main').onchange = by('other').onchange = load;
   by('only').onchange = by('find').oninput = render;
+  by('switch-lang').onclick = toggleLanguage;
   by('play').onclick = () =>
-    playing ? pause() : play(current, by('play').textContent === '重新播放' ? 0 : turn);
+    playState === 'playing' ? pause() : play(current, playState === 'ended' ? 0 : turn);
   by('next').onclick = () => play(current, Math.min(turn + 1, current.rows.length - 1));
   by('prev').onclick = () => play(current, Math.max(turn - 1, 0));
   by('stop').onclick = pause;
   window.addEventListener('pagehide', pause);
   await load();
 }
-init().catch(() => report('无法载入会议。请关闭后重试。'));
+init().catch(() => report(tr().errInit));

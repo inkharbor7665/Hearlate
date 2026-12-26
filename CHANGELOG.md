@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- 离线示例页支持中英文界面切换，并新增 GitHub Pages 在线体验部署流程；补充开源行为准则（`CODE_OF_CONDUCT.md`）。
+
 ## 1.3.0（2026-12-26）
 
 **首次下载**　Apple 芯片 Mac 需要 macOS 14.4 或更新版本。DMG 尚未公证，首次打开请看[安装步骤](https://github.com/inkharbor7665/Hearlate/blob/v1.3.0/README.md#安装-macos-版)。Windows x64 安装包未签名，系统可能提示未知发布者。请从本页下载并按 `SHA256SUMS.txt` 核对。

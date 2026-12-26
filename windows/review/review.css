@@ -117,6 +117,18 @@ footer {
 .heading small {
   margin-left: auto;
 }
+#clock {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+#switch-lang {
+  font-size: 12px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .pick,
 #columns {
   display: grid;
@@ -332,6 +344,14 @@ h3 {
 footer {
   padding: 20px 0;
 }
+footer a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+footer a:hover {
+  text-decoration: underline;
+}
 @media (max-width: 680px) {
   #columns {
     grid-template-columns: minmax(0, 1fr);
@@ -350,6 +370,9 @@ footer {
   }
   #scope {
     display: none;
+  }
+  #switch-lang {
+    margin-left: auto;
   }
   .toolbar {
     gap: 5px;

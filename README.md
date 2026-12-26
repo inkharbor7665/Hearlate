@@ -7,11 +7,11 @@
 
 Hearlate 把电脑里播放的发言实时翻成中文，也可以译成别的语言。macOS 版在菜单栏显示「译」，会后生成带时间的双语全文、纪要和回听页面，在主窗口里看、搜、问。另有一个独立的 [Windows 客户端](windows/)。
 
-**下载 1.3.0**　[macOS · Apple 芯片](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg)　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe)　[免安装示例](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip)　[SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
+**下载 1.3.0**　[在线体验示例](https://inkharbor7665.github.io/Hearlate/?lang=zh)　[macOS · Apple 芯片](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg)　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe)　[离线示例包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip)　[SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
 
 ## 一分钟试一场葡语谈判
 
-点应用里的「体验示例会议」，或解压示例包，打开 `index.html`。无需 API 密钥、麦克风或系统录音权限。字幕和译文取自虚构对话，纪要和待办由本机规则提取。用系统自带的葡语或中文语音朗读，缺少可用语音时只播放字幕。关闭后示例恢复原状。
+直接打开[在线示例](https://inkharbor7665.github.io/Hearlate/?lang=zh)（支持中英文界面切换），或在应用里点「体验示例会议」、解压离线示例包打开 `index.html`。无需安装、API 密钥、麦克风或系统录音权限。字幕和译文取自虚构对话，纪要和待办由本机规则提取。用系统自带的葡语或中文语音朗读，缺少可用语音时只播放字幕。关闭后示例恢复原状。
 
 1. 点「播放示例」，听 Ana 说 48,500 雷亚尔是否含运费。点时间可从那句话再听。
 2. 搜索「运费」，对照上次的 51,000 雷亚尔。清空搜索，查看付款条件和交期。
@@ -230,7 +230,7 @@ npm start
 
 ## 开发与测试
 
-欢迎提问题和改进，先看[贡献指南](CONTRIBUTING.md)。安全问题按[安全说明](SECURITY.md)私下报告。版本变化见[更新日志](CHANGELOG.md)。推送到 `main` 或提 PR 时会自动运行下面的测试。
+欢迎提问题和改进，先看[贡献指南](CONTRIBUTING.md)与[行为准则](CODE_OF_CONDUCT.md)，也可以在 [Discussions](https://github.com/inkharbor7665/Hearlate/discussions) 交流使用场景。安全问题按[安全说明](SECURITY.md)私下报告。版本变化见[更新日志](CHANGELOG.md)。推送到 `main` 或提 PR 时会自动运行下面的测试。
 
 - `./build.sh` 或 `./build.sh --dry` 只在新建的临时目录编译、签名、校验，最后输出应用路径。不会安装或启动。这样构建的应用不含 Python，加上 `--with-runtime` 才是完整应用。
 - `bash tests/run.sh` 在 macOS 桌面会话运行 Swift 与 Python 离线测试，只需要 Xcode 命令行工具。本机没有带 NumPy 的 Python 时，会下载发布版用的那一份。测试使用临时数据目录、临时钥匙串、合成输入和模拟服务，无需密钥或模型。
