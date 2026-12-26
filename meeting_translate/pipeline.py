@@ -153,6 +153,13 @@ def prepare_text(cfg, meta, paras, duration, status, transcript):
 def organize(directory, listen=None):
     status = Status(directory, listen)
     cfg, meta, started = read_meeting(directory)
+    if (
+        meta.get("local_audio")
+        and cfg["final_asr"] not in providers.ON_DEVICE
+        and os.getenv("MEETING_AUDIO_APPROVED") != cfg["final_asr"]
+    ):
+        status.set("failed", "录音时选择了本机识别，请在应用里确认新的会后服务或切回本机")
+        return 1
     status.set("running", "准备中")
     cloud.USAGE.clear()
     paras, duration = transcribe(cfg, meta, directory, status)

@@ -64,10 +64,11 @@ TOOLS = [
     _tool(
         "read_meeting",
         "读一场会议",
-        "读一场会议的纪要（连同话题目录和用户自己记的笔记），或者带时间的逐字记录（原文和译文）。太长时分几次读，按返回的提示填 from_time。",
+        "读一场会议的纪要（连同话题目录和用户自己记的笔记），或者带时间的逐字记录（原文和译文）。太长时分几次读，继续读时优先用返回的 next_paragraph 作为 paragraph 参数。",
         ["meeting"],
         meeting={**_TEXT, "description": "list_meetings 或 search_meetings 给的编号"},
         part={**_TEXT, "enum": ["summary", "transcript"], "description": "默认 summary"},
+        paragraph={**_COUNT, "description": "从第几段开始，优先于 from_time，第一段为 1"},
         from_time={**_TEXT, "description": "逐字记录从哪里读起，写成 12:34 或 1:02:03"},
     ),
 ]
@@ -129,7 +130,7 @@ def list_todos(days=0):
     return "\n".join(out).strip() or "没有未完成的待办。"
 
 
-def read_meeting(meeting, part="summary", from_time=""):
+def read_meeting(meeting, part="summary", from_time="", paragraph=None):
     folder, m = _find(meeting)
     head = f"{m['name'] or folder.name}，{m['date_text']}，时长 {fmt_time(m['duration'])}\n\n"
     if part == "summary":
@@ -139,19 +140,27 @@ def read_meeting(meeting, part="summary", from_time=""):
                 text += f"\n\n## {title}\n" + "\n".join("- " + line for line in lines)
         return head + text
     try:
-        start = records.seconds(from_time) if from_time else 0
+        start = records.seconds(from_time) if from_time and not paragraph else 0
     except ValueError as exc:
         raise BadArguments("from_time 要写成 12:34 或 1:02:03") from exc
     out, size = [], 0
-    for p in m["paragraphs"]:
-        if p["start"] < start:
+    for index, p in enumerate(m["paragraphs"], 1):
+        if index < (paragraph or 1) or p["start"] < start:
             continue
         zh = p.get("zh", "")
         line = f"[{fmt_time(p['start'])}] {p['speaker']}：{p['text']}" + (
             f"\n    {zh}" if zh and zh != p["text"] else ""
         )
         if out and size + len(line) > PAGE:
-            return head + "\n".join(out) + f"\n\n还没完，下一段用 from_time={fmt_time(p['start'])}。"
+            # 旧客户端只有整秒参数。同一秒的发言留在同一页，极长一组用段号续读。
+            same = int(m["paragraphs"][index - 2]["start"]) == int(p["start"])
+            if not same or size >= PAGE * 2:
+                hint = "" if same else f"（也可用 from_time={fmt_time(p['start'])}）"
+                return (
+                    head
+                    + "\n".join(out)
+                    + f"\n\n还没完，next_paragraph={index}，请传 paragraph={index}{hint}。"
+                )
         out.append(line)
         size += len(line)
     return head + ("\n".join(out) or "这个时间之后没有内容。")

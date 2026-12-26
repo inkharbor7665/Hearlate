@@ -1,0 +1,110 @@
+[
+  {
+    "id": "pt-01", "topic": "千位与小数分隔符",
+    "source": "O preço total é de R$ 48.500,00.",
+    "correct": "总价为 48500 雷亚尔。",
+    "incorrect": "总价为 4850 雷亚尔。"
+  },
+  {
+    "id": "pt-02", "topic": "小数点与币种",
+    "source": "A oferta é de R$ 12,50/kg.",
+    "correct": "报价是每公斤 12.50 雷亚尔。",
+    "incorrect": "报价是每公斤 12.50 美元。"
+  },
+  {
+    "id": "pt-03", "topic": "两批货的单位对调",
+    "source": "Amostras: 5 kg. Pedido: 20 t.",
+    "correct": "样品 5 公斤，订单 20 吨。",
+    "incorrect": "样品 5 吨，订单 20 公斤。"
+  },
+  {
+    "id": "pt-04", "topic": "运费和总额的币种对调",
+    "source": "Frete: US$ 100. Total: R$ 900.",
+    "correct": "运费 100 美元，总额 900 雷亚尔。",
+    "incorrect": "运费 100 雷亚尔，总额 900 美元。"
+  },
+  {
+    "id": "pt-05", "topic": "百分比与小数逗号",
+    "source": "Oferecemos um desconto de 2,5 por cento.",
+    "correct": "我们提供 2.5% 的折扣。",
+    "incorrect": "我们提供 25% 的折扣。"
+  },
+  {
+    "id": "pt-06", "topic": "等价换算与千倍误差",
+    "source": "O lote pesa 2 toneladas.",
+    "correct": "这批货重 2000 公斤。",
+    "incorrect": "这批货重 2 公斤。"
+  },
+  {
+    "id": "en-01", "topic": "千位符与漏零",
+    "source": "The invoice total is USD 12,000.",
+    "correct": "发票总额为 12000 美元。",
+    "incorrect": "发票总额为 1200 美元。"
+  },
+  {
+    "id": "en-02", "topic": "单价与数量对调",
+    "source": "We need 12 kg at USD 8 per kg.",
+    "correct": "我们需要 12 公斤，单价为每公斤 8 美元。",
+    "incorrect": "我们需要 8 公斤，单价为每公斤 12 美元。"
+  },
+  {
+    "id": "en-03", "topic": "日期重排与月日对调",
+    "source": "The delivery date is 2027-04-03.",
+    "correct": "交货日期为 2027 年 4 月 3 日。",
+    "incorrect": "交货日期为 2027 年 3 月 4 日。"
+  },
+  {
+    "id": "es-01", "topic": "欧元与人民币",
+    "source": "El precio es de 80 euros.",
+    "correct": "价格为 80 欧元。",
+    "incorrect": "价格为 80 元人民币。"
+  },
+  {
+    "id": "es-02", "topic": "重量与小数逗号",
+    "source": "El peso neto es de 3,5 kg.",
+    "correct": "净重为 3.5 公斤。",
+    "incorrect": "净重为 35 公斤。"
+  },
+  {
+    "id": "es-03", "topic": "件数和箱数对调",
+    "source": "Enviaremos 30 cajas con 12 unidades cada una.",
+    "correct": "我们将发出 30 箱，每箱 12 件。",
+    "incorrect": "我们将发出 12 箱，每箱 30 件。"
+  },
+  {
+    "id": "pt-07", "topic": "葡萄牙语交期",
+    "source": "Entrega: 15 de julho.",
+    "correct": "交货日期为 7 月 15 日。",
+    "incorrect": "交货日期为 7 月 16 日。"
+  },
+  {
+    "id": "en-04", "topic": "英文交期",
+    "source": "Shipping July 15th, 2027.",
+    "correct": "2027 年 7 月 15 日发货。",
+    "incorrect": "2026 年 7 月 15 日发货。"
+  },
+  {
+    "id": "pt-08", "topic": "计价分母",
+    "source": "R$ 18 por kg.",
+    "correct": "每公斤 18 雷亚尔。",
+    "incorrect": "每吨 18 雷亚尔。"
+  },
+  {
+    "id": "pt-09", "topic": "同币种的运费与总价",
+    "source": "Frete: R$ 100. Total: R$ 900.",
+    "correct": "总价 900 雷亚尔，运费 100 雷亚尔。",
+    "incorrect": "总价 100 雷亚尔，运费 900 雷亚尔。"
+  },
+  {
+    "id": "en-05", "topic": "同单位的样品与订单",
+    "source": "Samples: 2 kg. Order: 80 kg.",
+    "correct": "订单 80 公斤，样品 2 公斤。",
+    "incorrect": "样品 80 公斤，订单 2 公斤。"
+  },
+  {
+    "id": "es-04", "topic": "预付款与余款",
+    "source": "Anticipo: 30%. Saldo: 70%.",
+    "correct": "预付 30%，余款 70%。",
+    "incorrect": "预付 70%，余款 30%。"
+  }
+]

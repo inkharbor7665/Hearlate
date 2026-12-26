@@ -460,7 +460,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         try? FileManager.default.createDirectory(atPath: recordingDir, withIntermediateDirectories: true)
         room = nextRoom
         nextRoom = false
-        writeMeta(["name": name, "started": ISO8601DateFormatter().string(from: startedAt), "language": language, "vocabulary": terms.joined(separator: ", ")]
+        writeMeta(["local_audio": Services.speech(config, stage: .final)?.onDevice == true, "name": name, "started": ISO8601DateFormatter().string(from: startedAt), "language": language, "vocabulary": terms.joined(separator: ", ")]
             .merging(room ? ["source": "room"] : [:]) { $1 })
         FileManager.default.createFile(atPath: recordingDir + "/live.jsonl", contents: nil)
         liveLog = FileHandle(forWritingAtPath: recordingDir + "/live.jsonl")
@@ -769,12 +769,28 @@ final class Controller: NSObject, NSApplicationDelegate {
             say("录音已保存，还没整理", "config.json 里有无效的内容，改好之后在菜单里点「重新整理」。", .problem)
             return
         }
+        let localOnly = readMeta(dir)["local_audio"] as? Bool == true
+        var confirmed: String?
+        if localOnly, let service = Services.speech(Config.load(), stage: .final), !service.onDevice {
+            let alert = NSAlert()
+            alert.messageText = "会后识别已从本机改为 " + service.name
+            alert.informativeText = "继续会把这场会议两路录音中的语音片段交给该服务。取消会保留录音，可切回本机再整理。"
+            alert.addButton(withTitle: "保留录音，稍后整理")
+            alert.addButton(withTitle: "同意发送并整理")
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                pendingMeetings.removeAll()  // 文件仍在录制目录，全部恢复为可手动重试
+                refreshRetryItem()
+                return
+            }
+            confirmed = service.id
+        }
         finalizingDir = dir
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Paths.python)
         p.arguments = ["-IBu", Paths.scripts + "/finalize.py", dir]
         var env = ProcessInfo.processInfo.environment
         env["HF_HUB_OFFLINE"] = "1"
+        env["MEETING_AUDIO_APPROVED"] = confirmed
         p.environment = env
         // 输出写文件、不用管道：这样就算关掉本程序，整理也能在后台跑完
         try? FileManager.default.createDirectory(atPath: Paths.logs, withIntermediateDirectories: true)

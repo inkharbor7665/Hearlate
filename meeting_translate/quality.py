@@ -6,7 +6,7 @@ from collections import Counter
 
 import numpy as np
 
-from . import text
+from . import text, trade
 from .audio import SR
 
 
@@ -180,15 +180,8 @@ def warnings(p):
         notes.append("说话人待核实")
     if p.get("translation_failed"):
         notes.append("翻译待补")
-    elif p.get("zh") and numbers(p["text"]) != numbers(p["zh"]):
-        notes.append("数字待核实")
-    if (
-        not p.get("translation_failed")
-        and p.get("zh")
-        and NUMBER.search(p["text"])
-        and units(p["text"]) != units(p["zh"])
-    ):
-        notes.append("单位或币种待核实")
+    elif p.get("zh"):
+        notes.extend(trade.differences(p["text"], p["zh"]))
     return "、".join(notes)
 
 

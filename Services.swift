@@ -136,7 +136,10 @@ enum Services {
     static func recognitionName(_ config: Config, system: Bool) -> String {
         guard let live = speech(config, stage: .live) else { return "" }
         let local = localName(config, system: system)
-        if live.onDevice || !hasKey(live) { return (local ?? "本机识别") + "，声音不离开这台 Mac" }
+        if live.onDevice || !hasKey(live) {
+            let finalLocal = speech(config, stage: .final)?.onDevice == true
+            return (local ?? "本机识别") + (finalLocal ? "，声音不离开这台 Mac" : "（实时字幕）")
+        }
         return live.name + (local.map { "，断网时换成\($0)" } ?? "")
     }
 
@@ -147,7 +150,10 @@ enum Services {
     /// 开始录音前要让人知道的一句话：录什么、发给谁。
     static func privacy(_ config: Config) -> String {
         var sent: [String] = []
-        if let s = speech(config, stage: .live), !s.onDevice, hasKey(s) { sent.append("声音会发给 \(s.name) 识别") }
+        if let s = speech(config, stage: .live), !s.onDevice, hasKey(s) { sent.append("实时声音会发给 \(s.name) 识别") }
+        if let final = speech(config, stage: .final), !final.onDevice {
+            sent.append("会后两路录音的语音片段会发给 \(final.name) 识别")
+        }
         let main = canTranslate(config) ? chat(config, role: .live) : nil
         let spare = LiveSources.fallback(config).flatMap { !$0.model.isEmpty && hasKey($0) ? $0 : nil }
         if let first = main ?? spare { sent.append("文字会发给 \(first.name) 翻译") }

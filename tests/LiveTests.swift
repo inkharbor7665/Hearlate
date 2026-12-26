@@ -369,6 +369,11 @@ final class FakeTranslator: Translating {
         routes.raw["fallback_model"] = "示例模型"
         precondition(Services.privacy(routes).contains("文字会发给 \(named("lmstudio")) 翻译，它出错时改发给 \(named("ollama"))。"), Services.privacy(routes))
         // 「遮住号码」默认关，开关写进配置，实时翻译和会后整理读的是同一项
+        var mixed = Config()
+        mixed.raw["live_asr"] = "system"
+        mixed.raw["final_asr"] = "xai"
+        precondition(!Services.recognitionName(mixed, system: true).contains("声音不离开"))
+        precondition(Services.privacy(mixed).contains("会后两路录音的语音片段会发给 xAI"))
         let masking = SettingsModel()
         precondition(!masking.flag("hide_numbers").wrappedValue)
         masking.flag("hide_numbers").wrappedValue = true

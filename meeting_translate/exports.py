@@ -22,9 +22,11 @@ CUE_CHARS = 90
 def pick(p, mode):
     """mode 是 both、source 或 target。译文没翻出来或跟原文一样时只给一行。"""
     source, target = p["text"], "" if p.get("translation_failed") else p.get("zh", "")
+    if mode == "target":
+        return [target or "〔翻译待补〕"]
     if mode == "source" or not target or target == source:
         return [source]
-    return [target] if mode == "target" else [source, target]
+    return [source, target]
 
 
 def clock(seconds, mark):
@@ -65,10 +67,20 @@ def cues(paras, mode):
             if shown:
                 a, b = (p["start"] + seconds * k / count for k in (i, i + 1))
                 out.append([a, b, p["speaker"], shown])
-    for left, right in zip(out, out[1:], strict=False):  # 两人抢话时不让前后两条叠在一起
-        if left[1] > right[0] > left[0]:
-            left[1] = right[0]
-    return out
+    # 先切完所有发言再按毫秒排序。相同起点合为一条，保留两人的名字和完整文字。
+    ordered = []
+    for start, end, speaker, lines in sorted(out, key=lambda row: row[0]):
+        start = max(0, round(start, 3))
+        end = max(start + 0.001, round(end, 3))
+        if ordered:
+            last = ordered[-1]
+            if last[0] == start:
+                last[1] = max(last[1], end)
+                last[3].extend([speaker + "：" + lines[0], *lines[1:]])
+                continue
+            last[1] = min(last[1], start)
+        ordered.append([start, end, speaker, list(lines)])
+    return ordered
 
 
 def srt(meeting, mode):
@@ -98,9 +110,13 @@ def md(meeting, mode):
     if meeting.get("engine_note"):
         head.append(f"- 整理方式：{meeting['engine_note']}")
     body = []
-    if meeting.get("summary"):
+    if mode == "both" and meeting.get("summary"):
         body += ["", meeting["summary"].strip()]
-    for name, lines in (("话题", records.outline(meeting)), ("我的笔记", notes.lines(meeting))):
+    for name, lines in (
+        (("话题", records.outline(meeting)), ("我的笔记", notes.lines(meeting)))
+        if mode == "both"
+        else ()
+    ):
         if lines:
             body += ["", f"## {name}", "", *(f"- {line}" for line in lines)]
     body += ["", "## 全文", ""]
@@ -122,7 +138,7 @@ def csv_text(meeting, mode):
     columns = {"both": ["原文", "译文"], "source": ["原文"], "target": ["译文"]}[mode]
     writer.writerow(["开始", "结束", "发言人", *columns, "备注"])
     for p in meeting["paragraphs"]:
-        values = {"原文": p["text"], "译文": p.get("zh", "")}
+        values = {"原文": p["text"], "译文": pick(p, "target")[0]}
         writer.writerow(
             [
                 clock(p["start"], "."),
@@ -152,6 +168,14 @@ def render(meeting, kind, mode="both"):
         raise ValueError("不支持的导出格式")
     if mode not in ("both", "source", "target"):
         raise ValueError("导出内容只能是 both、source 或 target")
+    if kind == "json" and mode != "both":
+        # 单语分享只选必要字段，不带纪要、原始麦克风副本、笔记、发言人映射等。
+        key = "zh" if mode == "target" else "text"
+        rows = [
+            {"start": p["start"], "end": p["end"], "speaker": p["speaker"], key: pick(p, mode)[0]}
+            for p in meeting["paragraphs"]
+        ]
+        return json.dumps({"paragraphs": rows}, ensure_ascii=False, indent=2) + "\n"
     if kind == "json":
         return json.dumps(meeting, ensure_ascii=False, indent=2) + "\n"
     return {"srt": srt, "vtt": vtt, "md": md, "csv": csv_text, "txt": txt}[kind](meeting, mode)
