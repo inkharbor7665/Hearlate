@@ -25,11 +25,12 @@
         >
           <path d="M3 11v5m5-9v13m6-17v20m6-15v10m5-7v4" />
         </svg>
-        Hearlate <span id="mode">商务核对</span><span id="scope"></span>
+        Hearlate <span id="mode">商务核对</span><span id="scope"></span
+        ><button id="switch-lang" type="button" hidden>EN</button>
       </div>
       <div class="pick">
-        <label>本次会议<select id="main"></select></label>
-        <label>对比另一场<select id="other"></select></label>
+        <label><span id="label-main">本次会议</span><select id="main"></select></label>
+        <label><span id="label-other">对比另一场</span><select id="other"></select></label>
       </div>
       <div id="demo" hidden>
         <div class="stage">
@@ -45,7 +46,7 @@
             ><button id="next">下一句</button> <span id="voice"></span>
           </div>
         </div>
-        <p class="tip">
+        <p id="demo-tip" class="tip">
           虚构双语对话，纪要和待办由本机规则提取。无需密钥或录音权限。搜「运费」或点时间重听。
         </p>
       </div>
@@ -61,12 +62,24 @@
           placeholder="搜索所选会议的原文和译文"
           aria-label="搜索所选会议"
         />
-        <label id="flag"><input type="checkbox" id="only" />只看待核对</label>
+        <label id="flag"><input type="checkbox" id="only" /><span id="label-only">只看待核对</span></label>
       </div>
       <div id="result" aria-live="polite"></div>
       <div id="columns"></div>
       <footer>
-        分类和数字比对由本机规则完成，可能有遗漏。点时间回听，核实发言人、价格和承诺。
+        <span id="footnote">分类和数字比对由本机规则完成，可能有遗漏。点时间回听，核实发言人、价格和承诺。</span>
+        <span id="web-links" hidden>
+          ·
+          <a href="https://github.com/inkharbor7665/Hearlate" target="_blank" rel="noopener">GitHub</a>
+          ·
+          <a
+            id="download-link"
+            href="https://github.com/inkharbor7665/Hearlate/releases/latest"
+            target="_blank"
+            rel="noopener"
+            >下载应用</a
+          >
+        </span>
       </footer>
     </main>
     <script src="trade.js"></script>

@@ -9,15 +9,15 @@ Hearlate shows live translated captions for whatever your computer is playing, i
 
 There is a macOS menu bar app and a separate [Windows client](windows/). Both record system audio directly, so no bot joins the call.
 
-**Get 1.3.0**　[macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [Offline demo](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
+**Try & download**　[Live interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
 
 ## Try a negotiation in one minute
 
-Click 「体验示例会议」 (Try a sample meeting), or unzip the demo and open `index.html`. No API key or recording permissions are needed. The two fictional Portuguese conversations have preset Chinese subtitles. Local rules extract the minutes and tasks. Playback uses an installed Portuguese or Chinese voice when available, and captions alone otherwise. Changes to the demo reset on close.
+Open the **[live browser demo](https://inkharbor7665.github.io/Hearlate/?lang=en)** (with an EN / 中文 toggle), click 「体验示例会议」 (Try a sample meeting) inside the app, or unzip the offline demo and open `index.html`. No install, API key, or recording permissions are needed. The two fictional Portuguese conversations have preset English and Chinese subtitles. Local rules extract the minutes and tasks. Playback uses an installed local voice when available, and captions alone otherwise. Changes to the demo reset on close.
 
-1. Press 「播放示例」 (Play). Does Ana's BRL 48,500 quote include freight?
-2. Search for `frete` across both meetings. Compare the first quote, payment terms and delivery dates.
-3. Open 「待办」 (Tasks) and click a timestamp to check who promised to send the contract.
+1. Press **Play demo** (「播放示例」). Does Ana's BRL 48,500 quote include freight?
+2. Search for `freight` (or `frete`) across both meetings. Compare the first quote, payment terms and delivery dates.
+3. Open **Tasks** (「待办」) and click a timestamp to check who promised to send the contract.
 
 ![A side-by-side review of two fictional meetings in Portuguese and Chinese](docs/review.png)
 
@@ -115,7 +115,7 @@ These integrations follow each provider's documentation as of December 2026 and 
 
 Configuration, custom paths, troubleshooting and the source code map are in the [Chinese README](README.md). If you need something there in English, please open an issue.
 
-To run the tests or send a change, see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through [SECURITY.md](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md), in Chinese.
+To run the tests or send a change, see [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Questions and feedback are welcome in [Discussions](https://github.com/inkharbor7665/Hearlate/discussions). Security reports go through [SECURITY.md](SECURITY.md). Changes are listed in the [changelog](CHANGELOG.md), in Chinese.
 
 ## License
 
