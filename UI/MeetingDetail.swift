@@ -85,8 +85,13 @@ struct MeetingDetail: View {
 
     @ToolbarContentBuilder private func toolbar(_ meeting: Meeting) -> some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                library.reviewFirst = meeting.brief.folder
+                library.page = .review
+            } label: { Label("商务核对", systemImage: "arrow.left.arrow.right.square") }
+                .help("对比两场会议的报价、付款条件和交期")
             Menu {
-                ForEach([("srt", "字幕（SRT）"), ("vtt", "网页字幕（VTT）"), ("md", "Markdown"), ("txt", "纯文本"), ("csv", "表格（CSV）"), ("json", "数据（JSON）")], id: \.0) { kind, title in
+                ForEach([("srt", "字幕（SRT）"), ("vtt", "网页字幕（VTT）"), ("md", "Markdown"), ("txt", "纯文本"), ("csv", "表格（CSV）"), ("json", "完整记录（JSON，含笔记）")], id: \.0) { kind, title in
                     Button(title) { export(meeting, kind) }
                 }
             } label: { Label("导出", systemImage: "square.and.arrow.up") }

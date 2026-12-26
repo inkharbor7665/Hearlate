@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; media-src file:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Hearlate · 商务核对</title>
+    <link rel="stylesheet" href="review.css" />
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <svg
+          width="28"
+          height="26"
+          viewBox="0 0 28 26"
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-width="3"
+          aria-hidden="true"
+        >
+          <path d="M3 11v5m5-9v13m6-17v20m6-15v10m5-7v4" />
+        </svg>
+        Hearlate <span id="mode">商务核对</span><span id="scope"></span>
+      </div>
+      <div class="pick">
+        <label>本次会议<select id="main"></select></label>
+        <label>对比另一场<select id="other"></select></label>
+      </div>
+      <div id="demo" hidden>
+        <div class="stage">
+          <div class="meta">
+            <span id="lang">葡萄牙语 → 简体中文</span><span id="speaker"></span
+            ><span id="clock"></span>
+          </div>
+          <div id="caption" aria-live="polite"></div>
+          <div id="original" lang="pt-BR"></div>
+          <div id="timeline"></div>
+          <div class="controls">
+            <button id="play">播放示例</button><button id="prev">上一句</button
+            ><button id="next">下一句</button> <span id="voice"></span>
+          </div>
+        </div>
+        <p class="tip">
+          虚构双语对话，纪要和待办由本机规则提取。无需密钥或录音权限。搜「运费」或点时间重听。
+        </p>
+      </div>
+      <div id="recording" hidden>
+        <button id="stop">暂停回听</button> <span id="playing"></span>
+      </div>
+      <div id="error" role="alert" hidden></div>
+      <nav id="tabs" aria-label="会议内容"></nav>
+      <div class="toolbar">
+        <input
+          id="find"
+          type="search"
+          placeholder="搜索所选会议的原文和译文"
+          aria-label="搜索所选会议"
+        />
+        <label id="flag"><input type="checkbox" id="only" />只看待核对</label>
+      </div>
+      <div id="result" aria-live="polite"></div>
+      <div id="columns"></div>
+      <footer>
+        分类和数字比对由本机规则完成，可能有遗漏。点时间回听，核实发言人、价格和承诺。
+      </footer>
+    </main>
+    <script src="trade.js"></script>
+    <script src="sample.js"></script>
+    <script src="review.js"></script>
+  </body>
+</html>

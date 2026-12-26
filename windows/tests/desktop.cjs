@@ -13,7 +13,7 @@ const timeout = setTimeout(() => {
   console.error('desktop test timeout');
   app.exit(2);
 }, 18000);
-app.on('browser-window-created', (_, win) => {
+app.once('browser-window-created', (_, win) => {
   win.webContents.on('did-finish-load', async () => {
     try {
       const state = await win.webContents.executeJavaScript('window.meeting.cmd("state")');
@@ -39,6 +39,28 @@ app.on('browser-window-created', (_, win) => {
       assert(test === 6400 && received instanceof ArrayBuffer && received.byteLength === 6400);
       assert(Buffer.from(received).some((x) => x !== 0));
       console.log('PASS native Electron IPC, document access, 16kHz AudioWorklet');
+      async function openReview(name) {
+        const loaded = new Promise((resolve) =>
+          app.once('browser-window-created', (_, view) =>
+            view.webContents.once('did-finish-load', () => resolve(view)),
+          ),
+        );
+        await win.webContents.executeJavaScript('window.meeting.cmd(' + JSON.stringify(name) + ')');
+        return (await loaded).webContents;
+      }
+      const demo = await openReview('demo');
+      assert.equal(
+        await demo.executeJavaScript("typeof window.review + '/' + typeof window.meeting"),
+        'undefined/undefined',
+      );
+      assert.equal(
+        await demo.executeJavaScript("document.querySelectorAll('#columns section').length"),
+        2,
+      );
+      const real = await openReview('review');
+      assert.deepEqual(await real.executeJavaScript("window.review({op:'list'})"), []);
+      assert.equal(await real.executeJavaScript("document.getElementById('demo').hidden"), true);
+      console.log('PASS native offline sample isolation and review bridge');
       clearTimeout(timeout);
       app.exit(0);
     } catch (e) {

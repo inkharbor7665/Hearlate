@@ -21,6 +21,7 @@ function note(msg = '') {
 }
 function show(sel) {
   note();
+  $('demo').hidden = sel === 'working';
   $('overlay').hidden = sel !== 'overlay';
   $('home').hidden = sel === 'overlay';
   for (const id of ['setup', 'onboard', 'settings', 'working']) $(id).hidden = id !== sel;
@@ -63,6 +64,8 @@ async function home(msg = '') {
   await api.cmd('size', 'home');
   const data = await api.cmd('state');
   active = !!data.active;
+  $('review').disabled = !data.list?.some((entry) => entry.done);
+  if (active) await loadProfiles();
   $('xKey').value = $('dKey').value = '';
   $('cancel').hidden = !active;
   show(active ? 'setup' : 'onboard');
@@ -106,9 +109,51 @@ $('compact').onclick = () => setMode('compact');
 $('history').onclick = () => setMode('history');
 $('min').onclick = () => api.cmd('min');
 $('close').onclick = () => api.cmd('close');
+$('demo').onclick = () => api.cmd('demo');
+$('review').onclick = () => api.cmd('review');
+let customers = [];
+async function loadProfiles(change) {
+  const data = await api.cmd('profiles', change);
+  if (data?.error) {
+    note(data.error);
+    return;
+  }
+  customers = data?.profiles || [];
+  const prior = change?.name || $('customer').value;
+  $('customer').replaceChildren(
+    new Option('选择客户词库', ''),
+    ...customers.map((c) => new Option(c.name, c.name)),
+  );
+  $('customer').value = customers.some((c) => c.name === prior) ? prior : '';
+  $('removeTerms').hidden = !$('customer').value;
+}
+$('customer').onchange = () => {
+  const item = customers.find((c) => c.name === $('customer').value);
+  $('terms').value = item?.terms || '';
+  $('removeTerms').hidden = !item;
+};
+$('saveTerms').onclick = () => {
+  if (!$('terms').value.trim()) return note('先填写本场词表。');
+  $('profileName').value = $('customer').value;
+  $('book').returnValue = 'cancel';
+  $('book').showModal();
+};
+$('book').onclose = () => {
+  if ($('book').returnValue !== 'save') return;
+  const name = $('profileName').value.trim();
+  if (!name) return note('请填写客户名称。');
+  loadProfiles({ name, terms: $('terms').value });
+};
+$('removeTerms').onclick = async () => {
+  if (!confirm('删除所选客户词库？')) return;
+  await loadProfiles({ name: $('customer').value, remove: true });
+  $('terms').value = '';
+};
 $('folder').onclick = () => api.cmd('open', 'root');
 $('manage').onclick = () => show('settings');
 $('change').onclick = () => show('onboard');
+$('siteX').onclick = () => api.cmd('site', 'x');
+$('siteD').onclick = () => api.cmd('site', 'd');
 $('cancel').onclick = $('back').onclick = () => home();
 $('forget').onclick = async () => {
   if (!confirm('确认从这台电脑移除密钥？再次使用需要重新填写。')) return;
@@ -207,7 +252,8 @@ async function start() {
       const sec = Math.floor((Date.now() - started) / 1000);
       $('clock').textContent = time(sec);
       if (sec > 15 && !heard) $('state').textContent = '尚未听到电脑声音';
-      else if (heard && $('state').textContent === '尚未听到电脑声音') $('state').textContent = '录音中';
+      else if (heard && $('state').textContent === '尚未听到电脑声音')
+        $('state').textContent = '录音中';
     }, 500);
   } catch (e) {
     await release();
@@ -215,7 +261,9 @@ async function start() {
       meeting = false;
       await api.cmd('end');
     }
-    await home(e.name === 'NotAllowedError' ? '未获得系统音频权限，请检查 Windows 权限。' : e.message);
+    await home(
+      e.name === 'NotAllowedError' ? '未获得系统音频权限，请检查 Windows 权限。' : e.message,
+    );
   } finally {
     $('start').disabled = false;
   }

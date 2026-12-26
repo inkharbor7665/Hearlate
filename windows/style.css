@@ -355,3 +355,7 @@ mark {
   background: #ffffff32;
   border-radius: 12px;
 }
+#home #demo {width:auto;padding:0 8px;font-size:14px;color:var(--mint)}
+#customer {width:165px;height:34px;font-size:13px}
+#book {background:#152e36;border:1px solid var(--line);border-radius:14px;color:var(--white)}
+#book::backdrop {background:#0008}

@@ -171,7 +171,7 @@ struct SummaryTemplate: Identifiable, Hashable { let id, name, description: Stri
 
 @MainActor @Observable
 final class LibraryModel {
-    enum Page: Hashable { case start, live, overview, todos, meeting(String) }
+    enum Page: Hashable { case start, live, overview, todos, demo, review, meeting(String) }
 
     var page: Page? = .start { didSet { if page != oldValue { openPage() } } }
     var meetings: [MeetingBrief] = []
@@ -186,6 +186,7 @@ final class LibraryModel {
     var hits: [SearchHit] = []
     var searching = false
 
+    var reviewFirst: String?
     var detail: DetailModel?
     var job: Job?          // 导入、换译文这类要等的操作，同一时间只做一件
     var failure: String?

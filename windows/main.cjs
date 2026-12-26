@@ -21,6 +21,11 @@ app.setPath(
     ? path.resolve(process.env.MEETING_HOME)
     : path.join(app.getPath('appData'), 'Hearlate'),
 );
+// 界面只能传代号，打开哪个网址由这里决定
+const KEY_SITES = {
+  x: 'https://console.x.ai/team/default/api-keys',
+  d: 'https://platform.deepseek.com/api_keys',
+};
 const root = process.env.MEETING_OUTPUT_DIR
   ? path.resolve(process.env.MEETING_OUTPUT_DIR)
   : path.join(app.getPath('documents'), 'Hearlate');
@@ -43,7 +48,9 @@ const keysStore = require('./credentials.cjs').createStore(vault, safeStorage);
 function list() {
   return fs
     .readdirSync(root, { withFileTypes: true })
-    .filter((x) => x.isDirectory() && !x.isSymbolicLink() && /^\d{8}-\d{6}-[a-f0-9]{8}$/.test(x.name))
+    .filter(
+      (x) => x.isDirectory() && !x.isSymbolicLink() && /^\d{8}-\d{6}-[a-f0-9]{8}$/.test(x.name),
+    )
     .flatMap((x) => {
       const dir = path.join(root, x.name);
       try {
@@ -91,7 +98,9 @@ async function finish(dir) {
   }
 }
 function fit(mode) {
-  const size = { normal: [720, 215], compact: [720, 134], history: [720, 555], home: [620, 680] }[mode];
+  const size = { normal: [720, 215], compact: [720, 134], history: [720, 555], home: [620, 680] }[
+    mode
+  ];
   if (!size) return;
   const { screen } = require('electron');
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
@@ -108,7 +117,49 @@ function fit(mode) {
     y: Math.min(area.y + area.height - h, Math.max(area.y, y)),
   });
 }
+const reviewData = require('./review-data.cjs');
+const profilesFile = path.join(app.getPath('userData'), 'customers.json');
+const reviewURL = path.join(__dirname, 'review', 'index.html');
+let reader, readerIsDemo;
+function reviewWindow(demo) {
+  if (reader && !reader.isDestroyed()) reader.destroy();
+  const view = new BrowserWindow({
+    parent: win,
+    width: 1020,
+    height: 760,
+    minWidth: 550,
+    minHeight: 440,
+    autoHideMenuBar: true,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      devTools: false,
+      ...(demo ? {} : { preload: path.join(__dirname, 'review-preload.cjs') }),
+    },
+  });
+  reader = view;
+  readerIsDemo = demo;
+  view.on('closed', () => {
+    if (reader === view) reader = undefined;
+  });
+  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  view.webContents.on('will-navigate', (e) => e.preventDefault());
+  view.loadFile(reviewURL);
+}
 function bind() {
+  ipcMain.handle('review', (e, message) => {
+    if (
+      readerIsDemo ||
+      !reader ||
+      reader.isDestroyed() ||
+      e.sender !== reader.webContents ||
+      e.senderFrame !== reader.webContents.mainFrame ||
+      e.senderFrame.url !== pathToFileURL(reviewURL).href
+    )
+      throw Error('无效窗口');
+    return reviewData.read(root, list, message);
+  });
   ipcMain.handle('cmd', async (e, cmd, opt = {}) => {
     if (!trusted(e)) return;
     try {
@@ -125,6 +176,10 @@ function bind() {
         return;
       }
       if (cmd === 'state') return state();
+      if (cmd === 'site') {
+        if (Object.hasOwn(KEY_SITES, opt)) await shell.openExternal(KEY_SITES[opt]);
+        return;
+      }
       if (cmd === 'end' && writer) {
         stopRecording();
         return finish(folder);
@@ -141,6 +196,12 @@ function bind() {
         if (item && !item.done) return finish(dir);
         return { error: '无法重新整理' };
       }
+      if (cmd === 'demo' || cmd === 'review') {
+        reviewWindow(cmd === 'demo');
+        return { ok: true };
+      }
+      if (cmd === 'profiles')
+        return { profiles: reviewData.profiles(profilesFile, opt.name ? opt : null) };
       if (cmd === 'saveKeys') return keysStore.save(opt);
       if (cmd === 'forget') return keysStore.forget();
       if (cmd === 'begin') {

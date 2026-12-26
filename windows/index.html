@@ -15,6 +15,7 @@
       <header>
         <span class="wave"><i></i><i></i><i></i><i></i><i></i></span><strong>Hearlate</strong>
         <div class="space"></div>
+        <button id="demo" class="text">体验示例会议</button>
         <button id="min" aria-label="最小化">−</button><button id="close" aria-label="关闭">×</button>
       </header>
       <main>
@@ -24,7 +25,9 @@
           </div>
           <h1>配置 API 密钥</h1>
           <p>请使用自己的服务账号。语音识别、翻译和纪要可能产生费用。</p>
-          <label for="xKey">xAI 语音识别</label>
+          <div class="row">
+            <label for="xKey">xAI 语音识别</label><button id="siteX" class="text">获取密钥 ↗</button>
+          </div>
           <input
             id="xKey"
             type="password"
@@ -32,7 +35,9 @@
             maxlength="2048"
             placeholder="输入 xAI API 密钥"
           />
-          <label for="dKey">DeepSeek 翻译和纪要</label>
+          <div class="row">
+            <label for="dKey">DeepSeek 翻译和纪要</label><button id="siteD" class="text">获取密钥 ↗</button>
+          </div>
           <input
             id="dKey"
             type="password"
@@ -67,8 +72,10 @@
               </select>
             </div>
           </div>
-          <label for="terms">本场词表 <small>可选</small></label
-          ><input id="terms" placeholder="人名、公司名或专业术语，用逗号分隔" maxlength="1200" />
+          <div class="row"><label for="terms">本场词表 <small>可选</small></label>
+            <select id="customer" aria-label="客户词库"><option value="">选择客户词库</option></select>
+            <button id="saveTerms" class="text">另存词库</button><button id="removeTerms" class="text" hidden>删除词库</button>
+          </div><input id="terms" placeholder="人名、公司名或专业术语，用逗号分隔" maxlength="1200" />
           <label class="check"
             ><input id="mic" type="checkbox" checked />同时录制麦克风，用于会后整理</label
           >
@@ -78,7 +85,7 @@
           </p>
           <button id="start" class="primary">开始会议　→</button>
           <div class="row recent">
-            <strong>会议记录</strong><button id="folder" class="text">打开文件夹 ↗</button>
+            <strong>会议记录</strong><button id="review" class="text">商务核对</button><button id="folder" class="text">打开文件夹 ↗</button>
           </div>
           <div id="meetings"></div>
         </div>
@@ -95,6 +102,14 @@
           <h1 id="step">正在整理</h1>
           <p>录音已保存到会议记录目录。请保持联网，整理完成后可打开会议记录。</p>
         </div>
+        <dialog id="book">
+          <form method="dialog">
+            <label for="profileName">客户词库名称</label>
+            <input id="profileName" maxlength="80" placeholder="客户名称"/>
+            <p>保存当前词表到本机。同名词库将被替换。</p>
+            <button value="save" class="primary">保存</button><button value="cancel">取消</button>
+          </form>
+        </dialog>
         <div id="message" role="status" hidden></div>
       </main>
     </section>

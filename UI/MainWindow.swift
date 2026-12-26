@@ -59,8 +59,10 @@ struct MainView: View {
                 .tag(LibraryModel.Page.live)
         } else {
             Label("开始会议", systemImage: "waveform").tag(LibraryModel.Page.start)
+            Label("体验示例会议", systemImage: "play.rectangle").tag(LibraryModel.Page.demo)
         }
         if !library.meetings.isEmpty {
+            Label("商务核对", systemImage: "arrow.left.arrow.right.square").tag(LibraryModel.Page.review)
             Label("问全部会议", systemImage: "text.magnifyingglass").tag(LibraryModel.Page.overview)
             Label("待办", systemImage: "checklist").badge(library.todos.left).tag(LibraryModel.Page.todos)
         }
@@ -121,6 +123,10 @@ struct MainView: View {
         switch library.page {
         case .meeting:
             if let model = library.detail { MeetingDetail(model: model, library: library, addPush: actions.addPush).id(model.folder) }
+        case .demo where !live.recording:
+            ReviewPage(library: library, demo: true).id("demo")
+        case .review:
+            ReviewPage(library: library, demo: false, initial: library.reviewFirst).id("review")
         case .overview:
             OverviewPage(model: library.overview, library: library)
         case .todos:
