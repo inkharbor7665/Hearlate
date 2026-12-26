@@ -1,4 +1,4 @@
-# 推送 v1.2.3 这样的标签后，构建 macOS 安装包并建一个草稿发布。检查无误后由维护者手动发布。
+# 推送 v1.3.0 这样的标签后，构建 macOS 和 Windows 安装包并建一个草稿发布。检查无误后由维护者手动发布。
 # 也可以手动运行，只构建和检查，不建发布。
 name: release
 
@@ -31,6 +31,8 @@ jobs:
           python="$RUNNER_TEMP/Hearlate.app/Contents/Resources/python/bin/python3.12"
           env -i HOME="$HOME" PATH=/usr/bin:/bin MEETING_HOME="$RUNNER_TEMP/home" MEETING_KEEP_RAW=1 \
             "$python" -IB -m unittest discover -s tests
+          hdiutil detach "$RUNNER_TEMP/disk"
+          test -f "$RUNNER_TEMP/Hearlate.app/Contents/Resources/py/review/index.html"
           codesign --verify --strict "$RUNNER_TEMP/Hearlate.app"
       - uses: actions/upload-artifact@v7
         with:
@@ -38,9 +40,45 @@ jobs:
           path: dist/*.dmg
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      - name: 静默安装并启动一次
+        env:
+          MEETING_HOME: ${{ runner.temp }}\home
+          MEETING_OUTPUT_DIR: ${{ runner.temp }}\out
+        run: |
+          $setup = Get-Item ..\dist\Hearlate-*-Windows-x64.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Hearlate.exe | Select-Object -First 1
+          if (-not $app) { throw '没有找到装好的 Hearlate.exe' }
+          $process = Start-Process $app.FullName -PassThru
+          Start-Sleep 10
+          if ($process.HasExited) { throw "启动后退出，代码 $($process.ExitCode)" }
+          Stop-Process $process
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*.exe
+          if-no-files-found: error
+
   draft:
     if: github.ref_type == 'tag'
-    needs: macos
+    needs: [macos, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -55,6 +93,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          (cd windows/review && zip -X "../../files/Hearlate-${GITHUB_REF_NAME#v}-Demo.zip" *.css *.html *.js ../../LICENSE -j)
           (cd files && sha256sum -- * > SHA256SUMS.txt)
           # 发布说明取自更新日志里这个版本的一节
           awk -v head="## ${GITHUB_REF_NAME#v}（" 'index($0, "## ") == 1 { on = index($0, head) == 1; next } on' \

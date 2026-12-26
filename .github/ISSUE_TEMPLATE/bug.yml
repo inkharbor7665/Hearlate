@@ -19,14 +19,20 @@ body:
     id: version
     attributes:
       label: Hearlate 版本或提交号，以及系统版本 / Hearlate version or commit, and OS version
-      placeholder: "1.2.3, macOS 15.5"
+      placeholder: "1.3.0, macOS 15.5"
     validations:
       required: true
   - type: dropdown
     id: asr
     attributes:
       label: 语音识别方式 / Speech recognition
-      options: [xAI, 本机 Whisper / Local Whisper, 不确定 / Not sure]
+      options:
+        - 示例会议 / Offline demo
+        - Mac 自带识别 / Apple speech recognition
+        - 本机 Whisper / Local Whisper
+        - xAI
+        - 其他服务（请在下方填写） / Other provider (specify below)
+        - 不确定 / Not sure
     validations:
       required: true
   - type: textarea

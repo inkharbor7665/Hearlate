@@ -10,7 +10,7 @@
 
 - **不要提交真实数据。** 会议录音、转写、客户词库、日志、密钥、证书和个人路径都不行。测试和截图一律用虚构内容。
 - 测试不连真实云服务，不用个人钥匙串，不改动已安装的应用。
-- macOS 客户端在根目录，Python 后端在 `meeting_translate/`，Windows 客户端在 `windows/`。两套客户端代码独立，分别测试。
+- macOS 客户端在根目录，Python 后端在 `meeting_translate/`，Windows 客户端在 `windows/`。示例和商务核对页面共用 `windows/review/`，两个客户端分别测试。
 
 ### 跑测试
 
@@ -35,8 +35,10 @@ npm test
 在 macOS 上跑 Windows 客户端的测试时，把最后的桌面测试单独加上 `--use-mock-keychain`，免得碰到个人钥匙串：
 
 ```bash
-node tests/credentials.cjs && node tests/engine.cjs && node tests/interface.cjs && npx electron --use-mock-keychain tests/desktop.cjs
+node tests/credentials.cjs && node tests/engine.cjs && node tests/interface.cjs && node tests/review.cjs && npx electron --use-mock-keychain tests/desktop.cjs
 ```
+
+可在 `tests/quote_pairs.json` 补充虚构例句，每组给出原文、正确译文和容易漏报的错误译文。Python 与 JavaScript 都会检查这份样例。
 
 Python 代码用 Ruff 检查：`ruff check .` 和 `ruff format --check .`。
 
@@ -61,9 +63,11 @@ Issues, documentation fixes, bug fixes and features are all welcome. Send small 
 
 - **Never commit real data**: no recordings, transcripts, glossaries, logs, API keys, certificates or personal paths. Use made-up content in tests and screenshots.
 - Tests must not call real cloud services, use a personal keychain, or touch an installed copy of the app.
-- The macOS client is in the repository root, its Python backend in `meeting_translate/`, and the Windows client in `windows/`. The two clients share no code.
+- The macOS client is in the repository root, its Python backend in `meeting_translate/`, and the Windows client in `windows/`. Both clients use `windows/review/` for the sample and business review.
 
 **macOS tests** only need the Xcode command line tools: `bash tests/run.sh`, then `./build.sh --dry`. If you have no Python with NumPy, the first run downloads one (about 30 MB).
+
+For a new number or currency check, add a fictional source sentence, a correct translation and an incorrect one to `tests/quote_pairs.json`. Both clients test against this file.
 
 **Windows tests** need Node.js 22 and Google Chrome: run `npm ci` and `npm test` in `windows/`. On a Mac, run the test files one by one and start the desktop test with `npx electron --use-mock-keychain tests/desktop.cjs`, so it stays away from your keychain.
 

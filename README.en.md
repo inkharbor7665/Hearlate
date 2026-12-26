@@ -9,6 +9,22 @@ Hearlate shows live translated captions for whatever your computer is playing, i
 
 There is a macOS menu bar app and a separate [Windows client](windows/). Both record system audio directly, so no bot joins the call.
 
+**Get 1.3.0**　[macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [Offline demo](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
+
+## Try a negotiation in one minute
+
+Click 「体验示例会议」 (Try a sample meeting), or unzip the demo and open `index.html`. No API key or recording permissions are needed. The two fictional Portuguese conversations have preset Chinese subtitles. Local rules extract the minutes and tasks. Playback uses an installed Portuguese or Chinese voice when available, and captions alone otherwise. Changes to the demo reset on close.
+
+1. Press 「播放示例」 (Play). Does Ana's BRL 48,500 quote include freight?
+2. Search for `frete` across both meetings. Compare the first quote, payment terms and delivery dates.
+3. Open 「待办」 (Tasks) and click a timestamp to check who promised to send the contract.
+
+![A side-by-side review of two fictional meetings in Portuguese and Chinese](docs/review.png)
+
+For your own meetings, open 「商务核对」 (Business review) and select one or two processed meetings. Inspect prices, quantities, payment terms and commitments. Local rules flag possible mismatches in dates, amounts, currencies and units. Verify details against the recording using the timestamp links. Task changes persist locally. Select a customer's glossary before recording, keeping in mind that cloud providers can receive selected terms.
+
+## Live captions and meeting library
+
 ![Caption window with the previous line, the current translation and the original text](docs/caption-full.png)
 
 The main window lists every meeting. Click a green timestamp to play the recording from that moment.
@@ -25,7 +41,7 @@ The main window lists every meeting. Click a green timestamp to play the recordi
 | Translation and minutes | 15 services, including Ollama and LM Studio on your Mac | DeepSeek |
 | Recording | Microphone and system audio on separate tracks, exported as stereo M4A | System audio and optional microphone, stereo WAV |
 | Archive | Word, plain text, HTML page with playback, subtitles, Markdown | Plain text, HTML page with playback |
-| Needs | Nothing else, Python is bundled | Node.js, Electron |
+| Needs | Python is bundled | Electron is bundled |
 
 Meeting languages: automatic detection, or one of the [listed languages](meeting_translate/languages.json).
 
@@ -64,7 +80,9 @@ Each archive has the minutes and the bilingual transcript as Word files, a plain
 
 ## Windows
 
-You need Node.js 22 and npm. In PowerShell, from the project root:
+Run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) to install for your user account. Windows may show an unknown publisher warning because the installer is unsigned. Check the source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt).
+
+To run from source, use Node.js 22 and npm. Run the following in PowerShell from the project root.
 
 ```powershell
 Set-Location windows
@@ -72,7 +90,7 @@ npm ci
 npm start
 ```
 
-Enter your xAI and DeepSeek keys in the app. They are stored with Electron's `safeStorage`, and the app refuses to save them if system encryption is unavailable. Meetings are saved to `Hearlate` in your Documents folder. The Windows client does not read the macOS configuration and has no local Whisper fallback.
+Enter your xAI and DeepSeek keys before starting a real recording. They are stored with Electron's `safeStorage`, and the app refuses to save them if system encryption is unavailable. Meetings are saved to `Hearlate` in your Documents folder. The Windows client does not read the macOS configuration and has no local Whisper fallback.
 
 ## Providers and tools (macOS)
 
@@ -86,6 +104,7 @@ These integrations follow each provider's documentation as of December 2026 and 
 
 ## Where your data goes
 
+- On macOS, check live and post-meeting recognition separately. Audio stays local when both use on-device recognition. If you recorded with local post-meeting recognition and later switch to a cloud provider, the app asks for confirmation before processing the pending recording.
 - With xAI, live recognition sends system audio and your glossary. Processing after the meeting sends speech segments from both tracks and the glossary. These services may charge you by usage.
 - **Switching recognition to local Whisper does not make the app fully offline** unless you also choose Ollama or LM Studio for translation. Otherwise translation and minutes go to an online service, which can receive the transcript, context, glossary, your notes, meeting name and times. A fallback service, if you set one, receives the same content when the main one fails.
 - 「遮住号码」 (Hide numbers) in 「设置… → 服务」 replaces phone numbers, email addresses, Chinese ID numbers and bank card numbers with placeholders before text goes to the translation service. Names and addresses are not hidden, and cloud recognition still hears the original audio.

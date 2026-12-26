@@ -32,8 +32,8 @@ cat >"$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.2.3</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleShortVersionString</key><string>1.3.0</string>
+    <key>CFBundleVersion</key><string>7</string>
     <key>LSMinimumSystemVersion</key><string>14.4</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
@@ -52,6 +52,8 @@ PLIST
 
 cp -X LICENSE assets/AppIcon.icns "$APP/Contents/Resources/"
 cp -X hearlate.py live_worker.py finalize.py install_local.py requirements-local.txt "$PY_DIR/"
+mkdir -p "$PY_DIR/review"
+cp -X windows/review/*.{js,html,css} "$PY_DIR/review/"
 cp -X meeting_translate/*.py meeting_translate/*.json meeting_translate/*.html "$PY_DIR/meeting_translate/"
 if [[ "${1:-}" == --with-runtime ]]; then ./runtime.sh "$APP/Contents/Resources/python"; fi
 # Mac 自带识别用的小程序。SDK 太旧时会跳过

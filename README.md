@@ -7,6 +7,26 @@
 
 Hearlate 把电脑里播放的发言实时翻成中文，也可以译成别的语言。macOS 版在菜单栏显示「译」，会后生成带时间的双语全文、纪要和回听页面，在主窗口里看、搜、问。另有一个独立的 [Windows 客户端](windows/)。
 
+**下载 1.3.0**　[macOS · Apple 芯片](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg)　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe)　[免安装示例](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip)　[SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
+
+## 一分钟试一场葡语谈判
+
+点应用里的「体验示例会议」，或解压示例包，打开 `index.html`。无需 API 密钥、麦克风或系统录音权限。字幕和译文取自虚构对话，纪要和待办由本机规则提取。用系统自带的葡语或中文语音朗读，缺少可用语音时只播放字幕。关闭后示例恢复原状。
+
+1. 点「播放示例」，听 Ana 说 48,500 雷亚尔是否含运费。点时间可从那句话再听。
+2. 搜索「运费」，对照上次的 51,000 雷亚尔。清空搜索，查看付款条件和交期。
+3. 打开「待办」，核实谁答应发合同、谁确认运费，再勾掉已完成的事。
+
+![两场虚构的葡语商务谈判，展示双语字幕、搜索和逐句回听](docs/review.png)
+
+### 用自己的会议做商务核对
+
+在「商务核对」中选择一场已整理的会议，也可以并排打开上次谈判。筛选报价与数量、付款条件、交期与承诺，勾选「只看待核对」查找可能的错译。纪要中有效的时间可以跳回录音。核对在本机进行，数字、币种、单位和日期规则可能漏报或误报，请以原话为准。
+
+开会前可选择客户词库。Mac 在「设置 → 词库」管理，Windows 填好本场词表后点「另存词库」。使用云服务时，所选词条可能发给服务商。真实会议勾选的待办会保存在本机，Windows 保存在该场会议的 `跟进.json` 中。
+
+## 实时字幕与会议记录
+
 ![字幕窗，显示上一句、当前译文和原文](docs/caption-full.png)
 
 精简模式只显示当前译文。
@@ -25,7 +45,7 @@ Hearlate 把电脑里播放的发言实时翻成中文，也可以译成别的�
 | 翻译和纪要 | 15 种服务，包括本机的 Ollama 和 LM Studio | DeepSeek |
 | 录音 | 麦克风和系统声音分轨，导出双声道 M4A | 系统声音和可选麦克风，双声道 WAV |
 | 存档 | Word、纯文本、HTML 回听、字幕、Markdown | 纯文本、HTML 回听 |
-| 依赖 | 自带 Python，不用另装 | Node.js、Electron |
+| 依赖 | 自带 Python，不用另装 | 安装包自带 Electron |
 
 ## 安装 macOS 版
 
@@ -49,7 +69,7 @@ Hearlate 把电脑里播放的发言实时翻成中文，也可以译成别的�
 
 ### 本机识别（可选）
 
-两种都不用密钥，声音不离开这台 Mac。翻译和纪要仍然要联网，除非也换成 Ollama 或 LM Studio。
+实时和会后识别都选本机时，声音留在这台 Mac。翻译和纪要仍然要联网，除非也换成 Ollama 或 LM Studio。
 
 - **Mac 自带识别**　要 macOS 26 或以上。在「设置… → 服务」里下载要用的语音包。
 - **本机 Whisper**　在同一页点「安装」，会下载约 2 GB 的组件和模型，需要 6 GB 空余空间。
@@ -194,7 +214,9 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Windows 主界面">
 
-使用 Node.js 22 和 npm，在 PowerShell 中进入项目根目录。以下命令安装锁定的依赖并启动 Electron 客户端。
+下载并运行 [Windows x64 安装包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe)。它会安装到当前用户目录，无需单独安装 Node.js。安装包没有代码签名，系统可能提示未知发布者。请核对下载来源和 [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)。
+
+从源码运行需要 Node.js 22 和 npm。打开 PowerShell，在项目根目录运行下列命令。
 
 ```powershell
 Set-Location windows
@@ -202,7 +224,7 @@ npm ci
 npm start
 ```
 
-首次使用时在应用内填写自己的 xAI 和 DeepSeek 密钥。程序通过 Electron 的 `safeStorage` 保存密钥，系统加密不可用时会拒绝保存。可从「管理密钥」更换或移除。录音需要系统播放设备正常工作，麦克风可选。系统可能显示屏幕共享提示，应用只保存音频。
+实际录音前在应用内填写自己的 xAI 和 DeepSeek 密钥。程序通过 Electron 的 `safeStorage` 保存密钥，系统加密不可用时会拒绝保存。可从「管理密钥」更换或移除。录音需要系统播放设备正常工作，麦克风可选。系统可能显示屏幕共享提示，应用只保存音频。
 
 默认应用数据在 `%APPDATA%\Hearlate`，会议记录在当前用户「文档」下的 `Hearlate`。可分别用环境变量 `MEETING_HOME`、`MEETING_OUTPUT_DIR` 指定绝对目录。Windows 使用独立代码，不读取 macOS 的 JSON 配置，也没有本机 Whisper 后备。
 
@@ -213,15 +235,16 @@ npm start
 - `./build.sh` 或 `./build.sh --dry` 只在新建的临时目录编译、签名、校验，最后输出应用路径。不会安装或启动。这样构建的应用不含 Python，加上 `--with-runtime` 才是完整应用。
 - `bash tests/run.sh` 在 macOS 桌面会话运行 Swift 与 Python 离线测试，只需要 Xcode 命令行工具。本机没有带 NumPy 的 Python 时，会下载发布版用的那一份。测试使用临时数据目录、临时钥匙串、合成输入和模拟服务，无需密钥或模型。
 - `./package.sh` 生成 macOS 的 DMG，放在 `dist/`。
-- 推送 `v` 加版本号的标签后，自动构建 macOS 安装包并建一个草稿发布，检查后手动发布。标签要和版本号、[更新日志](CHANGELOG.md)里的版本一致。
+- 推送 `v` 加版本号的标签后，自动构建 macOS 和 Windows 安装包、离线示例包及 SHA-256 清单并创建发布草稿，检查后手动发布。标签要和版本号、[更新日志](CHANGELOG.md)里的版本一致。
 - `bash tests/preview.sh` 在临时目录把字幕窗、设置等界面画成图片。`docs/` 里的 macOS 截图就是这样生成的，内容是虚构的。
-- 在 `windows/` 安装依赖后运行 `npm test`。界面测试需要 Google Chrome，Electron 测试需要桌面会话。测试覆盖密钥存取逻辑、音频缓冲、字幕、失败重试、回听页和进程通信。
+- 在 `windows/` 安装依赖后运行 `npm test`。运行 `npm run dist` 生成 Windows 安装包。界面测试需要 Google Chrome，Electron 测试需要桌面会话。测试覆盖密钥存取逻辑、音频缓冲、字幕、失败重试、回听页和进程通信。
 - 已安装 Ruff 时可运行 `ruff check .` 和 `ruff format --check .`。
 
 | 源码 | 职责 |
 | --- | --- |
 | `MeetingTranslate.swift`、`Configuration.swift` | 启动、录音、会议的开始和结束、配置 |
-| `UI/` | 全部界面：字幕窗、主窗口、设置、菜单栏。颜色和通用控件在 `Theme.swift` |
+| `windows/review/` | 两端共用的离线示例和商务核对页面 |
+| `UI/` | Mac 界面包括字幕窗、主窗口、设置、菜单栏。颜色和通用控件在 `Theme.swift` |
 | `Services.swift`、`Settings.swift` | 可选的服务商、密钥存取、安装可选的本机识别 |
 | `LiveSpeech.swift`、`LiveWorker.swift`、`LiveRouting.swift`、`LiveTranslate.swift` | 实时识别的云端连接和本机进程、断线补听、实时翻译 |
 | `Privacy.swift` | 发给翻译服务前遮住号码 |

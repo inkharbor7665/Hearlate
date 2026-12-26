@@ -38,6 +38,8 @@ hearlate() { "$APP/python/bin/python3.12" -IB "$APP/py/hearlate.py" "$@"; }
 | `hearlate push-targets` | 列出能发到哪里，以及地址填好没有 |
 | `hearlate speech-pack` | 列出 Mac 自带识别支持的语言。加 `--install pt` 下载一种 |
 
+单语导出只保留所选语言，缺译处显示「〔翻译待补〕」。单语 JSON 仅包含段落、起止时间、发言人和所选文本。双语 JSON 含完整记录和个人笔记，分享前请检查。标题、发言人和文本本身仍可能包含私人信息。
+
 `redo` 没有全部做完时，原来的记录不变。做完后，旧的会议数据另存在同一个文件夹里，录音不会重新压缩。
 
 `ask-all`、`digest` 和 `prepare` 会把多场会议的内容发给翻译服务。字数超过上限时，提问只带最相关的部分，汇总先舍掉最早的几场，结果里的 `skipped` 是舍掉的场数。
@@ -69,4 +71,7 @@ Hearlate 带一个 MCP 服务，Claude、ChatGPT 桌面版等支持 MCP 的工�
 | --- | --- |
 | `list_meetings` | 按时间列出会议，可以限定日期 |
 | `search_meetings` | 在全部会议里找词 |
+| `list_todos` | 列出未完成待办，可用 `days` 指定最近几天 |
 | `read_meeting` | 读一场会议的纪要，或者带时间的逐字记录 |
+
+读取 `part=transcript` 时，指定 `from_time` 可跳到某个时间。长记录返回 `next_paragraph` 时，把该数字作为下一次请求的 `paragraph`。段号从 1 开始，优先于时间，能区分同一秒内的多段发言。
