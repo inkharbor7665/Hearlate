@@ -19,15 +19,26 @@ func log(_ message: String) {
     logQueue.async {
         try? FileManager.default.createDirectory(atPath: Paths.logs, withIntermediateDirectories: true)
         let path = Paths.logs + "/app.log"
-        if let h = FileHandle(forWritingAtPath: path) {
-            h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); h.closeFile()
-        } else {
-            FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
-        }
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+        let file = FileHandle(forWritingAtPath: path)
+        try? file?.append(Data(line.utf8))
+        try? file?.close()
     }
 }
 
 #endif
+
+extension FileHandle {
+    /// 写到末尾。写不进去（多半是磁盘满了）时退回原来的长度，不留半截内容。
+    /// 开着会时不要用 write(_:)、seek(toFileOffset:) 这些老方法：一出错应用就直接退出，接都接不住。
+    func append(_ data: Data) throws {
+        let end = try seekToEnd()
+        do { try write(contentsOf: data) } catch {
+            try? truncate(atOffset: end)
+            throw error
+        }
+    }
+}
 
 /// 写进日志的错误码。不写服务返回的正文，里面可能有会议内容。
 func errorCode(_ error: Error, _ response: URLResponse? = nil) -> String {
@@ -46,6 +57,11 @@ let timebase: mach_timebase_info_data_t = {
 
 func hostSeconds(_ ticks: UInt64) -> Double {
     Double(ticks) * Double(timebase.numer) / Double(timebase.denom) / 1e9
+}
+
+/// 从 start 到 now 过了几秒，now 更早时是负数。电脑睡着的时间不算。
+func hostSeconds(from start: UInt64, to now: UInt64) -> Double {
+    now >= start ? hostSeconds(now - start) : -hostSeconds(start - now)
 }
 
 // MARK: - 转成 16kHz 单声道
@@ -82,25 +98,35 @@ final class Resampler {
 
 /// 每一路声音都按「开始录音以来过了多少秒」落盘：中间没收到声音的地方补静音，
 /// 这样我和对方两路的时间轴始终对得上。
+/// 磁盘写不进去时，时间和字幕照常往下走，隔几秒再试。能写以后，没存下来的那段也补成静音。
 // 设置回调后，所有可变状态仅在 Controller.writeQueue 上访问。
 final class AlignedWriter: @unchecked Sendable {
     let path: String
     let handle: FileHandle
     let startHost: UInt64
-    var written: Int64 = 0
-    var level: Float = 0        // 最近一块的音量，给界面显示
-    var checkpoint: Int64 = 0
-    var closed = false
-    var heardAnything = false
+    var clock: () -> UInt64 = mach_absolute_time
+    private(set) var position: Int64 = 0    // 时间轴走到第几个采样
+    private(set) var written: Int64 = 0     // 文件里有多少个采样，写不进去时会落后
+    private(set) var lost: Int64 = 0        // 没存下来、已经补成静音的采样数
+    private(set) var failure: Error?        // 现在写不进去的原因
+    private(set) var level: Float = 0       // 最近一块的音量，给界面显示
+    private(set) var heardAt: Double?       // 最近一次听到声音是第几秒
+    private var retryAt: Int64 = 0
+    private var checkpoint: Int64 = 0
+    private(set) var closed = false
     var onSamples: (([Float]) -> Void)?
+    var heardAnything: Bool { heardAt != nil }
+
+    private static let headerBytes = 44
+    private static let retryEvery: Int64 = 16000 * 5
+    private static let block = 16000 * 60   // 补静音时一次最多一分钟，断得再久也不占内存
 
     init?(path: String, startHost: UInt64) {
         self.path = path
         self.startHost = startHost
-        FileManager.default.createFile(atPath: path, contents: AlignedWriter.header(dataBytes: 0))
-        guard let h = FileHandle(forWritingAtPath: path) else { return nil }
+        guard FileManager.default.createFile(atPath: path, contents: nil), let h = FileHandle(forWritingAtPath: path),
+              (try? h.append(AlignedWriter.header(dataBytes: 0))) != nil else { return nil }
         handle = h
-        handle.seekToEndOfFile()
     }
 
     static func header(dataBytes: UInt32) -> Data {
@@ -114,43 +140,71 @@ final class AlignedWriter: @unchecked Sendable {
         return d
     }
 
+    /// 开始录音后过了几秒。
+    var now: Double { max(0, hostSeconds(from: startHost, to: clock())) }
+    /// 已经有几秒没收到声音了。正常录着时不到半秒。
+    var behind: Double { max(0, now - Double(position) / 16000) }
+
     func append(_ samples: [Float], hostTime: UInt64) {
         guard !closed, !samples.isEmpty else { return }
-        var out: [Float] = []
-        if hostTime > startHost {
-            let expected = Int64(hostSeconds(hostTime - startHost) * 16000)
-            let gap = expected - written
-            if gap > 800 && gap < 16000 * 3600 {   // 断了 50 毫秒以上就补静音
-                out = [Float](repeating: 0, count: Int(gap))
+        let at = hostSeconds(from: startHost, to: hostTime)
+        // 声音不会来自以后。时间戳不对时不补，免得凭空多出一大段静音
+        if at <= now + 1 {
+            var gap = Int64(at * 16000) - position
+            if gap > 800 {   // 断了 50 毫秒以上就补静音
+                while gap > 0 {
+                    let n = min(gap, Int64(Self.block))
+                    put([Float](repeating: 0, count: Int(n)))
+                    gap -= n
+                }
             }
         }
-        out.append(contentsOf: samples)
-        var sum: Float = 0
-        var pcm = [Int16](repeating: 0, count: out.count)
-        for (i, s) in out.enumerated() {
-            let v = max(-1, min(1, s))
-            sum += v * v
-            pcm[i] = Int16(v * 32767)
+        level = sqrt(samples.reduce(0) { $0 + min(1, $1 * $1) } / Float(samples.count))
+        if level > 0.0005 { heardAt = Double(position) / 16000 }
+        put(samples)
+    }
+
+    private func put(_ samples: [Float]) {
+        if failure == nil || position >= retryAt { save(samples) }
+        position += Int64(samples.count)
+        onSamples?(samples)
+    }
+
+    private func save(_ samples: [Float]) {
+        let pcm = samples.map { Int16(max(-1, min(1, $0)) * 32767).littleEndian }
+        do {
+            if written < position {   // 之前没存下来的那段，把文件拉长，系统会填零，也就是静音
+                try handle.truncate(atOffset: UInt64(Self.headerBytes) + UInt64(position) * 2)
+                lost += position - written
+                written = position
+            }
+            try handle.append(pcm.withUnsafeBufferPointer { Data(buffer: $0) })
+            written += Int64(samples.count)
+            if failure != nil { log("recording resumed \((path as NSString).lastPathComponent) lost=\(lost / 16000)s") }
+            failure = nil
+        } catch {
+            if failure == nil { log("recording not saved \((path as NSString).lastPathComponent) \(errorCode(error))") }
+            failure = error
+            retryAt = position + Self.retryEvery
         }
-        level = sqrt(sum / Float(max(1, samples.count)))
-        if level > 0.0005 { heardAnything = true }
-        pcm.withUnsafeBufferPointer { handle.write(Data(buffer: $0)) }
-        written += Int64(out.count)
-        if written - checkpoint >= 160000 {
-            handle.seek(toFileOffset: 0)
-            handle.write(Self.header(dataBytes: UInt32(clamping: written * 2)))
-            handle.seekToEndOfFile()
-            checkpoint = written
-        }
-        onSamples?(out)
+        guard failure == nil, written - checkpoint >= 160000 else { return }
+        checkpoint = written
+        writeHeader()
+    }
+
+    /// 文件头里的长度只是给别的播放器看的，写不进去也不要紧，会后按文件实际大小读。
+    private func writeHeader() {
+        guard (try? handle.seek(toOffset: 0)) != nil else { return }
+        try? handle.write(contentsOf: Self.header(dataBytes: UInt32(clamping: written * 2)))
     }
 
     func close() {
+        guard !closed else { return }
         closed = true
-        let bytes = UInt32(clamping: written * 2)
-        handle.seek(toFileOffset: 0)
-        handle.write(AlignedWriter.header(dataBytes: bytes))
-        handle.closeFile()
+        writeHeader()
+        try? handle.close()
+        let unsaved = lost + position - written
+        if unsaved > 0 { log("recording \((path as NSString).lastPathComponent) has \(unsaved / 16000)s not saved") }
     }
 }
 
@@ -250,39 +304,34 @@ final class SystemAudioTap {
 
 // MARK: - 录麦克风（我说话）
 
-final class MicCapture {
-    private var engine = AVAudioEngine()
-    private var resampler: Resampler?
-    private var observer: NSObjectProtocol?
-    var onSamples: (([Float], UInt64) -> Void)?
+/// 能送来声音的输入。平时是 AVAudioEngine，测试时换成假的。
+protocol MicInput: AnyObject {
+    /// changed 在主线程上调用，表示插拔了耳机或换了麦克风，这个输入已经停了。
+    func start(_ onSamples: @escaping ([Float], UInt64) -> Void, changed: @escaping () -> Void) throws
+    func stop()
+}
 
-    func start() throws {
+final class EngineInput: MicInput {
+    private let engine = AVAudioEngine()
+    private var observer: NSObjectProtocol?
+
+    func start(_ onSamples: @escaping ([Float], UInt64) -> Void, changed: @escaping () -> Void) throws {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
+        guard format.sampleRate > 0, format.channelCount > 0, let resampler = Resampler(from: format) else {
             throw NSError(domain: "mic", code: 1, userInfo: [NSLocalizedDescriptionKey: "找不到麦克风"])
         }
-        resampler = Resampler(from: format)
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, when in
-            guard let self, let r = self.resampler else { return }
-            let host = when.isHostTimeValid ? when.hostTime : mach_absolute_time()
-            self.onSamples?(r.convert(buffer), host)
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, when in
+            onSamples(resampler.convert(buffer), when.isHostTimeValid ? when.hostTime : mach_absolute_time())
         }
         engine.prepare()
-        try engine.start()
-        // 中途插拔耳机、换麦克风时，引擎会停，要重新接上
-        observer = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            log("mic configuration changed, restarting")
-            self?.restart()
+        do { try engine.start() } catch {
+            stop()
+            throw error
         }
+        observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in changed() }
         log("mic started \(format)")
-    }
-
-    func restart() {
-        stop()
-        engine = AVAudioEngine()
-        do { try start() } catch { log("mic restart failed \(error.localizedDescription)") }
     }
 
     func stop() {
@@ -290,6 +339,60 @@ final class MicCapture {
         observer = nil
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+    }
+}
+
+/// 中途插拔耳机、换麦克风时，引擎会停，要重新接上。刚换完那一下常常接不上，隔一会儿再试，直到接上或者停止录音。
+/// 除了 onSamples，都在主线程上用。
+final class MicCapture {
+    var onSamples: (([Float], UInt64) -> Void)?
+    private(set) var connectedAt: UInt64?   // 什么时候接上的，没接上时为空
+    private let make: () -> MicInput
+    private let waits: [Double]
+    private var input: MicInput?
+    private var round = 0                   // 停止或重连后，之前排着的重试和迟到的通知都不算数
+
+    init(waits: [Double] = [0.5, 1, 2, 5], make: @escaping () -> MicInput = { EngineInput() }) {
+        self.waits = waits
+        self.make = make
+    }
+
+    /// 接不上就报错，不会自己重试。要接着试就调 keepTrying。
+    func start() throws {
+        let input = make(), id = round
+        try input.start({ [weak self] samples, host in self?.onSamples?(samples, host) }, changed: { [weak self] in
+            guard let self, self.round == id else { return }
+            log("mic configuration changed, restarting")
+            self.restart()
+        })
+        self.input = input
+        connectedAt = mach_absolute_time()
+    }
+
+    func restart() {
+        stop()
+        do { try start() } catch {
+            log("mic restart failed, will keep trying: \(errorCode(error))")
+            keepTrying()
+        }
+    }
+
+    func keepTrying(_ tries: Int = 0) {
+        let id = round
+        DispatchQueue.main.asyncAfter(deadline: .now() + waits[min(tries, waits.count - 1)]) { [weak self] in
+            guard let self, self.round == id, self.input == nil else { return }
+            do {
+                try self.start()
+                log("mic connected after \(tries + 1) more tries")
+            } catch { self.keepTrying(tries + 1) }
+        }
+    }
+
+    func stop() {
+        round += 1
+        input?.stop()
+        input = nil
+        connectedAt = nil
     }
 }
 
@@ -354,6 +457,9 @@ final class Controller: NSObject, NSApplicationDelegate {
     var liveLog: FileHandle?
     var language = "auto"
     var watch = CaptionWatch()          // 有人说话却一直没字
+    var recordingWatch = RecordingWatch()   // 录音存不下来、麦克风断了
+    var freeSpace: Int64?
+    var spaceCheckedAt = Date.distantPast
     var nextRoom = false                // 准备页上选了线下会议，开始录音时用掉
     var room = false
     var languageFine = false            // 用户说过语言没选错，这场不再提醒
@@ -468,7 +574,8 @@ final class Controller: NSObject, NSApplicationDelegate {
         let startHost = mach_absolute_time()
         guard let sw = AlignedWriter(path: recordingDir + "/system.wav", startHost: startHost),
               let mw = AlignedWriter(path: recordingDir + "/mic.wav", startHost: startHost) else {
-            say("没有开始录音", "录音文件建不了，请检查磁盘空间和文件夹权限：\(recordingDir)", .problem)
+            cleanupAfterFailedStart()
+            say("没有开始录音", "录音文件建不了，请检查磁盘空间和文件夹权限：\(Paths.recordings)", .problem)
             return
         }
         systemWriter = sw
@@ -515,16 +622,53 @@ final class Controller: NSObject, NSApplicationDelegate {
             say("麦克风打不开", "\(error.localizedDescription)。线下会议要用麦克风，检查好之后再重新开始。", .problem)
             return
         } catch {
-            log("mic failed \(error.localizedDescription)")   // 没麦克风也继续：对方的声音才是关键
+            log("mic failed, will keep trying: \(errorCode(error))")   // 没麦克风也继续：对方的声音才是关键
+            mic.keepTrying()
         }
         self.tap = tap
         self.mic = mic
         recording = true
+        recordingWatch = RecordingWatch()
+        freeSpace = nil
+        spaceCheckedAt = .distantPast
         meetingStarted(config)
         uiTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+            MainActor.assumeIsolated {
+                self?.watchRecording()
+                self?.tick()
+            }
         }
         log("meeting started lang=\(language)")
+    }
+
+    /// 录音存不下来、麦克风断了，都用字幕窗里现成的那行提示说出来。
+    func watchRecording() {
+        guard recording, let systemWriter, let micWriter else { return }
+        if Date().timeIntervalSince(spaceCheckedAt) >= 30 {   // 查剩余空间可能要等磁盘，不占主线程
+            spaceCheckedAt = Date()
+            let dir = recordingDir
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let free = RecordingWatch.free(at: dir)
+                DispatchQueue.main.async { self?.freeSpace = free }
+            }
+        }
+        var health = RecordingWatch.Health(room: room, free: freeSpace)
+        let now = writeQueue.sync {
+            health.failure = systemWriter.failure ?? micWriter.failure
+            health.lost = Int(max(systemWriter.lost, micWriter.lost) / 16000)
+            health.micBehind = micWriter.behind
+            health.micHeard = micWriter.heardAt
+            return micWriter.now
+        }
+        health.micSince = mic?.connectedAt.map { max(0, hostSeconds(from: micWriter.startHost, to: $0)) }
+        // 看着接上了却一直没送来声音，重新接一次
+        if let since = health.micSince, health.micBehind >= 10, now - since >= 10 {
+            log("mic sends nothing, restarting")
+            mic?.restart()
+        }
+        guard Date() > flashUntil, let notice = recordingWatch.check(at: now, health) else { return }
+        flash(notice.text, symbol: notice.good ? "checkmark.circle.fill" : nil)
+        flashUntil = Date().addingTimeInterval(notice.seconds)
     }
 
     func cleanupAfterFailedStart() {
@@ -752,7 +896,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         let obj: [String: Any] = ["start": line.start, "end": line.end, "text": line.source, "zh": zh]
         if var data = try? JSONSerialization.data(withJSONObject: obj) {
             data.append(0x0A)
-            liveLog?.write(data)
+            try? liveLog?.append(data)   // 只给会中帮手用，存不下就算了，会后会重新识别
         }
     }
 

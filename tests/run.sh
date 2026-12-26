@@ -19,15 +19,17 @@ if ! "$PYTHON" -IB -c 'import numpy, sys; sys.exit(sys.version_info < (3, 10))' 
   ./runtime.sh "$TEMP/python"
   PYTHON="$TEMP/python/bin/python3.12"
 fi
-# 三组测试互不相干，同时跑。输出按顺序显示
+# 四组测试互不相干，同时跑。输出按顺序显示
 SWIFT=(swiftc -swift-version 5 -target arm64-apple-macosx14.4 -D MEETING_TEST -parse-as-library ./*.swift UI/*.swift)
 run() { "$@" >"$TEMP/$NAME.log" 2>&1 & JOBS+=("$!:$NAME"); }
 live() { "${SWIFT[@]}" tests/LiveTests.swift -o "$TEMP/LiveTests" && "$TEMP/LiveTests"; }
 speech() { "${SWIFT[@]}" tests/SpeechTests.swift -o "$TEMP/SpeechTests" && MEETING_HOME="$TEMP/speech-home" MEETING_KEYCHAIN="$TEMP/speech.keychain-db" "$TEMP/SpeechTests"; }
+recording() { "${SWIFT[@]}" tests/RecordingTests.swift -o "$TEMP/RecordingTests" && MEETING_HOME="$TEMP/recording-home" "$TEMP/RecordingTests"; }
 JOBS=()
 security create-keychain -p test "$TEMP/speech.keychain-db"
 NAME=界面和字幕 run live
 NAME=实时识别和翻译 run speech
+NAME=录音 run recording
 NAME=后端 run "$PYTHON" -IB -m unittest discover -s tests -v
 FAILED=0
 for job in "${JOBS[@]}"; do

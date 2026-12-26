@@ -188,6 +188,8 @@ Zoom、Teams、腾讯会议等在用麦克风时，会问一声要不要录，�
 
 - **打不开，提示无法验证**　按[安装步骤](#安装-macos-版)第 3 步放行。看不到「仍要打开」时，先双击一次应用再回来看。
 - **看不到字幕**　在主窗口「开始会议」里看「开会前检查」，用「试音」确认能听到电脑里的声音，再核对会议语言。换过服务的，到「设置… → 服务」点「测试」。
+- **提示声音没存下来**　磁盘满了或写不进去。腾出空间后会自动接着录，没存下来的那段是静音，补不回来。
+- **提示麦克风没接上**　会自动重连。一直连不上时，在「系统设置 → 声音 → 输入」里换一个麦克风。
 - **本机识别装不上**　检查网络和磁盘空间后再点一次「安装」，已下载的部分会接着用。错误类型在 `Logs/local-install.log`。
 - **整理失败**　检查数据目录中的 `Logs/finalize.log`、`status/` 和 `录制中/`。暂时不要删除录音。云端明确返回无语音时会留空，超时或缺少逐词时间时会重试，装了本机识别时再由本机补认。网络或密钥有问题时会停下来，重新整理只补没认完的部分。
 - **查错误码**　会后整理的错误在 `Logs/finalize.log`，开会时的错误在 `Logs/app.log`。日志只记错误类型和错误码，不记服务返回的正文。常见原因见下表。
@@ -249,7 +251,7 @@ npm start
 | `LiveSpeech.swift`、`LiveWorker.swift`、`LiveRouting.swift`、`LiveTranslate.swift` | 实时识别的云端连接和本机进程、断线补听、实时翻译 |
 | `Privacy.swift` | 发给翻译服务前遮住号码 |
 | `Sentences.swift`、`Glossary.swift`、`MeetingNotes.swift` | 断句、词表合并、随手记和标重点 |
-| `CaptionWatch.swift`、`AudioClip.swift` | 发现一直没认出字、截一段录音 |
+| `CaptionWatch.swift`、`RecordingWatch.swift`、`AudioClip.swift` | 发现一直没认出字、录音没存下来或麦克风断了、截一段录音 |
 | `MeetingDetector.swift`、`MeetingCalendar.swift`、`TodoReminders.swift`、`HotKey.swift` | 发现会议应用、读日历、放进提醒事项、全局快捷键 |
 | `system-speech/` | 调用 Mac 自带识别的小程序 |
 | `runtime.sh`、`package.sh`、`install_local.py` | 准备随应用打包的 Python，生成 DMG，安装本机识别 |
