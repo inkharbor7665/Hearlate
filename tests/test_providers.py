@@ -442,7 +442,7 @@ class TestSpeech(Case):
         with tempfile.TemporaryDirectory() as folder:
             tool = Path(folder, "tool")
             tool.write_text(
-                f"#!{sys.executable}\n"
+                f"#!{sys.executable} -IB\n"
                 "import json, os, sys, wave\n"
                 "if sys.argv[1] == 'list': print(json.dumps({'languages': {'en': 'installed', 'pt': 'supported'}})); sys.exit()\n"
                 "if sys.argv[1] == 'install': print('{\"progress\":0.5}'); print('{\"status\":\"installed\"}'); sys.exit()\n"

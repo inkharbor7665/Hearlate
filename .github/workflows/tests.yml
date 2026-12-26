@@ -40,8 +40,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Swift 与 Python 离线测试
         run: bash tests/run.sh
-      - name: 试构建完整应用
-        run: ./build.sh --with-runtime
+      - name: 构建完整应用，确认测试子进程不会破坏签名
+        run: |
+          app="$(./build.sh --with-runtime)"
+          python="$app/Contents/Resources/python/bin/python3.12"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin MEETING_HOME="$RUNNER_TEMP/home" MEETING_KEEP_RAW=1 \
+            "$python" -IB -m unittest discover -s tests -k test_on_this_mac -k test_only_abandoned_folders_are_cleared
+          codesign --verify --strict --verbose=2 "$app"
 
   windows:
     runs-on: windows-latest

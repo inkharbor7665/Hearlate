@@ -33,7 +33,7 @@ jobs:
             "$python" -IB -m unittest discover -s tests
           hdiutil detach "$RUNNER_TEMP/disk"
           test -f "$RUNNER_TEMP/Hearlate.app/Contents/Resources/py/review/index.html"
-          codesign --verify --strict "$RUNNER_TEMP/Hearlate.app"
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/Hearlate.app"
       - uses: actions/upload-artifact@v7
         with:
           name: macos

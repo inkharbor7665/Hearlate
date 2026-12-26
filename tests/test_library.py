@@ -638,7 +638,7 @@ class TestLeftovers(Case):
             "import fcntl,os,sys;h=os.open(sys.argv[1],0);fcntl.flock(h,2);print(1,flush=True);input()"
         )
         with subprocess.Popen(
-            [sys.executable, "-c", code, str(busy)], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+            [sys.executable, "-IB", "-c", code, str(busy)], stdin=subprocess.PIPE, stdout=subprocess.PIPE
         ) as other:
             other.stdout.readline()
             library.rename(folder, name="新名字")  # 随便做一件要写文件的事
