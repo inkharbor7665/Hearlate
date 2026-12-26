@@ -106,5 +106,11 @@
     "source": "Anticipo: 30%. Saldo: 70%.",
     "correct": "预付 30%，余款 70%。",
     "incorrect": "预付 70%，余款 30%。"
+  },
+  {
+    "id": "en-06", "topic": "英语三位小数不是千位",
+    "source": "It is USD 1.125 per kg.",
+    "correct": "每公斤 1.125 美元。",
+    "incorrect": "每公斤 1,125 美元。"
   }
 ]

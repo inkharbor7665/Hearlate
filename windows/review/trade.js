@@ -129,7 +129,7 @@ const Trade = (() => {
     付款条件:
       /付[款清]|付款|预付|订金|定金|尾款|余款|结清|账期|信用证|到付|[0-9]\s*[%％]|payment|deposit|balance|net \d|pagamento|entrada|pagamos|pago|anticipo/i,
     交期与承诺:
-      /交[期付货]|到货|发货|截止|承诺|答应|确认|我[们方]*会|下周|周[一二三四五六日]|\d\s*月|明天|deliver|ship|deadline|will |entrega|prazo|plazo|amanhã|vou |confirm/i,
+      /交[期付货]|到货|发货|截止|承诺|答应|确认|我[们方]*会|下周|周[一二三四五六日]|\d\s*月|明天|deliver|ship|deadline|will |entrega|prazo|plazo|amanhã|vou |voy a |confirm/i,
   };
   return { warning, topics };
 })();
