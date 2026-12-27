@@ -15,13 +15,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import exports, notes, playback, providers, quality, records
+from . import exports, i18n, notes, playback, quality, records
 from .audio import AFCONVERT, AFINFO, SR, wav_samples
-from .config import app_dir, data_path, describe, load_config, output_dir, workspace
+from .config import UserValueError, app_dir, data_path, describe, load_config, output_dir, workspace
 from .config import report as log
+from .i18n import t
 from .quality import fmt_time
-
-LANG_NAMES = {**providers.LANGUAGE_NAMES, "auto": "自动识别"}
 
 STYLE = """<style>
 body { font-family: 'PingFang SC', 'Helvetica Neue', sans-serif; font-size: 12pt; }
@@ -73,7 +72,7 @@ def to_docx(html_text, path):
     )
     os.remove(tmp)
     if r.returncode != 0 or not os.path.exists(path):
-        raise RuntimeError("生成 Word 失败：" + r.stderr[:200])
+        raise RuntimeError(t("生成 Word 失败：{0}", r.stderr[:200]))
 
 
 def write_documents(meeting, folder, formats=()):
@@ -83,29 +82,44 @@ def write_documents(meeting, folder, formats=()):
     view = records.shown(meeting)
     meta, paras, summary = view, view["paragraphs"], view["summary"]
     duration = view["duration"]
-    target = providers.TARGETS[view["target_language"]][0]
-    second = "中文" if view["target_language"].startswith("zh") else "译文"
-    title = meta.get("name") or "会议"
+    src_lang = meta.get("language", "")
+    dst_lang = view.get("target_language", "zh-Hans")
+    target = i18n.language_name(dst_lang)
+    second_file = "中文" if dst_lang.startswith("zh") else "译文"  # 磁盘文件名固定不变
+    second = t("中文") if dst_lang.startswith("zh") else t("译文")
+    title = meta.get("name") or t("会议")
     info = (
-        f"日期：{meta['date_text']}　时长：{fmt_time(duration)}　会议语言：{html.escape(LANG_NAMES.get(meta['language'], meta['language']))}　译文：{target}"
-        f"<br>由 Hearlate 自动整理：{html.escape(meta.get('engine_note', ''))}。语音识别会认错词，重要内容请对照录音。"
+        t(
+            "日期：{0}　时长：{1}　会议语言：{2}　译文：{3}",
+            meta["date_text"],
+            fmt_time(duration),
+            html.escape(i18n.language_name(src_lang)),
+            html.escape(target),
+        )
+        + "<br>"
+        + t(
+            "由 Hearlate 自动整理：{0}。语音识别会认错词，重要内容请对照录音。",
+            html.escape(meta.get("engine_note", "")),
+        )
     )
-    if meta.get("note"):
-        info += "<br>" + html.escape(meta["note"])
+    note_shown = i18n.note_display(meta.get("note", ""))
+    if note_shown:
+        info += "<br>" + html.escape(note_shown)
 
     # 纪要。生成 Word 要靠系统工具，一份约半秒，两份同时做
     words = []
 
     def section(name, lines):
         items = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
-        return f"<h2>{name}</h2><ul>{items}</ul>" if items else ""
+        return f"<h2>{html.escape(name)}</h2><ul>{items}</ul>" if items else ""
 
     if summary:
+        summary_shown = i18n.summary_display(summary)
         doc = (
             f"<html><head><meta charset='utf-8'>{STYLE}</head><body>"
-            f"<h1>{html.escape(title)} 会议纪要</h1><p class='meta'>{info}</p>{md_to_html(summary)}"
-            + section("话题", records.outline(view))
-            + section("我的笔记", notes.lines(view))
+            f"<h1>{html.escape(t('{0} 会议纪要', title))}</h1><p class='meta'>{info}</p>{md_to_html(summary_shown)}"
+            + section(t("话题"), records.outline(view))
+            + section(t("我的笔记"), notes.lines(view))
             + "</body></html>"
         )
         words.append((doc, os.path.join(folder, "会议纪要.docx")))
@@ -114,36 +128,54 @@ def write_documents(meeting, folder, formats=()):
     body = []
     for p, raw in zip(paras, meeting["paragraphs"], strict=True):
         cls = "me" if raw["speaker"] == "我" else "them"
-        body.append(
-            f"<p class='who {cls}'>[{fmt_time(p['start'])}] {html.escape(p['speaker'])}　{quality.warnings(p)}</p>"
+        who = i18n.speaker(p["speaker"])
+        warn = i18n.warnings_text(quality.warnings(p, src_lang, dst_lang))
+        warn_part = (
+            f"　{html.escape(warn)}" if i18n.is_zh() else (f" — {html.escape(warn)}" if warn else "")
         )
-        zh = p.get("zh", "")
-        if zh and zh != p["text"]:
-            body.append(f"<p class='src'>{html.escape(p['text'])}</p>")
-            body.append(f"<p class='zh'>{html.escape(zh)}</p>")
+        body.append(f"<p class='who {cls}'>[{fmt_time(p['start'])}] {html.escape(who)}{warn_part}</p>")
+        text_shown = i18n.show_paragraph_text(p)
+        zh_shown = i18n.show_paragraph_zh(p)
+        if zh_shown and zh_shown != text_shown:
+            body.append(f"<p class='src'>{html.escape(text_shown)}</p>")
+            body.append(f"<p class='zh'>{html.escape(zh_shown)}</p>")
         else:
-            body.append(f"<p class='zh'>{html.escape(p['text'])}</p>")
+            body.append(f"<p class='zh'>{html.escape(text_shown)}</p>")
     doc = (
         f"<html><head><meta charset='utf-8'>{STYLE}</head><body>"
-        f"<h1>{html.escape(title)} 全文（原文与{second}）</h1><p class='meta'>{info}<br>"
-        f"{records.legend(meeting)}</p>{''.join(body)}</body></html>"
+        f"<h1>{html.escape(t('{0} 全文（原文与{1}）', title, second))}</h1><p class='meta'>{info}<br>"
+        f"{html.escape(records.legend(meeting))}</p>{''.join(body)}</body></html>"
     )
-    words.append((doc, os.path.join(folder, f"全文_原文与{second}.docx")))
+    words.append((doc, os.path.join(folder, f"全文_原文与{second_file}.docx")))
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(to_docx, *zip(*words, strict=True)))
 
     # 给以后 AI 读的纯文本版
     with open(os.path.join(folder, "全文.txt"), "w", encoding="utf-8") as f:
-        f.write(f"{title}　{meta['date_text']}　时长 {fmt_time(duration)}\n")
-        if meta.get("note"):
-            f.write(meta["note"] + "\n")
+        if i18n.is_zh():
+            f.write(f"{title}　{meta['date_text']}　时长 {fmt_time(duration)}\n")
+        else:
+            f.write(f"{title} | {meta['date_text']} | {t('时长')} {fmt_time(duration)}\n")
+        if note_shown:
+            f.write(note_shown + "\n")
         f.write("\n")
         for p in paras:
-            f.write(f"[{fmt_time(p['start'])}] {p['speaker']}：{p['text']}\n")
-            if quality.warnings(p):
-                f.write("　　【" + quality.warnings(p) + "】\n")
-            if p.get("zh") and p["zh"] != p["text"]:
-                f.write(f"　　{p['zh']}\n")
+            who = i18n.speaker(p["speaker"])
+            text_shown = i18n.show_paragraph_text(p)
+            zh_shown = i18n.show_paragraph_zh(p)
+            warn = i18n.warnings_text(quality.warnings(p, src_lang, dst_lang))
+            if i18n.is_zh():
+                f.write(f"[{fmt_time(p['start'])}] {who}：{text_shown}\n")
+                if warn:
+                    f.write("　　【" + warn + "】\n")
+                if zh_shown and zh_shown != text_shown:
+                    f.write(f"　　{zh_shown}\n")
+            else:
+                f.write(f"[{fmt_time(p['start'])}] {who}: {text_shown}\n")
+                if warn:
+                    f.write(f"    [{warn}]\n")
+                if zh_shown and zh_shown != text_shown:
+                    f.write(f"    {zh_shown}\n")
 
     with open(os.path.join(folder, "会议回听.html"), "w", encoding="utf-8") as f:
         f.write(playback.page(view, second))
@@ -219,7 +251,7 @@ def export_audio(rec_dir, audio_out):
         tracks.append(np.memmap(path, mode="r", dtype="<i2", offset=44, shape=(n,)) if n else [])
     total = max(map(len, tracks))
     if total <= 0:
-        raise ValueError("两路均无录音")
+        raise UserValueError(t("两路均无录音"))
     with tempfile.TemporaryDirectory(dir=os.path.dirname(audio_out), prefix=".audio-") as folder:
         mixed = os.path.join(folder, "mixed.wav")
         with wave.open(mixed, "wb") as w:
@@ -237,7 +269,7 @@ def export_audio(rec_dir, audio_out):
         )
     channels, seconds = audio_info(audio_out)
     if channels != 2 or abs(seconds - total / SR) > 0.15:
-        raise RuntimeError("录音校验失败，已保留原始录音")
+        raise RuntimeError(t("录音校验失败，已保留原始录音"))
 
 
 def audio_info(path):
@@ -246,7 +278,7 @@ def audio_info(path):
     channels = re.search(r"^Data format:\s+(\d+) ch,", out, re.M)
     seconds = re.search(r"^estimated duration: ([\d.]+) sec", out, re.M)
     if not channels or not seconds:
-        raise ValueError("读不出录音信息")
+        raise UserValueError(t("读不出录音信息"))
     return int(channels[1]), float(seconds[1])
 
 
@@ -282,13 +314,13 @@ def publish(cfg, meta, paras, summary, directory, started, duration, status, *, 
     """全部输出通过校验后再替换存档。部分失败的重试不得覆盖之前的完整文件。"""
     base = output_dir(cfg)
     if base.resolve().is_relative_to(directory.resolve()):
-        raise ValueError("存档目录不能放在本场临时录音目录内")
+        raise UserValueError(t("存档目录不能放在本场临时录音目录内"))
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     with workspace(base, "meeting") as stage:
         write_outputs(meta, paras, summary, directory, stage, duration, started, cfg.get("exports", ()))
         folder = reserve_folder(base, meta, started, status.folder)
         status.folder = str(folder)
-        status.set("running", "保存已校验的文件")
+        status.set("running", t("保存已校验的文件"))
         with records.editing(folder):
             replace_files(stage, folder, meta.get("redo") is True, partial)
 

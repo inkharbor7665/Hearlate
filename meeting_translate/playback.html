@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="{{html_lang}}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{title}}，会议回听</title>
+<title>{{page_title}}</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1f2426;--dim:#697276;--line:#e3e6e7;--field:#f3f5f5;--accent:#057361;
 --now:#e8f3f0;--mark:#ffeec7;--warn:#a85c00;--hit:#a9d8cd}
@@ -39,25 +39,26 @@ mark.hit{background:var(--hit)}
 <h1>{{title}}</h1>
 <audio controls preload="metadata" src="录音.m4a"></audio>
 <div class="bar">
-<input id="find" type="search" placeholder="在全文里查找，按 / 跳到这里" aria-label="在全文里找">
+<input id="find" type="search" placeholder="{{find_placeholder}}" aria-label="{{find_aria}}">
 <span id="count" aria-live="polite"></span>
-<label>速度 <select id="speed">
+<label>{{speed_label}} <select id="speed">
 <option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option>
 <option value="1.5">1.5×</option><option value="2">2×</option></select></label>
-<label><input id="follow" type="checkbox" checked> 跟着录音滚动</label>
+<label><input id="follow" type="checkbox" checked> {{follow_label}}</label>
 </div>
-<small id="hint">点时间回听，空格播放或暂停，左右键退进 5 秒。录音与本页需放在同一文件夹。</small>
+<small id="hint">{{hint_text}}</small>
 </header>
 {{summary}}
-<h2>原文与{{second}}</h2>
+<h2>{{transcript_heading}}</h2>
 {{paragraphs}}
 <script>
 const player=document.querySelector('audio'),hint=document.getElementById('hint');
 const rows=[...document.querySelectorAll('article')],starts=rows.map(r=>Number(r.dataset.start));
 const box=document.getElementById('find'),count=document.getElementById('count');
 const follow=document.getElementById('follow'),speed=document.getElementById('speed');
+const LOST_TEXT={{lost_text}},PLAY_ERROR_TEXT={{play_error_text}},COUNT_ONE={{count_one}},COUNT_MANY={{count_many}};
 let now=-1,gone=false;
-function lost(){gone=true;player.hidden=speed.parentNode.hidden=follow.parentNode.hidden=true;hint.textContent='没找到录音，可能已经移走。点时间会跳到那一段文字。'}
+function lost(){gone=true;player.hidden=speed.parentNode.hidden=follow.parentNode.hidden=true;hint.textContent=LOST_TEXT}
 player.addEventListener('error',lost);
 if(player.error)lost();
 function jump(sec){
@@ -68,7 +69,7 @@ function jump(sec){
   return;
  }
  player.currentTime=sec;
- player.play().catch(()=>hint.textContent='请检查同一文件夹内的录音.m4a，或点击播放键。');
+ player.play().catch(()=>hint.textContent=PLAY_ERROR_TEXT);
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('button[data-sec]');
@@ -90,7 +91,7 @@ box.addEventListener('input',()=>{
  const words=box.value.toLowerCase().split(/\s+/).filter(Boolean);
  let n=0;
  for(const r of rows){const t=r.textContent.toLowerCase();r.hidden=!words.every(w=>t.includes(w));n+=!r.hidden}
- count.textContent=words.length?`${n} 段`:'';
+ count.textContent=words.length?(n===1?COUNT_ONE:COUNT_MANY.replace('{0}',String(n))):'';
 });
 document.addEventListener('keydown',e=>{
  if(e.target.matches('input,select,button,audio')||e.metaKey||e.ctrlKey||e.altKey)return;

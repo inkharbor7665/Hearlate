@@ -7,7 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import data_path
+from .config import UserFileNotFoundError, data_path
+from .i18n import t
 
 
 def installed():
@@ -34,7 +35,7 @@ def model_path(cfg, *, download=False):
     if not (folder / "config.json").is_file() or not any(
         (folder / f).is_file() for f in ("weights.safetensors", "weights.npz")
     ):
-        raise FileNotFoundError("未找到完整的 Whisper 模型，请检查 whisper_model 和 model_cache")
+        raise UserFileNotFoundError(t("未找到完整的 Whisper 模型，请检查 whisper_model 和 model_cache"))
     return str(folder)
 
 

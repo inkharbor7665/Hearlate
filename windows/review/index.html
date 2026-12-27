@@ -26,7 +26,12 @@
           <path d="M3 11v5m5-9v13m6-17v20m6-15v10m5-7v4" />
         </svg>
         Hearlate <span id="mode">商务核对</span><span id="scope"></span
-        ><button id="switch-lang" type="button" hidden>EN</button>
+        ><select id="switch-lang" hidden>
+          <option value="en">English</option>
+          <option value="es">Español</option>
+          <option value="pt-BR">Português (BR)</option>
+          <option value="zh">简体中文</option>
+        </select>
       </div>
       <div class="pick">
         <label><span id="label-main">本次会议</span><select id="main"></select></label>
@@ -35,15 +40,19 @@
       <div id="demo" hidden>
         <div class="stage">
           <div class="meta">
-            <span id="lang">葡萄牙语 → 简体中文</span><span id="speaker"></span
+            <span id="lang">英语 → 简体中文</span><span id="speaker"></span
             ><span id="clock"></span>
           </div>
           <div id="caption" aria-live="polite"></div>
-          <div id="original" lang="pt-BR"></div>
+          <div id="original" lang="en"></div>
           <div id="timeline"></div>
           <div class="controls">
             <button id="play">播放示例</button><button id="prev">上一句</button
-            ><button id="next">下一句</button> <span id="voice"></span>
+            ><button id="next">下一句</button
+            ><label class="source-pick"
+              ><span id="label-source">原文</span><select id="source-lang"></select
+            ></label>
+            <span id="voice"></span>
           </div>
         </div>
         <p id="demo-tip" class="tip">

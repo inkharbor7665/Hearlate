@@ -6,13 +6,20 @@ import SwiftUI
 @MainActor enum StartPreview {
     static func window(_ start: StartModel) -> NSWindow {
         start.refresh()
-        return AppWindow(title: "开始会议", size: NSSize(width: 560, height: 660), minimum: NSSize(width: 480, height: 440), autosave: "",
+        return AppWindow(title: L("开始会议"), size: NSSize(width: 560, height: 660), minimum: NSSize(width: 480, height: 440), autosave: "",
                          content: StartForm(model: start, begin: {}, settings: {}, cancel: {})).window
     }
 }
 
 @main struct Preview {
     @MainActor static var folder = URL(fileURLWithPath: CommandLine.arguments[1])
+
+    // 示例内容有两套：中文界面是英语会议译成中文，其他界面是西语会议译成英文。存档里的会议由 preview_library.py 准备
+    static let chinese = UILanguage.current == .zhHans
+    static let spoken = chinese ? "en" : "es"
+    static func say(_ zh: String, _ en: String) -> String { chinese ? zh : en }
+    /// 会上说的原话。
+    static func said(_ en: String, _ es: String) -> String { chinese ? en : es }
 
     @MainActor static func main() {
         let app = NSApplication.shared
@@ -52,22 +59,22 @@ import SwiftUI
         live.ready = true
         live.seconds = 768
         live.level = 4
-        live.languages = "葡萄牙语 → 简体中文"
-        live.engine = "xAI Grok"
+        live.languages = "\(Services.languageName(spoken)) → \(Services.languageName(chinese ? "zh-Hans" : "en"))"
+        live.engine = L("Mac 自带识别")
         live.assisted = true
-        live.rows = [
-            .init(id: 0, text: "大家好，我们先看一下进度。", kind: .done),
-            .init(id: 1, text: "上次的方案已经通过。", kind: .done),
-            .init(id: 2, text: "下次会议可以改到周五上午 10 点吗？", kind: .done),
-        ]
-        live.source = "Podemos mudar a próxima reunião para sexta-feira às 10h?"
+        let hello = say("大家好，我们先看一下进度。", "Hi everyone, let's start with the schedule.")
+        let approved = say("上次的方案已经通过。", "The last proposal has been approved.")
+        let friday = say("下次会议可以改到周五上午 10 点吗？", "Can we move the next meeting to Friday at 10 a.m.?")
+        live.rows = [.init(id: 0, text: hello, kind: .done), .init(id: 1, text: approved, kind: .done), .init(id: 2, text: friday, kind: .done)]
+        live.source = said("Can we move the next meeting to Friday at 10 a.m.?", "¿Podemos pasar la próxima reunión al viernes a las 10?")
         live.lines = [
-            FinalLine(uid: 1, source: "Olá a todos, vamos ver o cronograma primeiro.", zh: "大家好，我们先看一下进度。", start: 742, end: 746),
-            FinalLine(uid: 2, source: "A proposta anterior já foi aprovada.", zh: "上次的方案已经通过。", start: 751, end: 754),
-            FinalLine(uid: 3, source: "O orçamento é de R$ 48.500, sem frete.", zh: "", start: 756, end: 760),
-            FinalLine(uid: 4, source: "Podemos mudar a próxima reunião para sexta-feira às 10h?", zh: "下次会议可以改到周五上午 10 点吗？", start: 762, end: 767),
+            FinalLine(uid: 1, source: said("Hi everyone, let's start with the schedule.", "Hola a todos, empecemos por el cronograma."), zh: hello, start: 742, end: 746),
+            FinalLine(uid: 2, source: said("The last proposal has been approved.", "La última propuesta ya está aprobada."), zh: approved, start: 751, end: 754),
+            FinalLine(uid: 3, source: budget, zh: "", start: 756, end: 760),
+            FinalLine(uid: 4, source: live.source, zh: friday, start: 762, end: 767),
         ]
     }
+    static let budget = said("The budget is USD 48,500, freight not included.", "El presupuesto es de 48.500 USD, sin flete.")
 
     /// 在会议第 12 分钟标一个重点、记一句。
     @MainActor static func jot(_ model: TranscriptModel) {
@@ -76,7 +83,7 @@ import SwiftUI
         model.jots.begin(folder, at: Date().addingTimeInterval(-752))
         model.jots.star()
         model.jots.begin(folder, at: Date().addingTimeInterval(-765))
-        model.jots.text = "周五开会前先问法务"
+        model.jots.text = say("周五开会前先问法务", "Check with legal before Friday")
         model.jots.write()
     }
 
@@ -90,10 +97,12 @@ import SwiftUI
         await save(panel, "字幕窗_鼠标移上去")
         (panel.contentView as? CaptionContainer)?.showToolbar(false)
         let rows = live.rows
-        live.rows.append(.init(id: 3, text: "第一批 12 吨定在 3 月 15 日交付，运费双方各担一半，合同经过法务确认之后，最晚下周三之前发给你们。", kind: .done))
+        live.rows.append(.init(id: 3, text: say("第一批 12 吨定在 3 月 15 日交付，运费双方各担一半，合同经过法务确认之后，最晚下周三之前发给你们。",
+                                             "The first batch of 12 tons is set for March 15, we split the freight fifty-fifty, and once legal has checked the contract you'll have it by next Wednesday at the latest."), kind: .done))
         await save(panel, "字幕窗_长句")
-        live.rows.append(.init(id: 4, text: String(repeating: "这一段说得很长，中间没有停顿，", count: 12) + "最后的结论是 4 月底再追加 20 吨", kind: .draft))
-        live.source = String(repeating: "E continuando sem nenhuma pausa, ", count: 9) + "mais 20 toneladas até o fim de abril"
+        live.rows.append(.init(id: 4, text: String(repeating: say("这一段说得很长，中间没有停顿，", "this part goes on without a single pause, "), count: 12)
+                                + say("最后的结论是 4 月底再追加 20 吨", "and in the end it's 20 more tons by the end of April"), kind: .draft))
+        live.source = String(repeating: said("And on it goes without a pause, ", "Y sigue sin ninguna pausa, "), count: 9) + said("20 more tons by the end of April", "20 toneladas más antes de fin de abril")
         await save(panel, "字幕窗_超长")
         sample(live)
         live.rows = rows
@@ -102,34 +111,34 @@ import SwiftUI
         await save(panel, "字幕窗_精简")
         prefs.compact = false
         panel.setHeight(compact: false, animate: false)
-        live.notice = .init(text: "没有翻译密钥，只显示原文", settings: true)
-        live.rows.append(.init(id: 3, text: "O orçamento é de R$ 48.500, sem frete.", kind: .untranslated))
+        live.notice = .init(text: L("没有翻译密钥，只显示原文"), settings: true)
+        live.rows.append(.init(id: 3, text: budget, kind: .untranslated))
         await save(panel, "字幕窗_提醒")
         live.rows = rows
-        live.notice = .init(text: "「Zoom」已经不用麦克风了，会议结束了吗？", stop: true)
+        live.notice = .init(text: L("「{0}」已经不用麦克风了，会议结束了吗？", "Zoom"), stop: true)
         await save(panel, "字幕窗_会议好像结束了")
         live.recording = false
-        live.message = .init(title: "「Zoom」在开会，要录音吗？", detail: "点了才会开始录。请先取得参会者同意。", tone: .question, actions: [.init("开始录音") {}, .init("不录") {}, .init("以后不提醒") {}])
+        live.message = .init(title: L("「{0}」在开会，要录音吗？", "Zoom"), detail: L("点了才会开始录。请先取得参会者同意。"), tone: .question, actions: [.init(L("开始录音")) {}, .init(L("不录")) {}, .init(L("以后不提醒")) {}])
         await save(panel, "字幕窗_问要不要录")
-        live.message = .init(title: "会议记录整理好了", detail: "示例供应商周会_20261225-1000", tone: .good, actions: [.init("查看") {}, .init("在访达中打开") {}])
+        live.message = .init(title: L("会议记录整理好了"), detail: say("示例供应商周会", "Weekly supplier sync") + "_20261225-1000", tone: .good, actions: [.init(L("查看")) {}, .init(L("在访达中打开")) {}])
         await save(panel, "字幕窗_整理好")
-        live.message = .init(title: "会议记录没整理完", detail: "翻译、纪要未完成，全文和录音已存好，可重新整理。录音还在", tone: .problem,
-                             actions: [.init("重新整理") {}, .init("先看已有的") {}, .init("关闭") {}])
+        live.message = .init(title: L("会议记录没整理完"), detail: L("{0}。录音还在", L("{0}未完成，全文和录音已存好，可重新整理", say("翻译、纪要", "Translation, minutes"))), tone: .problem,
+                             actions: [.init(L("重新整理")) {}, .init(L("先看已有的")) {}, .init(L("关闭")) {}])
         await save(panel, "字幕窗_没整理完")
         panel.orderOut(nil)
 
         sample(live)
         live.message = nil
         live.notice = nil
-        live.notice = .init(text: "已标重点 12:48", symbol: "star.fill")
+        live.notice = .init(text: L("已标重点 {0}", "12:48"), symbol: "star.fill")
         panel.orderFrontRegardless()
         await save(panel, "字幕窗_标了重点")
         let shownRows = live.rows, shownSource = live.source
         live.rows = []
         live.source = ""
-        live.notice = .init(text: "听到有人说话，但一直没认出字。会议语言选的是「英语」，对吗？", language: true)
+        live.notice = .init(text: L("听到有人说话，但一直没认出字。会议语言选的是「{0}」，对吗？", Services.languageName(chinese ? "pt" : "en")), language: true)
         await save(panel, "字幕窗_没认出字")
-        live.notice = .init(text: "会议语言换成「葡萄牙语」，刚才没认出来的会重听", symbol: "globe")
+        live.notice = .init(text: L("会议语言换成「{0}」，刚才没认出来的会重听", Services.languageName(spoken)), symbol: "globe")
         await save(panel, "字幕窗_换了语言")
         live.rows = shownRows
         live.source = shownSource
@@ -157,7 +166,7 @@ import SwiftUI
         library.reload()
         await save(main.window, "主窗口_开始会议" + suffix, wait: 1.5)
         start.room = true
-        start.name = "季度规划"
+        start.name = say("季度规划", "Quarterly planning")
         await save(main.window, "主窗口_线下会议" + suffix)
         start.clear()
         if let first = library.meetings.first {
@@ -166,9 +175,11 @@ import SwiftUI
             library.detail?.reveal(66)
             await save(main.window, "主窗口_全文" + suffix, wait: 1)
             library.detail?.tab = .ask
-            library.detail?.answers = [.init(question: "提到了哪些价格、数量和日期？", text: "- 预算 48,500 雷亚尔，不含运费。 [00:36]\n- 第一批 12 吨，3 月 15 日交付。 [00:21]")]
+            library.detail?.answers = [.init(question: say("提到了哪些价格、数量和日期？", "What prices, quantities, and dates came up?"),
+                                             text: say("- 预算 48,500 美元，不含运费。 [00:36]\n- 第一批 12 吨，3 月 15 日交付。 [00:21]",
+                                                       "- Budget of USD 48,500, freight not included. [00:36]\n- First batch of 12 tons, arriving March 15. [00:21]"))]
             await save(main.window, "主窗口_提问" + suffix)
-            library.query = "运费"
+            library.query = say("运费", "freight")
             await save(main.window, "主窗口_搜索" + suffix, wait: 1.5)
         }
         library.query = ""
@@ -177,54 +188,62 @@ import SwiftUI
         if let first = library.meetings.first {
             library.page = .meeting(first.folder)
             try? await Task.sleep(for: .seconds(1))
-            library.done = "已发到飞书"
+            library.done = L("已发到{0}", L("飞书"))
             if let detail = library.detail {
-                let boxes = "- [ ] 我方：下周三前发合同。 [01:50]\n- [x] 双方：周五上午 10 点再开一次会。 [02:01]"
-                detail.meeting?.summary = "## 接下来要做的事\n" + boxes + "\n## 讨论了什么\n- 批下来的预算是 48,500 雷亚尔，不含运费。 [00:36]"
+                let marina = said("Good morning, this is Marina from purchasing.", "Buenos días, soy Marina, de compras.")
+                let boxes = say("- [ ] 我方：下周三前发合同。 [01:50]\n- [x] 双方：周五上午 10 点再开一次会。 [02:01]",
+                                "- [ ] Us: send the contract by next Wednesday. [01:50]\n- [x] Both: meet again on Friday at 10 a.m. [02:01]")
+                detail.meeting?.summary = say("## 接下来要做的事\n", "## Next steps\n") + boxes
+                    + say("\n## 讨论了什么\n- 批下来的预算是 48,500 美元，不含运费。 [00:36]", "\n## What was discussed\n- The approved budget is USD 48,500, freight not included. [00:36]")
                 if var todos = detail.meeting?.todos, todos.count == 2 { todos[1].done = true; detail.meeting?.todos = todos }
                 await save(main.window, "主窗口_待办方框" + suffix)
                 let terms = TermsModel(folder: first.folder, meeting: first.name)
-                terms.take([["term": "Marina", "count": 3, "start": 12, "text": "Bom dia, aqui é a Marina, da área de compras."], ["term": "Itajaí", "count": 2, "start": 66, "text": "O segundo lote sai do porto de Itajaí."], ["term": "Roadmap", "count": 1, "start": 95, "text": "Isso está no Roadmap do trimestre."]])
+                terms.take([["term": "Marina", "count": 3, "start": 12, "text": marina], ["term": "Northport", "count": 2, "start": 66, "text": said("The second batch ships from Northport.", "El segundo lote sale de Northport.")], ["term": "Roadmap", "count": 1, "start": 95, "text": said("That is on the Roadmap for this quarter.", "Eso está en el Roadmap del trimestre.")]])
                 terms.terms[2].on = false
                 terms.busy = false
                 let pick = NSWindow(contentViewController: NSHostingController(rootView: TermsSheet(model: terms, play: { _ in }, save: {}, close: {})))
                 await save(pick, "挑专有名词" + suffix)
                 pick.orderOut(nil)
-                let extra = Meeting(["folder": first.folder, "name": first.name, "started": "2026-03-02T10:00:00", "duration": 141, "language": "pt", "has_audio": true,
-                                     "note": "待补：翻译；我有 3 分钟有声音但没认出字，如果说的是别的语言，可以换语言重新识别",
-                                     "summary": "## 一句话总结\n- 第一批 12 吨定在 3 月 15 日交付，运费双方各担一半。 [00:21]",
-                                     "notes": [["start": 21, "time": "00:21", "text": "", "quote": "第一批 12 吨，3 月 15 日能到。"], ["start": 66, "time": "01:06", "text": "追加的数量会后再核对一次", "quote": ""]],
-                                     "source": "room", "chapters": [["start": 0, "title": "首批数量和交期"], ["start": 36, "title": "预算和运费"], ["start": 92, "title": "合同由谁签"]],
+                let extra = Meeting(["folder": first.folder, "name": first.name, "started": "2026-03-02T10:00:00", "duration": 141, "language": spoken, "has_audio": true,
+                                     "note": "待补：翻译；" + L("{0}有 {1} 分钟有声音但没认出字", L("我"), 3),
+                                     "summary": say("## 一句话总结\n- 第一批 12 吨定在 3 月 15 日交付，运费双方各担一半。 [00:21]",
+                                                    "## In one sentence\n- The first batch of 12 tons arrives on March 15, and freight is split fifty-fifty. [00:21]"),
+                                     "notes": [["start": 21, "time": "00:21", "text": "", "quote": say("第一批 12 吨，3 月 15 日能到。", "The first batch is 12 tons and can arrive on March 15.")], ["start": 66, "time": "01:06", "text": say("追加的数量会后再核对一次", "Double-check the extra quantity after the call"), "quote": ""]],
+                                     "source": "room", "chapters": [["start": 0, "title": say("首批数量和交期", "First batch and delivery date")], ["start": 36, "title": say("预算和运费", "Budget and freight")], ["start": 92, "title": say("合同由谁签", "Who signs the contract")]],
                                      "talk": [["speaker": "对方 1", "seconds": 74, "share": 0.55], ["speaker": "我", "seconds": 41, "share": 0.3], ["speaker": "对方 2", "seconds": 20, "share": 0.15]],
-                                     "paragraphs": [["speaker": "对方 1", "text": "Oi", "zh": "你好"], ["speaker": "我", "text": "你好"], ["speaker": "对方 2", "text": "Oi", "zh": "你好"]]])
+                                     "paragraphs": ["对方 1", "我", "对方 2"].map { ["speaker": $0, "text": said("Hello", "Hola"), "zh": say("你好", "Hello")] }])
                 let before = detail.meeting
                 detail.meeting = extra
                 await save(main.window, "主窗口_笔记和时长" + suffix)
                 detail.meeting = before
                 let draft = DraftModel(folder: first.folder, kind: .email)
-                draft.subject = "Próximos passos da reunião de hoje"
-                draft.body = "Olá ___,\n\nObrigado pela reunião de hoje. Ficou combinado:\n\n1. Primeiro lote de 12 toneladas em 15 de março.\n2. Frete dividido meio a meio.\n3. Enviaremos o contrato até quarta-feira.\n\nAbraços,\n___"
-                draft.meaning = "___ 您好：\n\n感谢今天的会议。我们谈定：\n1. 第一批 12 吨，3 月 15 日交付。\n2. 运费各付一半。\n3. 我们在周三前发出合同。"
+                draft.subject = said("Next steps from today's meeting", "Próximos pasos de la reunión de hoy")
+                draft.body = said("Hi ___,\n\nThank you for today's meeting. We agreed on the following:\n\n1. First batch of 12 tons on March 15.\n2. Freight split fifty-fifty.\n3. We will send the contract by Wednesday.\n\nBest regards,\n___",
+                                  "Hola ___:\n\nGracias por la reunión de hoy. Quedamos en lo siguiente:\n\n1. Primer lote de 12 toneladas el 15 de marzo.\n2. Flete a medias.\n3. Enviaremos el contrato antes del miércoles.\n\nSaludos,\n___")
+                draft.meaning = say("___ 您好：\n\n感谢今天的会议。我们谈定：\n1. 第一批 12 吨，3 月 15 日交付。\n2. 运费各付一半。\n3. 我们在周三前发出合同。",
+                                    "Hi ___,\n\nThank you for today's meeting. We agreed on the following:\n1. First batch of 12 tons on March 15.\n2. Freight split fifty-fifty.\n3. We will send the contract by Wednesday.")
                 draft.check = ["15"]
                 let sheet = NSWindow(contentViewController: NSHostingController(rootView: DraftSheet(model: draft) {}))
                 await save(sheet, "起草邮件" + suffix)
                 sheet.orderOut(nil)
                 detail.newSpeakers = ["对方 1": "Marina"]
-                detail.guesses = ["对方 1": (12, "Bom dia, aqui é a Marina, da área de compras.")]
-                detail.guessNote = "填好了 1 个，看过依据没问题再保存"
+                detail.guesses = ["对方 1": (12, marina)]
+                detail.guessNote = L("填好了 1 个，看过依据没问题再保存")
                 let names = NSWindow(contentViewController: NSHostingController(rootView: RenameSheet(model: detail, library: library)))
                 await save(names, "改名字" + suffix)
                 names.orderOut(nil)
             }
             library.done = nil
         }
-        library.overview.question = "上次谈到的交期是哪天？"
+        let asked = say("上次谈到的交期是哪天？", "What delivery date did we agree on last time?")
+        library.overview.question = asked
         library.page = .overview
         await save(main.window, "主窗口_问全部会议_空" + suffix)
         if let first = library.meetings.first {
-            var item = OverviewModel.Item(title: "上次谈到的交期是哪天？")
-            item.text = "- 第一批 12 吨定在 3 月 15 日交付。 [1]\n- 4 月底前再追加 20 吨，译文曾写成 22 吨，以录音为准。 [2]"
-            item.note = "看了 6 场会议"
+            var item = OverviewModel.Item(title: asked)
+            item.text = say("- 第一批 12 吨定在 3 月 15 日交付。 [1]\n- 4 月底前再追加 20 吨，译文曾写成 22 吨，以录音为准。 [2]",
+                            "- The first batch of 12 tons arrives on March 15. [1]\n- 20 more tons by the end of April. The translation once said 22, so go by the recording. [2]")
+            item.note = L("看了 {0} 场会议", 6)
             item.sources = [(21, "00:21"), (66, "01:06")].enumerated().compactMap { i, at in
                 MeetingSource(i, ["folder": first.folder, "name": first.name, "started": "2026-03-02T10:00:00", "start": at.0, "time": at.1])
             }
@@ -234,7 +253,8 @@ import SwiftUI
         sample(live)
         transcript.assist.directory = "示例"
         jot(transcript)
-        transcript.assist.answer = "对方在等你确认下次会议的时间，提议周五上午 10 点。\n之前说了预算是 48,500 雷亚尔，不含运费。"
+        transcript.assist.answer = say("对方在等你确认下次会议的时间，提议周五上午 10 点。\n之前说了预算是 48,500 美元，不含运费。",
+                                       "They are waiting for you to confirm the next meeting, and suggested Friday at 10 a.m.\nEarlier they said the budget is USD 48,500, freight not included.")
         library.page = .live
         await save(main.window, "主窗口_开会中" + suffix)
         live.recording = false
@@ -242,7 +262,7 @@ import SwiftUI
 
         let settings = SettingsModel()
         settings.reload()
-        let window = AppWindow(title: settings.pane.rawValue, size: NSSize(width: 720, height: 600), minimum: NSSize(width: 640, height: 480), autosave: "",
+        let window = AppWindow(title: settings.pane.title, size: NSSize(width: 740, height: 600), minimum: NSSize(width: 660, height: 480), autosave: "",
                                content: SettingsView(model: settings, prefs: CaptionPrefs()))
         for pane in SettingsModel.Pane.allCases {
             settings.pane = pane
@@ -252,23 +272,24 @@ import SwiftUI
         settings.pane = .push
         await save(window.window, "设置_发到群里_展开" + suffix)
         settings.addGlossary()
-        settings.renameGlossary("新词库", to: "示例供应商")
-        settings.editGlossary("示例供应商", "Roadmap, Mike, 华东仓")
-        settings.newWrong = "华东昌"
-        settings.newRight = "华东仓"
+        let supplier = say("示例供应商", "Sample supplier")
+        settings.renameGlossary(L("新词库"), to: supplier)
+        settings.editGlossary(supplier, say("Roadmap, Mike, 华东仓", "Roadmap, Mike, Northport"))
+        settings.newWrong = say("华东昌", "North part")
+        settings.newRight = say("华东仓", "Northport")
         settings.addReplacement()
         settings.pane = .words
         await save(window.window, "设置_词库有内容" + suffix)
         settings.set("record_hotkey", "control+option+M")
         settings.pane = .general
-        window.window.setContentSize(NSSize(width: 720, height: 1260))
+        window.window.setContentSize(NSSize(width: 740, height: 1260))
         await save(window.window, "设置_通用_全部" + suffix)
         settings.pane = .services
-        window.window.setContentSize(NSSize(width: 720, height: 1000))
+        window.window.setContentSize(NSSize(width: 740, height: 1000))
         await save(window.window, "设置_服务_全部" + suffix)
-        window.window.setContentSize(NSSize(width: 720, height: 600))
+        window.window.setContentSize(NSSize(width: 740, height: 600))
         settings.chooseSpeech("system")
-        settings.set("language", "pt")
+        settings.set("language", spoken)
         settings.pane = .services
         await save(window.window, "设置_自带识别" + suffix, wait: 1)
         settings.set("language", "auto")

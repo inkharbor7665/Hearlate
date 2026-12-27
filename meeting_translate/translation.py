@@ -7,6 +7,7 @@ import threading
 from . import cloud, notes, providers, quality, templates
 from .config import describe
 from .config import report as log
+from .i18n import t
 from .quality import fmt_time
 
 BATCH = 25
@@ -72,7 +73,7 @@ def translate_all(cfg, paras, status, known=None, save=None):
         before = [clear[i] for i in range(max(0, group[0] - 3), group[0])]
         return translate_group(cfg, lines, before, offline)
 
-    status.set("running", "翻译 0%")
+    status.set("running", t("翻译 {0}%", 0))
     with concurrent.futures.ThreadPoolExecutor(1 if is_local(cfg, "final") else 4) as pool:
         futures = {pool.submit(work, group): group for group in groups}
         for future in concurrent.futures.as_completed(futures):
@@ -87,9 +88,9 @@ def translate_all(cfg, paras, status, known=None, save=None):
             done += 1
             if save:
                 save(known)
-            status.set("running", f"翻译 {int(done / len(groups) * 100)}%")
+            status.set("running", t("翻译 {0}%", int(done / len(groups) * 100)))
     if any(p.get("translation_failed") for p in clear):
-        raise RuntimeError("有未完成的译文")
+        raise RuntimeError(t("有未完成的译文"))
 
 
 def translate_group(cfg, group, before, offline):
@@ -175,11 +176,11 @@ ASK_PROMPT = """你帮用户查一场会议里说过什么。下面是会议的�
 记录里没有的，直接说会议里没提到。"""
 
 
-def transcript_lines(paras, jotted=()):
+def transcript_lines(paras, jotted=(), source_lang="", target_lang=""):
     lines, beside = [], notes.beside(paras, jotted)
     for i, p in enumerate(paras):
         zh = p.get("zh", "")
-        note = quality.warnings(p)
+        note = quality.warnings(p, source_lang, target_lang)
         lines.append(
             f"[{fmt_time(p['start'])}] {p['speaker']}{'（' + note + '）' if note else ''}：{p['text']}"
             + (f"\n    （译文）{zh}" if zh and zh not in (p["text"], FAILED) else "")
@@ -223,7 +224,15 @@ def summarize(cfg, meta, paras, duration):
         f"时长：{fmt_time(duration)}\n"
     )
     limit = LOCAL_CHARS if is_local(cfg, "summary") else CLOUD_CHARS
-    parts = split_lines(transcript_lines(paras, jotted), limit)
+    parts = split_lines(
+        transcript_lines(
+            paras,
+            jotted,
+            meta.get("language", cfg.get("language", "")),
+            meta.get("target_language", cfg.get("target_language", "")),
+        ),
+        limit,
+    )
     if len(parts) > 1:
         log(f"summary in {len(parts)} parts")
         ask = PART_PROMPT.format(**fill)
@@ -269,7 +278,12 @@ def title(cfg, summary):
 
 def answer(cfg, meta, paras, question):
     """针对一场会议提问。记录太长时只留跟问题最相关的行，前后各带两行。"""
-    lines = transcript_lines(paras, meta.get("notes", []))
+    lines = transcript_lines(
+        paras,
+        meta.get("notes", []),
+        meta.get("language", cfg.get("language", "")),
+        meta.get("target_language", cfg.get("target_language", "")),
+    )
     limit = LOCAL_CHARS if is_local(cfg, "summary") else CLOUD_CHARS
     if sum(map(len, lines)) > limit:
         lines = relevant(lines, question, limit)
@@ -292,7 +306,7 @@ def answer(cfg, meta, paras, question):
         max_tokens=8192,
     ).strip()
     stamps = {fmt_time(p["start"]) for p in paras}
-    return quality.STAMP.sub(lambda m: m[0] if m[1] in stamps else "〔时间待核实〕", text)
+    return quality.STAMP.sub(lambda m: m[0] if m[1] in stamps else t("〔时间待核实〕"), text)
 
 
 def relevant(lines, question, limit):

@@ -24,8 +24,8 @@ enum TodoReminders {
         case denied, noList
         var errorDescription: String? {
             switch self {
-            case .denied: return "没有「提醒事项」的权限。请在系统设置的「隐私与安全性」里允许 Hearlate"
-            case .noList: return "「提醒事项」里没有能写入的列表，请先建一个"
+            case .denied: return L("没有「提醒事项」的权限。请在系统设置的「隐私与安全性」里允许 Hearlate")
+            case .noList: return L("「提醒事项」里没有能写入的列表，请先建一个")
             }
         }
     }
@@ -52,7 +52,7 @@ enum TodoReminders {
         for todo in new {
             let reminder = EKReminder(eventStore: store)
             reminder.title = todo.text
-            reminder.notes = "来自会议：\(todo.meeting)"
+            reminder.notes = L("来自会议：{0}", todo.meeting)
             reminder.url = todo.link
             reminder.calendar = list
             try store.save(reminder, commit: false)

@@ -13,13 +13,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from meeting_translate.config import UserError, describe, log, use_local_packages  # noqa: E402
+from meeting_translate.config import describe, log, use_local_packages  # noqa: E402
+from meeting_translate.i18n import t  # noqa: E402
 
 use_local_packages()  # 要在导入 NumPy 之前
 
 
 def parse(argv):
-    parser = argparse.ArgumentParser(description="查看、导出和重新整理 Hearlate 的会议记录")
+    parser = argparse.ArgumentParser(description=t("查看、导出和重新整理 Hearlate 的会议记录"))
     commands = parser.add_subparsers(dest="command", required=True)
 
     def add(name, text, *folder):
@@ -28,68 +29,68 @@ def parse(argv):
             sub.add_argument(item)
         return sub
 
-    add("list", "列出全部会议")
-    add("templates", "列出纪要模板")
-    add("show", "显示一场会议", "folder")
-    sub = add("search", "在全部会议里找", "query")
+    add("list", t("列出全部会议"))
+    add("templates", t("列出纪要模板"))
+    add("show", t("显示一场会议"), "folder")
+    sub = add("search", t("在全部会议里找"), "query")
     sub.add_argument("--limit", type=int, default=100)
-    sub = add("export", "导出", "folder")
+    sub = add("export", t("导出"), "folder")
     sub.add_argument("--format", required=True, choices=["srt", "vtt", "md", "json", "csv", "txt"])
     sub.add_argument("--text", default="both", choices=["both", "source", "target"])
     sub.add_argument("--out", default="")
-    sub = add("import", "整理已有的录音或视频，可以一次给多个文件或文件夹")
+    sub = add("import", t("整理已有的录音或视频，可以一次给多个文件或文件夹"))
     sub.add_argument("file", nargs="+")
     sub.add_argument("--name", default="")
     sub.add_argument("--language", default="")
-    add("ask", "针对一场会议提问", "folder", "question")
-    sub = add("ask-all", "在全部会议里找答案", "question")
-    sub.add_argument("--days", type=int, default=0, help="只看最近几天")
-    sub = add("digest", "把最近几场会议合成一份汇总")
+    add("ask", t("针对一场会议提问"), "folder", "question")
+    sub = add("ask-all", t("在全部会议里找答案"), "question")
+    sub.add_argument("--days", type=int, default=0, help=t("只看最近几天"))
+    sub = add("digest", t("把最近几场会议合成一份汇总"))
     sub.add_argument("--days", type=int, default=7)
-    sub = add("assist", "开会时的帮手", "directory")
+    sub = add("assist", t("开会时的帮手"), "directory")
     sub.add_argument("--mode", default="recap", choices=["recap", "reply", "say"])
     sub.add_argument("--text", default="")
     sub.add_argument("--minutes", type=int, default=5)
-    sub = add("draft", "起草会后要发的邮件或情况说明，不会发送", "folder")
+    sub = add("draft", t("起草会后要发的邮件或情况说明，不会发送"), "folder")
     sub.add_argument("--kind", default="email", choices=["email", "update"])
-    sub.add_argument("--language", default="", help="默认：邮件用对方的语言，情况说明用译文语言")
+    sub.add_argument("--language", default="", help=t("默认：邮件用对方的语言，情况说明用译文语言"))
     sub.add_argument("--instructions", default="")
-    add("chapters", "按话题分段，列出目录", "folder")
-    add("suggest-terms", "挑出值得加进词库的专有名词，只给建议", "folder")
-    sub = add("prepare", "开会前看：以前跟这个人或这件事有关的会谈到哪了", "about")
+    add("chapters", t("按话题分段，列出目录"), "folder")
+    add("suggest-terms", t("挑出值得加进词库的专有名词，只给建议"), "folder")
+    sub = add("prepare", t("开会前看：以前跟这个人或这件事有关的会谈到哪了"), "about")
     sub.add_argument("--days", type=int, default=0)
-    add("guess-names", "猜发言人叫什么，只给建议", "folder")
-    sub = add("correct", "改掉认错的词", "folder", "wrong", "right")
-    sub.add_argument("--remember", action="store_true", help="以后的会议也这么改")
-    sub = add("redo", "用存档的录音重新识别", "folder")
+    add("guess-names", t("猜发言人叫什么，只给建议"), "folder")
+    sub = add("correct", t("改掉认错的词"), "folder", "wrong", "right")
+    sub.add_argument("--remember", action="store_true", help=t("以后的会议也这么改"))
+    sub = add("redo", t("用存档的录音重新识别"), "folder")
     sub.add_argument("--language", default="")
-    sub = add("todos", "列出全部会议里没做完的待办")
-    sub.add_argument("--days", type=int, default=0, help="只看最近几天的会议")
-    sub.add_argument("--all", action="store_true", help="做完的也列出来")
-    sub = add("todo-done", "勾掉待办", "folder")
+    sub = add("todos", t("列出全部会议里没做完的待办"))
+    sub.add_argument("--days", type=int, default=0, help=t("只看最近几天的会议"))
+    sub.add_argument("--all", action="store_true", help=t("做完的也列出来"))
+    sub = add("todo-done", t("勾掉待办"), "folder")
     sub.add_argument("id", nargs="+")
-    sub.add_argument("--undo", action="store_true", help="改回没做完")
-    add("storage", "看各场会议的录音占多少空间")
-    sub = add("drop-audio", "把录音移到废纸篓，文字和纪要留着")
+    sub.add_argument("--undo", action="store_true", help=t("改回没做完"))
+    add("storage", t("看各场会议的录音占多少空间"))
+    sub = add("drop-audio", t("把录音移到废纸篓，文字和纪要留着"))
     sub.add_argument("folder", nargs="*")
     sub.add_argument(
-        "--older-than", type=int, default=0, metavar="天数", help="清理这么多天以前的全部会议"
+        "--older-than", type=int, default=0, metavar=t("天数"), help=t("清理这么多天以前的全部会议")
     )
-    add("push-targets", "列出能发到哪里，以及地址填好没有")
-    sub = add("push", "把纪要发到群里", "folder")
+    add("push-targets", t("列出能发到哪里，以及地址填好没有"))
+    sub = add("push", t("把纪要发到群里"), "folder")
     sub.add_argument("--to", required=True, choices=["feishu", "dingtalk", "wecom", "slack", "webhook"])
-    sub = add("speech-pack", "Mac 自带识别的语音包：列出，或下载一种")
-    sub.add_argument("--install", default="", help="语言代码")
-    add("mcp", "给 AI 工具用的 MCP 服务，从标准输入读")
-    sub = add("summarize", "重写纪要", "folder")
+    sub = add("speech-pack", t("Mac 自带识别的语音包：列出，或下载一种"))
+    sub.add_argument("--install", default="", help=t("语言代码"))
+    add("mcp", t("给 AI 工具用的 MCP 服务，从标准输入读"))
+    sub = add("summarize", t("重写纪要"), "folder")
     sub.add_argument("--template", default="")
     sub.add_argument("--instructions", default="")
-    sub = add("translate", "换一种译文语言，或补上没翻成的", "folder")
+    sub = add("translate", t("换一种译文语言，或补上没翻成的"), "folder")
     sub.add_argument("--target", required=True)
-    sub = add("rename", "改会议名或发言人名字", "folder")
+    sub = add("rename", t("改会议名或发言人名字"), "folder")
     sub.add_argument("--speakers", type=json.loads)
     sub.add_argument("--name")
-    for name, text in (("models", "列出能用的模型"), ("check", "测试服务能不能用")):
+    for name, text in (("models", t("列出能用的模型")), ("check", t("测试服务能不能用"))):
         sub = add(name, text)
         sub.add_argument("--kind", required=True, choices=["chat", "speech"])
         sub.add_argument("--provider", required=True)
@@ -106,8 +107,12 @@ def run(args, listen):
         case "list":
             return {"meetings": [records.brief(folder, m) for folder, m in records.every()]}
         case "templates":
-            keys = ("id", "name", "description")
-            return {"templates": [{k: t[k] for k in keys} for t in templates.load().values()]}
+            return {
+                "templates": [
+                    {"id": item["id"], "name": t(item["name"]), "description": t(item["description"])}
+                    for item in templates.load().values()
+                ]
+            }
         case "show":
             return {"meeting": library.show(args.folder)}
         case "search":
@@ -193,15 +198,14 @@ def main(argv=None):
     try:
         with contextlib.redirect_stdout(sys.stderr):  # 日志不能混进 JSON
             result = run(args, listen)
-    except (UserError, FileNotFoundError, ValueError) as exc:
-        log("app", f"{args.command} failed: {describe(exc)}")
-        known = isinstance(exc, UserError) or type(exc) in (ValueError, FileNotFoundError)
-        text = str(exc) if known and re.search(r"[\u4e00-\u9fff]", str(exc)) else "操作没有完成"
-        emit("error", message=text)
-        return 1
     except Exception as exc:
         log("app", f"{args.command} failed: {describe(exc)}")
-        emit("error", message=f"操作没有完成（{type(exc).__name__}）")
+        if getattr(exc, "user_facing", False):
+            emit("error", message=str(exc))
+        elif isinstance(exc, (ValueError, FileNotFoundError)):
+            emit("error", message=t("操作没有完成"))
+        else:
+            emit("error", message=t("操作没有完成（{0}）", type(exc).__name__))
         return 1
     emit("result", **result)
     return 0

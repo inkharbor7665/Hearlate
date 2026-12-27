@@ -18,7 +18,7 @@
 ## 已知的边界，不算漏洞
 
 - 本地的录音、转写和存档没有由本应用加密。
-- 使用在线服务时，音频或文本会发给你配置的服务商。详见 README 的「数据流和隐私」。
+- 使用在线服务时，音频或文本会发给你配置的服务商。详见 [README.zh-CN.md](README.zh-CN.md#数据流和隐私) 的「数据流和隐私」。
 - 系统音频包含所有应用播放的声音，不只是会议。
 
 ---
@@ -29,4 +29,4 @@ Please report privately: open the repository's [Security page](https://github.co
 
 Include the platform and version, steps to reproduce, and the impact. This project is maintained by one person, so there is no guaranteed response time. Fixes are noted in the [changelog](CHANGELOG.md), with credit if you want it. Only `main` and the latest version receive fixes.
 
-Local recordings and transcripts are not encrypted by Hearlate, and online services receive the data described in the README. These are known limits rather than vulnerabilities.
+Local recordings and transcripts are not encrypted by Hearlate, and online services receive the data described in [README.md](README.md#data-flow-and-privacy). These are known limits rather than vulnerabilities.

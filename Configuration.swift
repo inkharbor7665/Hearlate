@@ -71,6 +71,7 @@ struct Config {
     private func checked() -> Config {
         let c = self
         for (key, defaultValue) in Self.defaults {
+            if key == "ui_language" { continue }   // 界面语言无效时按 auto 处理，不能因此开不了会
             if let text = defaultValue as? String {
                 guard let value = c.raw[key] as? String,
                       text.isEmpty || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -94,10 +95,40 @@ struct Config {
             try FileManager.default.createDirectory(atPath: Paths.appSupport, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: c.raw, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: URL(fileURLWithPath: Paths.config), options: .atomic)
+            if key == "ui_language" { UILanguage.setCachedSetting(value as? String) }
             return true
         } catch {
             log("config save failed")
             return false
+        }
+    }
+
+    /// 首次启动、既没有 config.json 也没有已有会议存档时，按当前界面语言写入默认译文语言。
+    @discardableResult static func initTargetLanguageIfFirstLaunch(in home: String = Paths.appSupport, language: UILanguage = UILanguage.current) -> Bool {
+        let fm = FileManager.default
+        let configPath = home + "/config.json"
+        guard !fm.fileExists(atPath: configPath), !hasExistingArchives(in: home) else { return false }
+        do {
+            try fm.createDirectory(atPath: home, withIntermediateDirectories: true)
+            let data = try JSONSerialization.data(withJSONObject: ["target_language": language.targetLanguage], options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: URL(fileURLWithPath: configPath), options: .atomic)
+            return true
+        } catch {
+            log("first-launch config write failed")
+            return false
+        }
+    }
+
+    static func hasExistingArchives(in home: String = Paths.appSupport) -> Bool {
+        let fm = FileManager.default
+        var folders = [home + "/Archives", home + "/录制中"]
+        if home == Paths.appSupport, let custom = Paths.env("MEETING_OUTPUT_DIR") {
+            let resolved = Paths.resolve(custom)
+            if !folders.contains(resolved) { folders.append(resolved) }
+        }
+        return folders.contains { dir in
+            guard let items = try? fm.contentsOfDirectory(atPath: dir) else { return false }
+            return items.contains { !$0.hasPrefix(".") }
         }
     }
 }

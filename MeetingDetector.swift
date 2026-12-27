@@ -19,6 +19,8 @@ struct MeetingWatch {
     /// 停这么久才算结束。会中重连、换耳机时会断一小会儿。
     static let gone = 20.0
 
+    /// 浏览器内部标识，判断时按此常量比较，显示时再翻译。
+    static let browser = "浏览器"
     /// 应用编号的开头 → 名字。浏览器分不清是哪个网站，只说「浏览器」。
     static let apps: [(prefix: String, name: String)] = [
         ("us.zoom.", "Zoom"), ("com.microsoft.teams", "Teams"), ("com.cisco.webex", "Webex"), ("Cisco-Systems.Spark", "Webex"),
@@ -26,9 +28,21 @@ struct MeetingWatch {
         ("com.alibaba.DingTalkMac", "钉钉"), ("com.electron.lark", "飞书"), ("com.bytedance.macos.feishu", "飞书"), ("com.larksuite.", "Lark"),
         ("com.apple.FaceTime", "FaceTime"), ("com.skype.", "Skype"), ("com.hnc.Discord", "Discord"), ("com.tinyspeck.slackmacgap", "Slack"),
         ("net.whatsapp.WhatsApp", "WhatsApp"),
-        ("com.google.Chrome", "浏览器"), ("com.apple.WebKit", "浏览器"), ("com.apple.Safari", "浏览器"), ("com.microsoft.edgemac", "浏览器"),
-        ("org.mozilla.firefox", "浏览器"), ("company.thebrowser.", "浏览器"), ("com.brave.Browser", "浏览器"),
+        ("com.google.Chrome", browser), ("com.apple.WebKit", browser), ("com.apple.Safari", browser), ("com.microsoft.edgemac", browser),
+        ("org.mozilla.firefox", browser), ("company.thebrowser.", browser), ("com.brave.Browser", browser),
     ]
+
+    static func displayName(_ raw: String) -> String {
+        switch raw {
+        case "浏览器": L("浏览器")
+        case "腾讯会议": L("腾讯会议")
+        case "企业微信": L("企业微信")
+        case "微信": L("微信")
+        case "钉钉": L("钉钉")
+        case "飞书": L("飞书")
+        default: raw
+        }
+    }
 
     static func name(_ bundle: String) -> String? {
         apps.first { bundle.lowercased().hasPrefix($0.prefix.lowercased()) }?.name
@@ -51,7 +65,7 @@ struct MeetingWatch {
             return .ended(current)
         }
         // 会议软件优先于浏览器
-        guard let name = names.first(where: { $0 != "浏览器" }) ?? names.first else { candidate = nil; return nil }
+        guard let name = names.first(where: { $0 != Self.browser }) ?? names.first else { candidate = nil; return nil }
         if candidate?.name != name { candidate = (name, now) }
         guard let candidate, now - candidate.since >= (Self.chats.contains(name) ? Self.settleChat : Self.settle) else { return nil }
         current = name

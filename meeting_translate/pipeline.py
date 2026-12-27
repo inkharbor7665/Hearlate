@@ -7,9 +7,10 @@ import os
 import time
 from pathlib import Path
 
-from . import archive, cloud, config, fixes, notes, providers, quality, transcription, translation
+from . import archive, cloud, config, fixes, i18n, notes, providers, quality, transcription, translation
 from .audio import SR, wav_samples
 from .config import report as log
+from .i18n import t
 from .quality import fmt_time
 
 
@@ -96,15 +97,17 @@ def transcribe(cfg, meta, directory, status):
     for p in paras if alone else ():
         p["speaker"] = p["speaker"].replace(alone, "发言人")
     speech, final, summary = providers.speech(cfg), providers.chat(cfg), providers.chat(cfg, "summary")
+    speech_name = i18n.provider_name(speech.name)
     engines = {
-        "cloud": f"{speech.name}（{speech.model}）" if speech.model else speech.name,
-        "whisper": "本机 Whisper",
-        "system": "Mac 自带识别",
+        "cloud": t("{0}（{1}）", speech_name, speech.model) if speech.model else speech_name,
+        "whisper": t("本机 Whisper"),
+        "system": t("Mac 自带识别"),
     }
-    asr = "、".join(name for key, name in engines.items() if key in state.engines) or "—"
-    asr += "" if asr.endswith("识别") else " 识别"
+    used = [key for key in engines if key in state.engines]
+    asr_names = i18n.join_list([engines[key] for key in used]) or "—"
+    asr = asr_names if (used and used[-1] == "system") else t("{0} 识别", asr_names)
     meta["note"] = state.warning()
-    meta["engine_note"] = f"{asr}，{final.model} 翻译，{summary.model} 生成纪要"
+    meta["engine_note"] = t("{0}，{1} 翻译，{2} 生成纪要", asr, final.model, summary.model)
     log(f"{len(theirs)} + {len(mine)} segments -> {len(paras)} paragraphs, {duration:.0f}s")
     return paras, duration
 
@@ -138,16 +141,21 @@ def prepare_text(cfg, meta, paras, duration, status, transcript):
     config.atomic_json(transcript, paras)
 
     summary = ""
-    status.set("running", "写会议纪要")
+    status.set("running", t("写会议纪要"))
     try:
         stamps = {fmt_time(p["start"]) for p in paras}
         summary = quality.validate_summary(translation.summarize(cfg, meta, paras, duration), stamps)
         if not summary.strip():
-            raise ValueError("纪要为空")
+            raise ValueError(t("纪要为空"))
     except Exception as exc:
         log(f"summary failed: {config.describe(exc)}")
         problems.append("纪要")
     return summary, problems
+
+
+def _problem_text(problems):
+    items = [item if i18n.is_zh() else t("译文" if item == "翻译" else item) for item in problems]
+    return i18n.join_list(items)
 
 
 def organize(directory, listen=None):
@@ -158,27 +166,27 @@ def organize(directory, listen=None):
         and cfg["final_asr"] not in providers.ON_DEVICE
         and os.getenv("MEETING_AUDIO_APPROVED") != cfg["final_asr"]
     ):
-        status.set("failed", "录音时选择了本机识别，请在应用里确认新的会后服务或切回本机")
+        status.set("failed", t("录音时选择了本机识别，请在应用里确认新的会后服务或切回本机"))
         return 1
-    status.set("running", "准备中")
+    status.set("running", t("准备中"))
     cloud.USAGE.clear()
     paras, duration = transcribe(cfg, meta, directory, status)
     transcript = directory / "transcript.json"
     config.atomic_json(transcript, paras)
     if not paras:
-        status.set("failed", "整场都没认出说话声，可能没录到声音")
+        status.set("failed", t("整场都没认出说话声，可能没录到声音"))
         return 1
     if all(p.get("unclear") for p in paras):
-        status.set("failed", "整场都没听清，录音已保留，联网后可以重新整理")
+        status.set("failed", t("整场都没听清，录音已保留，联网后可以重新整理"))
         return 1
 
     summary, problems = prepare_text(cfg, meta, paras, duration, status, transcript)
     if problems and meta.get("redo"):  # 原来那份是完整的，不拿半成品去换
-        status.set("failed", "、".join(problems) + "未完成")
+        status.set("failed", t("{0}未完成", _problem_text(problems)))
         return 1
     if summary and not meta.get("name") and cfg["auto_title"]:
         meta["name"] = translation.title(cfg, summary)
-    status.set("running", "保存会议记录")
+    status.set("running", t("保存会议记录"))
     if problems:
         meta["note"] = "；".join(filter(None, ["待补：" + "、".join(problems), meta["note"]]))
     meta["usage"] = cloud.USAGE.report()
@@ -186,10 +194,10 @@ def organize(directory, listen=None):
         cfg, meta, paras, summary, directory, started, duration, status, partial=bool(problems)
     )
     if problems:
-        status.set("failed", "、".join(problems) + "未完成，全文和录音已存好，可重新整理")
+        status.set("failed", t("{0}未完成，全文和录音已存好，可重新整理", _problem_text(problems)))
         return 1
 
-    status.set("done", "整理完成")
+    status.set("done", t("整理完成"))
     if not cfg["keep_raw"] and os.getenv("MEETING_KEEP_RAW") != "1":
         try:
             archive.retire_recording(cfg, directory)

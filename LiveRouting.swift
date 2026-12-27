@@ -4,14 +4,30 @@ import Foundation
 /// 永远不根据云端同一连接内的词时间去重。
 @MainActor
 final class LiveRouting {
+    enum Trouble: Equatable {
+        case localInterrupted, unavailable, keyRejected, reconnecting
+    }
+
     typealias SourceFactory = () -> CaptionSource
     private(set) var cloudFactory: SourceFactory?
     private(set) var localFactory: SourceFactory?   // 没装本机识别时为空，断线后只等云端重连
     private(set) var language: String
     var onEvent: (([String: Any]) -> Void)?
-    var state = "正在准备"
-    var cloudName = "云端"             // 显示给用户看的服务商名字
-    var localName = "本机 Whisper"
+    var state = L("正在准备")
+    var cloudName = L("云端")             // 显示给用户看的服务商名字
+    var localName = L("本机 Whisper")
+    private(set) var trouble: Trouble?
+    var hasTrouble: Bool { trouble != nil }
+    var keyIssue: Bool { trouble == .keyRejected }
+    var troubleNotice: String? {
+        switch trouble {
+        case nil: nil
+        case .localInterrupted: L("本机识别中断，录音继续")
+        case .unavailable: L("识别不可用，录音继续")
+        case .keyRejected: L("{0} 拒绝了密钥或余额不足，录音继续", cloudName)
+        case .reconnecting: L("云端断线，正在重连，录音继续")
+        }
+    }
     private(set) var cloudUnavailable = false
     var isListening: Bool { cloud != nil || local != nil }
     private var cloud: CaptionSource?
@@ -37,7 +53,8 @@ final class LiveRouting {
     }
 
     func start() {
-        state = [cloudFactory.map { _ in "连接云端" }, localFactory.map { _ in "本机预热" }].compactMap { $0 }.joined(separator: " · ")
+        trouble = nil
+        state = [cloudFactory.map { _ in L("连接云端") }, localFactory.map { _ in L("本机预热") }].compactMap { $0 }.joined(separator: " · ")
         warm()
         if cloudFactory == nil { useLocal() } else { connect() }
     }
@@ -57,6 +74,7 @@ final class LiveRouting {
         attempts = 0
         localFailures = 0
         rejected = false
+        trouble = nil
         old.forEach { $0?.finish() }
         onEvent?(["t":"switch"])
         start()
@@ -71,7 +89,7 @@ final class LiveRouting {
             guard let self, let w, self.local === w, !self.stopped else { return }
             if obj["t"] as? String == "ready" {
                 self.localReady = true
-                if self.active === w { self.state = self.localName; self.forward(obj) }
+                if self.active === w { self.trouble = nil; self.state = self.localName; self.forward(obj) }
             } else if self.active === w { self.forward(obj) }
         }
         w.onExit = { [weak self, weak w] _ in
@@ -79,7 +97,7 @@ final class LiveRouting {
             let wasActive = self.active === w
             self.local = nil
             self.localFailures += 1
-            if wasActive { self.active = nil; self.state = "本机识别中断 · 录音继续" }
+            if wasActive { self.active = nil; self.trouble = .localInterrupted; self.state = L("本机识别中断 · 录音继续") }
             DispatchQueue.main.asyncAfter(deadline: .now()+1) { [weak self] in
                 guard let self, !self.stopped else { return }
                 self.warm()
@@ -98,6 +116,7 @@ final class LiveRouting {
             guard let self, let w, self.cloud === w, !self.stopped else { return }
             if obj["t"] as? String == "ready" {
                 self.cloudUnavailable = false
+                self.trouble = nil
                 self.state = self.cloudName
                 let previous = self.active
                 self.switchTo(w)
@@ -131,12 +150,21 @@ final class LiveRouting {
 
     private func useLocal() {
         guard let w = local else {
-            state = localFactory != nil || cloudFactory == nil ? "识别不可用 · 录音继续"
-                : rejected ? "\(cloudName) 拒绝了密钥或余额不足 · 录音继续" : "云端断线，正在重连 · 录音继续"
+            if localFactory != nil || cloudFactory == nil {
+                trouble = .unavailable
+                state = L("识别不可用 · 录音继续")
+            } else if rejected {
+                trouble = .keyRejected
+                state = L("{0} 拒绝了密钥或余额不足 · 录音继续", cloudName)
+            } else {
+                trouble = .reconnecting
+                state = L("云端断线，正在重连 · 录音继续")
+            }
             return
         }
         guard active !== w else { return }
-        state = localReady ? localName : "本机预热"
+        trouble = nil
+        state = localReady ? localName : L("本机预热")
         switchTo(w)
         if localReady { forward(["t":"ready"]) }
     }

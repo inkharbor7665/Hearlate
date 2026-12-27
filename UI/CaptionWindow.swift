@@ -45,7 +45,7 @@ struct CaptionView: View {
             LevelMeter(level: live.recording ? live.level : 5)
             if live.recording {
                 Text(clock(live.seconds)).monospacedDigit().foregroundStyle(Theme.mint)
-                Text(live.languages)
+                Text(live.languages).lineLimit(1)
                 Text(live.engine).lineLimit(1)
             } else {
                 Text("Hearlate")
@@ -59,7 +59,7 @@ struct CaptionView: View {
     private var stream: some View {
         VStack(alignment: .leading, spacing: 0) {
             if live.rows.isEmpty {
-                Text(live.ready ? (live.room ? "正在听大家说话…" : "正在听对方说话…") : "正在准备语音识别，录音已经开始…")
+                Text(live.ready ? (live.room ? L("正在听大家说话…") : L("正在听对方说话…")) : L("正在准备语音识别，录音已经开始…"))
                     .font(.system(size: CGFloat(prefs.size), weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             } else {
@@ -103,7 +103,7 @@ private struct CaptionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if row.kind == .untranslated {
-                Text("译文暂缺，先看原文").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.amber)
+                Text(L("译文暂缺，先看原文")).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.amber)
             }
             Text(row.kind == .waiting ? AttributedString("…") : Highlights.text(row.text, onDark: true, enabled: prefs.highlight))
                 .font(.system(size: CGFloat(prefs.size), weight: .semibold))
@@ -147,30 +147,30 @@ struct CaptionToolbar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            button("textformat.size.smaller", "字小一点") { prefs.resize(by: -2) }
+            button("textformat.size.smaller", L("字小一点")) { prefs.resize(by: -2) }
                 .disabled(prefs.size <= CaptionPrefs.sizes.lowerBound)
-            button("textformat.size.larger", "字大一点") { prefs.resize(by: 2) }
+            button("textformat.size.larger", L("字大一点")) { prefs.resize(by: 2) }
                 .disabled(prefs.size >= CaptionPrefs.sizes.upperBound)
             if live.translated {
-                button("character.bubble", prefs.original ? "不显示原文" : "显示原文", on: prefs.original && !prefs.compact) {
+                button("character.bubble", prefs.original ? L("不显示原文") : L("显示原文"), on: prefs.original && !prefs.compact) {
                     if prefs.compact { actions.toggleCompact(); prefs.original = true } else { prefs.original.toggle() }
                 }
             }
-            button("rectangle.compress.vertical", prefs.compact ? "退出精简模式" : "精简模式，只留译文", on: prefs.compact, run: actions.toggleCompact)
+            button("rectangle.compress.vertical", prefs.compact ? L("退出精简模式") : L("精简模式，只留译文"), on: prefs.compact, run: actions.toggleCompact)
             if live.recording {
-                button("star", "标重点", run: actions.star)
-                button("text.justify.left", "回看本场字幕，随手记一句", run: actions.transcript)
-                if live.assisted, let recap = actions.recap { button("questionmark.bubble", "刚才说了什么", run: recap) }
+                button("star", L("标重点"), run: actions.star)
+                button("text.justify.left", L("回看本场字幕，随手记一句"), run: actions.transcript)
+                if live.assisted, let recap = actions.recap { button("questionmark.bubble", L("刚才说了什么"), run: recap) }
             }
-            button("eye.slash", "隐藏字幕窗，录音不受影响", run: actions.hide)
+            button("eye.slash", L("隐藏字幕窗，录音不受影响"), run: actions.hide)
             if live.recording {
                 Button(action: actions.stop) {
-                    Label("结束", systemImage: "stop.fill").font(.system(size: 11, weight: .semibold))
+                    Label(L("结束"), systemImage: "stop.fill").font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 8).frame(height: 22)
                         .background(.red.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain).foregroundStyle(.white).padding(.leading, 4)
-                .help("结束会议并开始整理")
+                .help(L("结束会议并开始整理"))
             }
         }
         .padding(4)
@@ -202,12 +202,12 @@ struct CaptionMessageButtons: View {
                     pill(action.title, filled: index == 0, run: action.run)
                 }
             } else if live.recording, live.notice?.settings == true {
-                pill("去设置", filled: false, run: actions.settings)
+                pill(L("去设置"), filled: false, run: actions.settings)
             } else if live.recording, live.notice?.stop == true {
-                pill("结束会议", filled: true, run: actions.stop)
+                pill(L("结束会议"), filled: true, run: actions.stop)
             } else if live.recording, live.notice?.language == true {
-                pill("换语言…", filled: true, run: actions.language)
-                pill("没选错", filled: false, run: actions.languageFine)
+                pill(L("换语言…"), filled: true, run: actions.language)
+                pill(L("没选错"), filled: false, run: actions.languageFine)
             }
         }
         .fixedSize()
@@ -243,14 +243,14 @@ final class CaptionContainer: NSVisualEffectView {
     private let buttons: NSView
 
     init(live: LiveState, prefs: CaptionPrefs, actions: CaptionActions) {
-        toolbar = ClickHost(rootView: CaptionToolbar(live: live, prefs: prefs, actions: actions))
-        buttons = ClickHost(rootView: CaptionMessageButtons(live: live, actions: actions))
+        toolbar = ClickHost(rootView: Localized { CaptionToolbar(live: live, prefs: prefs, actions: actions) })
+        buttons = ClickHost(rootView: Localized { CaptionMessageButtons(live: live, actions: actions) })
         super.init(frame: .zero)
         material = .hudWindow
         blendingMode = .behindWindow
         state = .active
         maskImage = Self.mask
-        let text = PassiveHost(rootView: CaptionView(live: live, prefs: prefs))
+        let text = PassiveHost(rootView: Localized { CaptionView(live: live, prefs: prefs) })
         text.sizingOptions = []
         for view in [text, toolbar, buttons] {
             view.translatesAutoresizingMaskIntoConstraints = false

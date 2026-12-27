@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import archive, cloud, config, library, providers, quality, records, translation
 from .config import UserError
+from .i18n import t
 from .quality import STAMP, fmt_time
 from .translation import RULES
 
@@ -96,7 +97,7 @@ def _recent(days):
             (folder, m) for folder, m in found if records.when(m["started"]) >= records.days_ago(days)
         ]
     if not found:
-        raise UserError("这段时间没有会议记录" if days else "还没有会议记录")
+        raise UserError(t("这段时间没有会议记录") if days else t("还没有会议记录"))
     return found
 
 
@@ -115,13 +116,13 @@ def _cited(text, meetings):
         index, stamp = int(m[1]) - 1, m[2]
         if (index, stamp) not in numbers:
             if not 0 <= index < len(meetings):
-                return "〔出处待核实〕"
+                return t("〔出处待核实〕")
             folder, meeting = meetings[index]
             start = next(
                 (p["start"] for p in meeting["paragraphs"] if fmt_time(p["start"]) == stamp), None
             )
             if start is None:
-                return "〔出处待核实〕"
+                return t("〔出处待核实〕")
             numbers[index, stamp] = len(sources) + 1
             name = meeting["name"] or folder.name
             sources.append(
@@ -141,12 +142,17 @@ def _cited(text, meetings):
 def ask_all(question, days=0):
     """在全部会议里找答案。字太多时只带跟问题最相关的行。"""
     if not question.strip():
-        raise UserError("请输入问题")
+        raise UserError(t("请输入问题"))
     cfg = config.load_config()
     meetings = _recent(days)
     lines = []
     for number, (_, meeting) in enumerate(meetings, 1):
-        for line in translation.transcript_lines(meeting["paragraphs"], meeting.get("notes", [])):
+        for line in translation.transcript_lines(
+            meeting["paragraphs"],
+            meeting.get("notes", []),
+            meeting.get("language", ""),
+            meeting.get("target_language", ""),
+        ):
             lines.append(f"[{number}|{line[1:]}")
     limit = min(LIMIT, translation.LOCAL_CHARS if translation.is_local(cfg, "summary") else LIMIT)
     if sum(map(len, lines)) > limit:
@@ -171,7 +177,12 @@ def _combine(cfg, system, meetings, ask=""):
     for number, (folder, meeting) in enumerate(meetings, 1):
         body = STAMP.sub(lambda m, n=number: f"[{n}|{m[1]}]", meeting["summary"])
         if not body:
-            lines = translation.transcript_lines(meeting["paragraphs"])
+            lines = translation.transcript_lines(
+                meeting["paragraphs"],
+                (),
+                meeting.get("language", ""),
+                meeting.get("target_language", ""),
+            )
             body = "\n".join(f"[{number}|{line[1:]}" for line in lines)[:8000]
         parts.append(_head(number, folder, meeting) + "\n" + body)
     local = translation.is_local(cfg, "summary")
@@ -198,7 +209,7 @@ def prepare(about, days=0):
     """开会前看的提醒：以前跟这个人、这家公司或这件事有关的会，谈到哪、还欠着什么。"""
     words = about.casefold().split()
     if not words:
-        raise UserError("请写下跟谁开会，或者谈什么")
+        raise UserError(t("请写下跟谁开会，或者谈什么"))
 
     def match(text):
         return all(w in text.casefold() for w in words)
@@ -212,7 +223,7 @@ def prepare(about, days=0):
         ]
         found = [x for x, lines in texts if any(map(match, lines))]
     if not found:
-        raise UserError("以前的会议里没有提到过")
+        raise UserError(t("以前的会议里没有提到过"))
     ask = f"这次会议：{about.strip()}\n今天是 {dt.date.today()}\n"
     return _combine(config.load_config(), PREPARE, found[:PREPARE_MEETINGS][::-1], ask)
 
@@ -226,9 +237,9 @@ def assist(directory, mode="recap", text="", minutes=5):
         or folder.resolve().parent != base.resolve()
         or not (folder / "live.jsonl").is_file()
     ):
-        raise UserError("没有正在进行的会议")
+        raise UserError(t("没有正在进行的会议"))
     if mode == "say" and not text.strip():
-        raise UserError("请写下想说的话")
+        raise UserError(t("请写下想说的话"))
     lines = []
     for raw in (folder / "live.jsonl").read_text(encoding="utf-8").splitlines():
         try:
@@ -237,7 +248,7 @@ def assist(directory, mode="recap", text="", minutes=5):
         except (ValueError, KeyError, TypeError):
             continue  # 最后一行可能还没写完
     if not lines:
-        raise UserError("还没听到对方说话")
+        raise UserError(t("还没听到对方说话"))
     since = lines[-1][0] - minutes * 60
     said = [
         f"[{fmt_time(end)}] {source}" + (f"（{zh}）" if zh else "")
@@ -275,7 +286,7 @@ def draft(folder, kind="email", language="", instructions=""):
     meeting = records.shown(records.load(folder))
     mine = cfg["target_language"]
     if language and language not in providers.TARGETS:
-        raise UserError("不支持用这种语言写")
+        raise UserError(t("不支持用这种语言写"))
     if not language:  # 给对方的用对方的语言，给自己人的用译文语言
         language = meeting["language"] if kind == "email" else mine
     if language not in providers.TARGETS and language not in providers.LANGUAGE_NAMES:
@@ -287,7 +298,9 @@ def draft(folder, kind="email", language="", instructions=""):
         system += f"\n正文写完后，另起一行写 =====，下面再写一遍{providers.target_name(cfg)}的意思，让用户核对。"
     if instructions.strip():
         system += f"\n用户的补充要求：{instructions.strip()}"
-    lines = translation.transcript_lines(meeting["paragraphs"])
+    lines = translation.transcript_lines(
+        meeting["paragraphs"], (), meeting.get("language", ""), meeting.get("target_language", "")
+    )
     source = meeting["summary"]
     if not source:
         limit = translation.LOCAL_CHARS if translation.is_local(cfg, "summary") else LIMIT
@@ -303,7 +316,7 @@ def draft(folder, kind="email", language="", instructions=""):
         flags=re.I,
     )
     if not body.strip():
-        raise UserError("没有写出来，请再试一次")
+        raise UserError(t("没有写出来，请再试一次"))
     known = quality.numbers("\n".join([head, meeting["summary"], *lines]))
     return {
         "subject": subject.strip("*# "),
@@ -329,7 +342,9 @@ def guess_names(folder):
     known = {p["speaker"] for p in paras} - {"我"} - set(meeting["speakers"])
     if not known:
         return []
-    lines = translation.transcript_lines(paras)
+    lines = translation.transcript_lines(
+        paras, (), meeting.get("language", ""), meeting.get("target_language", "")
+    )
     limit = translation.LOCAL_CHARS if translation.is_local(cfg, "summary") else LIMIT
     if sum(map(len, lines)) > limit:
         hints = "my name is this is I'm speaking hi hello thanks 我是 我叫 你好 您好 meu nome sou me llamo soy je suis ich bin"
@@ -425,11 +440,11 @@ def chapters(folder):
         if title and stamp in starts and (not out or starts[stamp] > out[-1]["start"]):
             out.append({"start": starts[stamp], "title": title})
     if not out:
-        raise UserError("没有分出话题，请再试一次")
+        raise UserError(t("没有分出话题，请再试一次"))
     with records.editing(folder):
         now = records.load(folder)
         if [p["start"] for p in now["paragraphs"]] != [p["start"] for p in paras]:
-            raise UserError("分话题的时候这场会议重新识别过了，请再试一次")
+            raise UserError(t("分话题的时候这场会议重新识别过了，请再试一次"))
         now["chapters"] = out
         archive.rewrite(folder, now, cfg["exports"])
     return records.shown(now)["chapters"]

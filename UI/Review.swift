@@ -12,6 +12,10 @@ struct ReviewPage: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // 页面加载前注入应用当前的界面语言，商务核对页和示例页都跟随应用语言
+        let lang = UILanguage.current.rawValue
+        let script = WKUserScript(source: "window.__hearlateUiLang = \"\(lang)\";", injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        config.userContentController.addUserScript(script)
         if !demo {
             config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "review")
         }
@@ -52,20 +56,20 @@ struct ReviewPage: NSViewRepresentable {
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                    replyHandler: @escaping (Any?, String?) -> Void) {
             guard message.frameInfo.isMainFrame, let args = message.body as? [String: Any] else {
-                replyHandler(nil, "无效请求"); return
+                replyHandler(nil, L("无效请求")); return
             }
             Task { @MainActor in
                 do { replyHandler(try await handle(args), nil) }
-                catch { replyHandler(nil, "会议不可用") }
+                catch { replyHandler(nil, L("会议不可用")) }
             }
         }
 
         func handle(_ args: [String: Any]) async throws -> Any {
-            let error = BackendError(message: "找不到会议")
+            let error = BackendError(message: L("找不到会议"))
             guard let op = args["op"] as? String else { throw error }
             func label(_ i: Int) -> [String: String] {
                 let m = meetings[i]
-                let date = m.started.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).year().month().day())
+                let date = m.started.formatted(.dateTime.locale(UILanguage.current.locale).year().month().day())
                 return ["id": String(i), "name": m.name, "date": date]
             }
             if op == "list" { return meetings.indices.map(label) }
@@ -77,12 +81,16 @@ struct ReviewPage: NSViewRepresentable {
                 let result = try await Backend.run(["show", meeting.folder])
                 guard let data = result["meeting"] as? [String: Any] else { throw error }
                 let names = data["speakers"] as? [String: String] ?? [:]
+                let sourceLang = data["language"] as? String ?? ""
+                let targetLang = data["target_language"] as? String ?? ""
                 let rows = (data["paragraphs"] as? [[String:Any]] ?? []).map { line -> [String: Any] in
                     let speaker = line["speaker"] as? String ?? ""
-                    return ["s": line["start"] ?? 0, "who": names[speaker] ?? speaker, "text": line["text"] ?? "",
-                            "zh": line["zh"] ?? "", "warnings": line["warnings"] ?? ""]
+                    return ["s": line["start"] ?? 0, "who": DisplayText.speaker(names[speaker] ?? speaker), "text": line["text"] ?? "",
+                            "zh": line["zh"] ?? "", "warnings": line["warnings"] ?? "", "sourceLang": sourceLang, "targetLang": targetLang]
                 }
                 var response: [String: Any] = label(i)
+                response["language"] = sourceLang
+                response["target_language"] = targetLang
                 response["rows"] = rows
                 response["summary"] = data["summary"] ?? ""
                 response["todos"] = data["todos"] ?? []

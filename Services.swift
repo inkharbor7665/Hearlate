@@ -6,7 +6,7 @@ struct Provider: Identifiable {
     let id: String
     let raw: [String: Any]
     func text(_ key: String) -> String { raw[key] as? String ?? "" }
-    var name: String { text("name") }
+    var name: String { L(text("name")) }
     var keyOptional: Bool { raw["key_optional"] as? Bool ?? false }
     var onDevice: Bool { ["local", "system"].contains(text("api")) }
     var keyPage: URL? { URL(string: text("key_url")) }
@@ -45,15 +45,42 @@ enum Services {
         return (list("chat", text[..<split]), list("speech", text[split...]))
     }()
 
-    static let languages: [(code: String, name: String)] = {
+    private static let rawLanguages: [(code: String, name: String, english: String)] = {
         let json = (try? JSONSerialization.jsonObject(with: file("languages.json"))) as? [[String: String]] ?? []
-        return json.compactMap { item in item["code"].flatMap { code in item["name"].map { (code, $0) } } }
+        return json.compactMap { item in
+            guard let code = item["code"], let name = item["name"] else { return nil }
+            return (code, name, item["english"] ?? name)
+        }
     }()
-    static let meetingLanguages = [(code: "auto", name: "自动识别")] + languages
-    /// 译文分简体和繁体，会议语言不分。
-    static let targets = [(code: "zh-Hans", name: "简体中文"), (code: "zh-Hant", name: "繁体中文")] + languages.filter { $0.code != "zh" }
 
-    static func languageName(_ code: String) -> String { (meetingLanguages + targets).first { $0.code == code }?.name ?? code }
+    static var languages: [(code: String, name: String)] {
+        rawLanguages.map { ($0.code, languageName($0.code)) }
+    }
+    static var meetingLanguages: [(code: String, name: String)] {
+        [(code: "auto", name: L("自动识别"))] + languages
+    }
+    /// 译文分简体和繁体，会议语言不分。
+    static var targets: [(code: String, name: String)] {
+        [(code: "zh-Hans", name: L("简体中文")), (code: "zh-Hant", name: L("繁体中文"))] + languages.filter { $0.code != "zh" }
+    }
+
+    static func languageName(_ code: String) -> String {
+        switch code {
+        case "auto": return L("自动识别")
+        case "zh-Hans": return L("简体中文")
+        case "zh-Hant": return L("繁体中文")
+        default: break
+        }
+        guard let item = rawLanguages.first(where: { $0.code == code }) else { return code }
+        switch UILanguage.current {
+        case .zhHans: return item.name
+        case .en: return item.english
+        case .es, .ptBR:
+            let loc = UILanguage.current.locale
+            guard let localized = loc.localizedString(forLanguageCode: code), !localized.isEmpty else { return item.english }
+            return localized.prefix(1).uppercased(with: loc) + localized.dropFirst()
+        }
+    }
 
     /// 会议语言和译文语言一样时不用翻。
     static func sameLanguage(_ source: String, _ target: String) -> Bool {
@@ -115,8 +142,10 @@ enum Services {
 
     static func valid(_ config: Config) -> Bool {
         let speech = Set(speechProviders.map(\.id)), chat = Set(chatProviders.map(\.id) + [""])
-        return meetingLanguages.contains { $0.code == config.language }
-            && targets.contains { $0.code == config.string("target_language") }
+        let meetingCodes = Set(["auto"] + rawLanguages.map(\.code))
+        let targetCodes = Set(["zh-Hans", "zh-Hant"] + rawLanguages.map(\.code).filter { $0 != "zh" })
+        return meetingCodes.contains(config.language)
+            && targetCodes.contains(config.string("target_language"))
             && speech.contains(config.liveASR) && speech.contains(config.string("final_asr"))
             && chat.contains(config.string("chat_provider")) && chat.contains(config.string("fallback_provider"))
             && ["chat_base_url", "stt_base_url"].allSatisfy { config.string($0).isEmpty || validAddress(config.string($0)) }
@@ -130,34 +159,36 @@ enum Services {
 
     /// 断网或没选云端时由谁识别，规则和 LiveSources.router 一致。`system` 是 Mac 自带识别现在能不能用。
     static func localName(_ config: Config, system: Bool) -> String? {
-        if system, !Paths.localReady || speech(config, stage: .live)?.api == "system" { return "Mac 自带识别" }
-        return Paths.localReady ? "本机 Whisper" : nil
+        if system, !Paths.localReady || speech(config, stage: .live)?.api == "system" { return L("Mac 自带识别") }
+        return Paths.localReady ? L("本机 Whisper") : nil
     }
     static func recognitionName(_ config: Config, system: Bool) -> String {
         guard let live = speech(config, stage: .live) else { return "" }
         let local = localName(config, system: system)
         if live.onDevice || !hasKey(live) {
             let finalLocal = speech(config, stage: .final)?.onDevice == true
-            return (local ?? "本机识别") + (finalLocal ? "，声音不离开这台 Mac" : "（实时字幕）")
+            let name = local ?? L("本机识别")
+            return finalLocal ? L("{0}，声音不离开这台 Mac", name) : L("{0}（实时字幕）", name)
         }
-        return live.name + (local.map { "，断网时换成\($0)" } ?? "")
+        return local.map { L("{0}，断网时换成{1}", live.name, $0) } ?? live.name
     }
 
     static func translationName(_ config: Config) -> String {
-        chat(config, role: .live).map { "\($0.name)，译成\(languageName(config.string("target_language")))" } ?? ""
+        chat(config, role: .live).map { L("{0}，译成{1}", $0.name, languageName(config.string("target_language"))) } ?? ""
     }
 
     /// 开始录音前要让人知道的一句话：录什么、发给谁。
     static func privacy(_ config: Config) -> String {
         var sent: [String] = []
-        if let s = speech(config, stage: .live), !s.onDevice, hasKey(s) { sent.append("实时声音会发给 \(s.name) 识别") }
+        if let s = speech(config, stage: .live), !s.onDevice, hasKey(s) { sent.append(L("实时声音会发给 {0} 识别", s.name)) }
         if let final = speech(config, stage: .final), !final.onDevice {
-            sent.append("会后两路录音的语音片段会发给 \(final.name) 识别")
+            sent.append(L("会后两路录音的语音片段会发给 {0} 识别", final.name))
         }
         let main = canTranslate(config) ? chat(config, role: .live) : nil
         let spare = LiveSources.fallback(config).flatMap { !$0.model.isEmpty && hasKey($0) ? $0 : nil }
-        if let first = main ?? spare { sent.append("文字会发给 \(first.name) 翻译") }
-        if main != nil, let spare { sent.append("它出错时改发给 \(spare.name)") }
-        return "会录下你的麦克风和电脑里所有应用的声音" + (sent.isEmpty ? "。" : "，" + sent.joined(separator: "，") + "。") + "请先取得参会者同意。"
+        if let first = main ?? spare { sent.append(L("文字会发给 {0} 翻译", first.name)) }
+        if main != nil, let spare { sent.append(L("它出错时改发给 {0}", spare.name)) }
+        if sent.isEmpty { return L("会录下你的麦克风和电脑里所有应用的声音。请先取得参会者同意。") }
+        return L("会录下你的麦克风和电脑里所有应用的声音，{0}。请先取得参会者同意。", sent.joined(separator: L("，")))
     }
 }

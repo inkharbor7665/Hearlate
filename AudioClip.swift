@@ -7,9 +7,9 @@ enum AudioClip {
         case noAudio, badRange, failed
         var errorDescription: String? {
             switch self {
-            case .noAudio: return "这场会议没有留下录音"
-            case .badRange: return "这一段不在录音里"
-            case .failed: return "没有截出来，请检查磁盘空间"
+            case .noAudio: return L("这场会议没有留下录音")
+            case .badRange: return L("这一段不在录音里")
+            case .failed: return L("没有截出来，请检查磁盘空间")
             }
         }
     }
@@ -44,8 +44,9 @@ enum AudioClip {
 
     /// 文件名写清是哪场会议的哪一段，例如「周会 12分34秒.m4a」。
     static func name(_ meeting: String, start: Double) -> String {
-        let s = Int(start), stamp = s >= 3600 ? "\(s / 3600)小时\(s / 60 % 60)分\(s % 60)秒" : "\(s / 60)分\(s % 60)秒"
+        let s = Int(start)
+        let stamp = s >= 3600 ? L("{0}小时{1}分{2}秒", s / 3600, s / 60 % 60, s % 60) : L("{0}分{1}秒", s / 60, s % 60)
         let clean = meeting.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        return "\(clean.isEmpty ? "会议" : String(clean.prefix(60))) \(stamp).m4a"
+        return "\(clean.isEmpty ? L("会议") : String(clean.prefix(60))) \(stamp).m4a"
     }
 }

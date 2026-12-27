@@ -8,12 +8,16 @@ import re
 
 from . import archive, config, records
 from .config import UserError
+from .i18n import t
 from .quality import STAMP
 
 BOX = re.compile(r"^\s*[-*•]\s+\[([ xX])\]\s+(.+)$")
 ITEM = re.compile(r"^\s*[-*•]\s+(.+)$")
 HEADING = re.compile(
-    r"要做的事|待办|行动项|下一步|约定的事|接下来的计划|布置的作业|action items?|next steps?|to-?dos?",
+    r"要做的事|待办|行动项|下一步|约定的事|接下来的计划|布置的作业"
+    r"|\b(?:action items?|next steps?|to-?dos?|tasks)\b"
+    r"|\b(?:pr[oó]ximos pasos|siguientes pasos|tareas|elementos de acci[oó]n|puntos de acci[oó]n|acciones a seguir|plan de acci[oó]n)\b"
+    r"|\b(?:pr[oó]ximos passos|tarefas|pend[eê]ncias|itens de a[cç][aã]o|pontos de a[cç][aã]o|a[cç][oõ]es a tomar|plano de a[cç][aã]o)\b",
     re.I,
 )
 
@@ -76,7 +80,7 @@ def mark(folder, keys, done=True):
         lines = meeting["summary"].splitlines()
         items = list(_keyed(meeting["summary"]))
         if not keys or not set(keys) <= {key for _, key, _, _ in items}:
-            raise UserError("纪要改过了，请刷新待办后再试")
+            raise UserError(t("纪要改过了，请刷新待办后再试"))
         # 旧纪要要一次补上全部方框。只补勾的那条，其余的下次就认不出来了
         for line, key, was, text in items:
             indent = lines[line][: len(lines[line]) - len(lines[line].lstrip())]

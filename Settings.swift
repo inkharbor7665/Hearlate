@@ -79,32 +79,51 @@ final class LocalInstaller {
         for path in [output, errors] { FileManager.default.createFile(atPath: path, contents: nil) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Paths.python)
-        p.arguments = ["-IBu", Paths.scripts + "/install_local.py"]
+        p.arguments = ["-IBu", Paths.scripts + "/install_local.py", "--json"]
+        var env = ProcessInfo.processInfo.environment
+        env["MEETING_UI_LANG"] = UILanguage.current.rawValue
+        p.environment = env
         p.standardOutput = FileHandle(forWritingAtPath: output)
         p.standardError = FileHandle(forWritingAtPath: errors)
         do { try p.run() } catch {
             log("local install failed to start: \(errorCode(error))")
-            onChange?("没能开始安装，请重新下载应用")
+            onChange?(L("没能开始安装，请重新下载应用"))
             return
         }
         process = p
-        onChange?("正在准备…")
+        onChange?(L("正在准备…"))
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
     }
 
+    /// 解析 install_local.py --json 输出的一行。异常退出且最后一条不是 failed 说明进程中途断了。
+    static func interpret(output: String, exitCode: Int32?) -> String? {
+        let raw = output.split(separator: "\n").last.map(String.init)
+        var state: String?
+        var message = raw
+        if let raw, let data = raw.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let text = obj["message"] as? String {
+            state = obj["state"] as? String
+            message = text
+        }
+        if let code = exitCode, code != 0, state != "failed" {
+            return L("没装成，请重试")
+        }
+        return message
+    }
+
     private func poll() {
         guard let p = process else { return }
         let text = (try? String(contentsOfFile: output, encoding: .utf8)) ?? ""
-        var last = text.split(separator: "\n").last.map(String.init)
+        var code: Int32?
         if !p.isRunning {
             timer?.invalidate()
             process = nil
+            code = p.terminationStatus
             log("local install exit=\(p.terminationStatus)")
-            // 正常结束时最后一行是结果。停在进度上说明进程被中断了
-            if p.terminationStatus != 0, last?.hasPrefix("正在") ?? true { last = "没装成，请重试" }
         }
-        if let last { onChange?(last) }
+        if let last = Self.interpret(output: text, exitCode: code) { onChange?(last) }
     }
 }

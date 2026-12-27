@@ -78,33 +78,33 @@ struct PlayerBar: View {
     var body: some View {
         HStack(spacing: 14) {
             Button { player.seek(player.time - 10) } label: { Image(systemName: "gobackward.10") }
-                .help("退 10 秒").accessibilityLabel("退 10 秒")
+                .help(L("退 10 秒")).accessibilityLabel(L("退 10 秒"))
             Button(action: player.toggle) {
                 Image(systemName: player.playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 30)).foregroundStyle(Theme.accent)
             }
             .keyboardShortcut("p", modifiers: .command)
-            .help(player.playing ? "暂停（⌘P）" : "播放（⌘P）").accessibilityLabel(player.playing ? "暂停" : "播放")
+            .help(player.playing ? L("暂停（⌘P）") : L("播放（⌘P）")).accessibilityLabel(player.playing ? L("暂停") : L("播放"))
             Button { player.seek(player.time + 10) } label: { Image(systemName: "goforward.10") }
-                .help("进 10 秒").accessibilityLabel("进 10 秒")
+                .help(L("进 10 秒")).accessibilityLabel(L("进 10 秒"))
             Text(clock(Int(player.time))).monospacedDigit().foregroundStyle(.secondary)
             Slider(value: Binding(get: { player.time }, set: { player.seek($0) }), in: 0...max(1, player.duration))
-                .controlSize(.small).accessibilityLabel("播放位置").accessibilityValue(clock(Int(player.time)))
+                .controlSize(.small).accessibilityLabel(L("播放位置")).accessibilityValue(clock(Int(player.time)))
             Text(clock(Int(player.duration))).monospacedDigit().foregroundStyle(.secondary)
             if chapters.isEmpty {
-                Button("分话题", action: split).foregroundStyle(busy ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.accent)).disabled(busy)
-                    .help("按话题分段，点了就跳过去。会把全文发给翻译服务，用一次模型")
+                Button(L("分话题"), action: split).foregroundStyle(busy ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.accent)).disabled(busy)
+                    .help(L("按话题分段，点了就跳过去。会把全文发给翻译服务，用一次模型"))
             } else {
-                Menu(chapters.last { $0.start <= player.time + 0.05 }?.title ?? "话题") {
+                Menu(chapters.last { $0.start <= player.time + 0.05 }?.title ?? L("话题")) {
                     ForEach(chapters) { chapter in Button("\(clock(Int(chapter.start)))  \(chapter.title)") { player.jump(chapter.start) } }
                     Divider()
-                    Button("重新分话题", action: split).disabled(busy)
+                    Button(L("重新分话题"), action: split).disabled(busy)
                 }
-                .menuStyle(.borderlessButton).frame(maxWidth: 150).help("跳到某个话题").accessibilityLabel("话题")
+                .menuStyle(.borderlessButton).frame(maxWidth: 150).help(L("跳到某个话题")).accessibilityLabel(L("话题"))
             }
-            Picker("速度", selection: $player.rate) {
+            Picker(L("速度"), selection: $player.rate) {
                 ForEach(Self.rates, id: \.self) { Text("\($0.formatted())×").tag($0) }
             }
-            .labelsHidden().fixedSize().help("播放速度")
+            .labelsHidden().fixedSize().help(L("播放速度"))
         }
         .buttonStyle(.plain).font(.body)
         .padding(.horizontal, 20).padding(.vertical, 8)

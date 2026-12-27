@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from .config import app_dir, report
+from .i18n import t
 
 
 def load():
@@ -14,10 +15,10 @@ def load():
         try:
             for item in json.loads(own.read_text(encoding="utf-8")):
                 if not all(isinstance(item[k], str) and item[k].strip() for k in ("id", "name")):
-                    raise ValueError("缺少编号或名称")
+                    raise ValueError(t("缺少编号或名称"))
                 if not item["sections"] or not all(isinstance(s, str) for s in item["sections"]):
-                    raise ValueError("缺少小节")
-                known[item["id"]] = {"description": "自定义模板", **item}
+                    raise ValueError(t("缺少小节"))
+                known[item["id"]] = {"description": t("自定义模板"), **item}
         except (OSError, ValueError, KeyError, TypeError) as exc:
             report(f"custom templates ignored: {type(exc).__name__}")
     return known

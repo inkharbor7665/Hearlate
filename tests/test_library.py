@@ -66,6 +66,7 @@ class Case(unittest.TestCase):
         self.addCleanup(self.server.close)
         keys = {"OPENAI_API_KEY": "test-key", "DEEPSEEK_API_KEY": "test-key"}
         env = {**keys, "MEETING_HOME": str(self.home), "MEETING_OUTPUT_DIR": "", "MEETING_LOG_DIR": ""}
+        env["MEETING_UI_LANG"] = "zh-Hans"  # 这些断言使用中文文案，其他语言由 test_i18n 覆盖
         for patcher in (patch.dict(os.environ, env), patch.object(cloud.time, "sleep", Mock())):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -220,6 +221,28 @@ class TestLibrary(Case):
             [(p["start"], p["speaker"], p["zh"]) for p in meeting["paragraphs"]],
             [(3.0, "对方", "你好"), (60.0, "我", "好")],
         )
+
+    def test_archive_text_with_the_other_kind_of_colon(self):
+        """名字和原话里可以有另一种冒号，按第一行认定格式，不逐行猜。"""
+        cases = {
+            "中文": (
+                "旧会议　2025-01-01 09:00　时长 01:05\n\n"
+                "[00:03] Alex: Sales：Original: one\n　　译文一\n[00:09] Bo:Ops：Two\n　　译文二\n",
+                [("Alex: Sales", "Original: one", "译文一"), ("Bo:Ops", "Two", "译文二")],
+            ),
+            "英文": (
+                "Call | 2025-01-01 09:00 | Duration 01:05\n\n"
+                "[00:03] Alex: Preço：12\n    [Check numbers]\n    [aside] Price: 12\n[00:09] Bo:Ops: Two\n",
+                [("Alex", "Preço：12", "[aside] Price: 12"), ("Bo:Ops", "Two", "Two")],
+            ),
+        }
+        for name, (text, expected) in cases.items():
+            with self.subTest(name):
+                folder = self.home / "Archives" / name
+                folder.mkdir(parents=True)
+                (folder / "全文.txt").write_text(text, encoding="utf-8")
+                paras = records.load(folder)["paragraphs"]
+                self.assertEqual([(p["speaker"], p["text"], p["zh"]) for p in paras], expected)
 
     def test_only_touches_the_archive_folder(self):
         outside = self.home / "outside"

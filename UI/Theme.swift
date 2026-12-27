@@ -40,14 +40,28 @@ func fileSize(_ bytes: Any?) -> String { ByteCountFormatter.string(fromByteCount
 
 func spokenDuration(_ seconds: Double) -> String {
     let minutes = Int((seconds / 60).rounded())
-    if minutes < 1 { return "不到 1 分钟" }
-    return minutes < 60 ? "\(minutes) 分钟" : "\(minutes / 60) 小时" + (minutes % 60 == 0 ? "" : " \(minutes % 60) 分")
+    if minutes < 1 { return L("不到 1 分钟") }
+    if minutes < 60 { return minutes == 1 ? L("1 分钟") : L("{0} 分钟", minutes) }
+    let h = minutes / 60, m = minutes % 60
+    if m == 0 { return h == 1 ? L("1 小时") : L("{0} 小时", h) }
+    return L("{0} 小时 {1} 分", h, m)
 }
 
 // MARK: - 数字高亮
 
 enum Highlights {
-    static let pattern = try! NSRegularExpression(pattern: #"(?i)(?:R\$|US\$|USD|BRL|CNY|¥|\$|￥)?\s*\d+(?:[.,:/\-]\d+)*(?:\s*(?:%|％|吨|千克|公斤|毫克|克|万元|元|美元|雷亚尔|年|个月|月|日|天|小时|分钟|点|万|kg|mg|g/t|ppm|FTU|USD|BRL|t\b))?"#)
+    static let pattern: NSRegularExpression = {
+        // 「May」也是「可以」的意思，只认大写开头
+        let month = "(?:January|February|March|April|(?-i:May)|June|July|August|September|October|November|December"
+            + "|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre"
+            + "|janeiro|fevereiro|março|maio|junho|julho|setembro|outubro|novembro|dezembro)"
+        let words = "tons?|tonnes?|toneladas?|kilos?|pounds?|lbs?|kg|mg|g/t|ppm|FTU|t|USD|EUR|GBP|BRL|CNY|MXN|dollars?|dólares|euros?|reais|percent"
+            + "|days?|días?|dias?|weeks?|semanas?|months?|mes|mês|meses|years?|años?|anos?|hours?|horas?|hrs?|h|minutes?|minutos?|mins?|am|pm"
+        let chinese = "吨|千克|公斤|毫克|克|万元|元|美元|雷亚尔|年|个月|月|日|天|小时|分钟|点|万"
+        let units = "%|％|\(chinese)|[ap]\\.\\s?m\\.|(?:\(words))\\b"
+        return try! NSRegularExpression(pattern: "(?i)(?:\\b\(month)\\s+)?(?:R\\$|US\\$|USD|EUR|GBP|BRL|CNY|MXN|¥|\\$|￥|€|£)?\\s*\\d+(?:[.,:/\\-]\\d+)*"
+            + "(?:\\s+(?:de\\s+)?\(month)\\b|\\s*(?:\(units)))?")
+    }()
 
     /// 金额、日期、数量的位置，不含前面的空格。
     static func ranges(_ text: String) -> [NSRange] {
@@ -105,8 +119,8 @@ struct LevelMeter: View {
         .frame(height: 18)
         .animation(.easeOut(duration: 0.15), value: level)
         .accessibilityElement()
-        .accessibilityLabel("音量")
-        .accessibilityValue("\(level) 格，共 5 格")
+        .accessibilityLabel(L("音量"))
+        .accessibilityValue(L("{0} 格，共 5 格", level))
     }
 }
 
@@ -203,6 +217,17 @@ struct BottomAnchored<Content: View>: View {
 }
 
 
+/// 跟随 AppLanguage 变化，切界面语言后立刻重新渲染整个窗口。
+struct Localized<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        let lang = AppLanguage.shared
+        content()
+            .environment(\.locale, lang.current.locale)
+            .id(lang.version)
+    }
+}
+
 // MARK: - 窗口
 
 /// 普通窗口。开着的时候应用出现在程序坞里，全部关掉后退回只有菜单栏。
@@ -213,7 +238,7 @@ final class AppWindow: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
 
     init(title: String, size: NSSize, minimum: NSSize, autosave: String, content: some View) {
-        let host = NSHostingController(rootView: content.tint(Theme.accent))
+        let host = NSHostingController(rootView: Localized { content.tint(Theme.accent) })
         host.sceneBridgingOptions = [.toolbars, .title]
         host.sizingOptions = []
         window = NSWindow(contentViewController: host)

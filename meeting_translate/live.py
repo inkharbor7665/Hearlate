@@ -16,6 +16,7 @@ import numpy as np
 from . import audio as pcm
 from . import cloud, config, local, providers, speech, text
 from .audio import FRAME, SR
+from .i18n import t
 
 
 def emit(obj):
@@ -74,7 +75,7 @@ def cloud_recognizer(cfg, language):
     """按句上传。失败就退出，由应用换成本机识别或重连，并把没认的声音重新送一遍，不会漏句。"""
     endpoint = providers.speech(cfg, "live")
     if endpoint.api == "local":
-        raise SystemExit("live_asr 是本机识别，不能加 --cloud")
+        raise SystemExit(t("live_asr 是本机识别，不能加 --cloud"))
 
     def recognize(seg):
         try:

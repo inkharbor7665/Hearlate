@@ -39,15 +39,15 @@ struct LiveTranscript: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                TextField("在本场字幕里查找", text: $model.find).textFieldStyle(.roundedBorder)
-                if live.translated { Toggle("显示原文", isOn: $model.sourceShown).toggleStyle(.checkbox) }
+                TextField(L("在本场字幕里查找"), text: $model.find).textFieldStyle(.roundedBorder)
+                if live.translated { Toggle(L("显示原文"), isOn: $model.sourceShown).toggleStyle(.checkbox) }
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(TranscriptModel.plain(live.lines.filter { $0.zh != nil }, translated: live.translated), forType: .string)
-                } label: { Label("复制全部", systemImage: "doc.on.doc") }
+                } label: { Label(L("复制全部"), systemImage: "doc.on.doc") }
                     .disabled(live.lines.isEmpty)
                 if live.recording, let stop {
-                    Button(role: .destructive, action: stop) { Label("结束会议", systemImage: "stop.fill") }
+                    Button(role: .destructive, action: stop) { Label(L("结束会议"), systemImage: "stop.fill") }
                 }
             }
             .padding(12)
@@ -63,9 +63,9 @@ struct LiveTranscript: View {
         let jots = model.jots.beside(live.lines.enumerated().filter { $0.element.zh != nil }.map { ($0.offset, Double($0.element.start)) })
         if shown.isEmpty {
             ContentUnavailableView {
-                Label(model.find.isEmpty ? "还没有字幕" : "没有找到「\(model.find)」", systemImage: model.find.isEmpty ? "waveform" : "magnifyingglass")
+                Label(model.find.isEmpty ? L("还没有字幕") : L("没有找到「{0}」", model.find), systemImage: model.find.isEmpty ? "waveform" : "magnifyingglass")
             } description: {
-                Text(model.find.isEmpty ? "\(live.room ? "有人" : "对方")说完第一句，这里就会出现。" : "换个词试试，原文和译文都会查。")
+                Text(model.find.isEmpty ? (live.room ? L("有人说完第一句，这里就会出现。") : L("对方说完第一句，这里就会出现。")) : L("换个词试试，原文和译文都会查。"))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -83,8 +83,9 @@ struct LiveTranscript: View {
                 .onChange(of: live.lines.last?.zh) { if model.atEnd, model.find.isEmpty { scroll.scrollTo("end", anchor: .bottom) } }
                 .overlay(alignment: .bottom) {
                     if !model.atEnd, live.recording, live.lines.count > model.seen, model.find.isEmpty {
+                        let unread = live.lines.count - model.seen
                         Button { withAnimation { scroll.scrollTo("end", anchor: .bottom) } } label: {
-                            Label("\(live.lines.count - model.seen) 条新字幕", systemImage: "arrow.down")
+                            Label(unread == 1 ? L("1 条新字幕") : L("{0} 条新字幕", unread), systemImage: "arrow.down")
                         }
                         .buttonStyle(PrimaryButton()).padding(.bottom, 14)
                     }
@@ -100,7 +101,7 @@ struct LiveTranscript: View {
             VStack(alignment: .leading, spacing: 3) {
                 let zh = live.translated ? line.zh ?? "" : ""
                 if zh.isEmpty {
-                    if live.translated { Badge(text: "译文暂缺") }
+                    if live.translated { Badge(text: L("译文暂缺")) }
                     Text(Highlights.text(line.source, find: model.find)).font(.title3)
                 } else {
                     Text(Highlights.text(zh, find: model.find)).font(.title3)
@@ -129,14 +130,17 @@ final class TranscriptPanel {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.minSize = NSSize(width: 420, height: 260)
-        let host = NSHostingView(rootView: LiveTranscript(live: live, model: model).tint(Theme.accent))
+        let host = NSHostingView(rootView: Localized { LiveTranscript(live: live, model: model).tint(Theme.accent) })
         host.sizingOptions = []
         panel.contentView = host
         panel.center()
         panel.setFrameAutosaveName("HearlateTranscript")
     }
+    func updateTitle() {
+        panel.title = live.room ? L("本场字幕") : L("本场字幕：对方发言")
+    }
     func show() {
-        panel.title = live.room ? "本场字幕" : "本场字幕：对方发言"
+        updateTitle()
         panel.orderFrontRegardless()
     }
 }

@@ -199,7 +199,7 @@ enum LiveSources {
         let router = LiveRouting(language: language, cloud: corrected(cloud(config, terms: terms)),
                                  local: corrected(local))
         router.cloudName = chosen?.name ?? router.cloudName
-        if system { router.localName = "Mac 自带识别" }
+        if system { router.localName = L("Mac 自带识别") }
         return router
     }
 

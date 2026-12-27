@@ -8,6 +8,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .i18n import t
+
+
+def _user_value(message):
+    from .config import UserValueError
+
+    return UserValueError(message)
+
+
 _HERE = Path(__file__)
 REGISTRY = json.loads(_HERE.with_name("providers.json").read_text(encoding="utf-8"))
 CHAT, SPEECH = REGISTRY["chat"], REGISTRY["speech"]
@@ -49,7 +58,7 @@ def check_url(url):
         or parts.query
         or parts.fragment
     ):
-        raise ValueError("服务地址应为不含凭据和查询参数的 HTTPS 地址（本机服务可以用 HTTP）")
+        raise _user_value(t("服务地址应为不含凭据和查询参数的 HTTPS 地址（本机服务可以用 HTTP）"))
     return url.rstrip("/")
 
 
@@ -68,7 +77,7 @@ def chat(cfg, role="final", provider=None):
     """role 是 live、final 或 summary。provider 指定备用服务商时，不套用主服务商的自定义地址和模型。"""
     name = provider or chat_id(cfg)
     if name not in CHAT:
-        raise ValueError("翻译服务商无效")
+        raise _user_value(t("翻译服务商无效"))
     preset = CHAT[name]
     own = {} if provider else cfg
     model = own.get(f"{role}_model") or preset[f"{role}_model"]
@@ -91,7 +100,7 @@ def speech(cfg, stage="final"):
     """stage 是 live 或 final，两个阶段可以用不同的服务商。"""
     name = cfg.get(f"{stage}_asr") or "xai"
     if name not in SPEECH:
-        raise ValueError("识别服务商无效")
+        raise _user_value(t("识别服务商无效"))
     preset = SPEECH[name]
     live = stage == "live"
     model = cfg.get("stt_live_model" if live else "stt_model")
@@ -121,15 +130,15 @@ def speech(cfg, stage="final"):
 def validate(cfg):
     """启动时一次查清，免得会议开到一半才发现配置不能用。"""
     if cfg.get("chat_provider") and cfg["chat_provider"] not in CHAT:
-        raise ValueError("chat_provider 无效")
+        raise _user_value(t("chat_provider 无效"))
     if cfg.get("fallback_provider") and cfg["fallback_provider"] not in CHAT:
-        raise ValueError("fallback_provider 无效")
+        raise _user_value(t("fallback_provider 无效"))
     if any(cfg[name] not in SPEECH for name in ("live_asr", "final_asr")):
-        raise ValueError("识别服务商无效")
+        raise _user_value(t("识别服务商无效"))
     if cfg["language"] != "auto" and cfg["language"] not in LANGUAGE_NAMES:
-        raise ValueError("会议语言无效")
+        raise _user_value(t("会议语言无效"))
     if cfg["target_language"] not in TARGETS:
-        raise ValueError("译文语言无效")
+        raise _user_value(t("译文语言无效"))
     for key in ("chat_base_url", "stt_base_url"):
         if cfg.get(key):
             check_url(cfg[key])

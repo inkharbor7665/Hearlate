@@ -123,9 +123,16 @@ footer {
   font-variant-numeric: tabular-nums;
 }
 #switch-lang {
+  display: inline-block;
+  width: auto;
+  margin-top: 0;
   font-size: 12px;
-  padding: 3px 9px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--card);
+  padding: 4px 8px;
   border: 1px solid var(--line);
+  border-radius: 6px;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -213,6 +220,25 @@ select,
   color: #113c37;
   font-size: 14px;
   min-width: 90px;
+}
+.source-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #bdd4d8;
+  font-size: 12px;
+}
+#source-lang {
+  display: inline-block;
+  width: auto;
+  margin-top: 0;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #183d39;
+  color: #f3fbff;
+  border: 1px solid #ffffff29;
+  border-radius: 6px;
 }
 #voice {
   color: #bdd4d8;

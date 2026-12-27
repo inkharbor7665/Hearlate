@@ -174,14 +174,14 @@ def units(text):
     return {key for key, pattern in UNIT.items() if re.search(pattern, text, re.I)}
 
 
-def warnings(p):
+def warnings(p, source_lang="", target_lang=""):
     notes = []
     if p.get("uncertain"):
         notes.append("说话人待核实")
     if p.get("translation_failed"):
         notes.append("翻译待补")
     elif p.get("zh"):
-        notes.extend(trade.differences(p["text"], p["zh"]))
+        notes.extend(trade.differences(p["text"], p["zh"], source_lang, target_lang))
     return "、".join(notes)
 
 

@@ -12,9 +12,9 @@ final class AssistModel {
         case recap, reply, say
         var title: String {
             switch self {
-            case .recap: "刚才说了什么"
-            case .reply: "可以这样接话"
-            case .say: "念这一句"
+            case .recap: L("刚才说了什么")
+            case .reply: L("可以这样接话")
+            case .say: L("念这一句")
             }
         }
     }
@@ -70,11 +70,11 @@ struct AssistBar: View {
             Divider()
             if model.shown { result }
             HStack(spacing: 8) {
-                Button("刚才说了什么") { model.run(.recap) }.help("用几句话说明最近五分钟讲到哪了")
-                Button("帮我接话") { model.run(.reply) }.help("给出三种可以直接念的回答")
-                TextField("想说的话", text: $model.text, prompt: Text("想说的话，翻成对方的语言")).labelsHidden()
+                Button(L("刚才说了什么")) { model.run(.recap) }.help(L("用几句话说明最近五分钟讲到哪了"))
+                Button(L("帮我接话")) { model.run(.reply) }.help(L("给出三种可以直接念的回答"))
+                TextField(L("想说的话"), text: $model.text, prompt: Text(L("想说的话，翻成对方的语言"))).labelsHidden()
                     .textFieldStyle(.roundedBorder).onSubmit { model.run(.say) }
-                Button("翻译") { model.run(.say) }.disabled(model.text.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(L("翻译")) { model.run(.say) }.disabled(model.text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .disabled(model.busy).padding(12)
         }
@@ -87,12 +87,12 @@ struct AssistBar: View {
                 if model.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 if !model.answer.isEmpty, !model.failed {
-                    Button("复制") {
+                    Button(L("复制")) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(model.answer, forType: .string)
                     }
                 }
-                Button(action: model.close) { Image(systemName: "xmark") }.accessibilityLabel("关闭").help("关闭")
+                Button(action: model.close) { Image(systemName: "xmark") }.accessibilityLabel(L("关闭")).help(L("关闭"))
             }
             .buttonStyle(.borderless)
             if model.failed {
@@ -154,13 +154,13 @@ final class OverviewModel {
 
     func digest(_ days: Int) {
         guard !busy else { return }
-        run("最近 \(days) 天汇总", ["digest", "--days", String(days)], "summary")
+        run(L("最近 {0} 天汇总", days), ["digest", "--days", String(days)], "summary")
     }
 
     func prepare(_ about: String) {
         let about = about.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !about.isEmpty, !busy else { return }
-        run("会前提醒：" + about, ["prepare", "--", about], "summary")
+        run(L("会前提醒：{0}", about), ["prepare", "--", about], "summary")
     }
 
     private func run(_ title: String, _ arguments: [String], _ key: String) {
@@ -173,7 +173,13 @@ final class OverviewModel {
                 done.text = result[key] as? String ?? ""
                 done.sources = (result["sources"] as? [[String: Any]] ?? []).enumerated().compactMap(MeetingSource.init)
                 let count = (result["meetings"] as? NSNumber)?.intValue ?? 0, skipped = (result["skipped"] as? NSNumber)?.intValue ?? 0
-                done.note = "看了 \(count) 场会议" + (skipped > 0 ? "，较早的 \(skipped) 场放不下，没有算进来" : "")
+                let base = count == 1 ? L("看了 1 场会议") : L("看了 {0} 场会议", count)
+                if skipped > 0 {
+                    let more = skipped == 1 ? L("较早的 1 场放不下，没有算进来") : L("较早的 {0} 场放不下，没有算进来", skipped)
+                    done.note = L("{0}，{1}", base, more)
+                } else {
+                    done.note = base
+                }
             } catch {
                 done.text = error.localizedDescription
                 done.failed = true
@@ -191,13 +197,13 @@ struct OverviewPage: View {
         VStack(spacing: 0) {
             if model.items.isEmpty {
                 ContentUnavailableView {
-                    Label("问全部会议", systemImage: "text.magnifyingglass")
+                    Label(L("问全部会议"), systemImage: "text.magnifyingglass")
                 } description: {
-                    Text("在所有会议里找答案，并标出是哪一场、什么时候说的。关掉应用后，问答不会保留。")
+                    Text(L("在所有会议里找答案，并标出是哪一场、什么时候说的。关掉应用后，问答不会保留。"))
                 } actions: {
                     HStack {
-                        Button("汇总最近 7 天") { model.digest(7) }
-                        Button("汇总最近 30 天") { model.digest(30) }
+                        Button(L("汇总最近 7 天")) { model.digest(7) }
+                        Button(L("汇总最近 30 天")) { model.digest(30) }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -214,19 +220,19 @@ struct OverviewPage: View {
             }
             Divider()
             HStack(spacing: 10) {
-                TextField("输入问题", text: $model.question, prompt: Text("例如 上次谈到的交期是哪天？")).labelsHidden()
+                TextField(L("输入问题"), text: $model.question, prompt: Text(L("例如 上次谈到的交期是哪天？"))).labelsHidden()
                     .textFieldStyle(.roundedBorder).onSubmit(model.ask)
-                Picker("范围", selection: $model.days) {
-                    Text("全部会议").tag(0)
-                    Text("最近 7 天").tag(7)
-                    Text("最近 30 天").tag(30)
+                Picker(L("范围"), selection: $model.days) {
+                    Text(L("全部会议")).tag(0)
+                    Text(L("最近 7 天")).tag(7)
+                    Text(L("最近 30 天")).tag(30)
                 }
                 .labelsHidden().fixedSize()
-                Button("提问", action: model.ask).disabled(model.busy || model.question.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(L("提问"), action: model.ask).disabled(model.busy || model.question.trimmingCharacters(in: .whitespaces).isEmpty)
                 if !model.items.isEmpty {
-                    Menu("汇总") {
-                        Button("最近 7 天") { model.digest(7) }
-                        Button("最近 30 天") { model.digest(30) }
+                    Menu(L("汇总")) {
+                        Button(L("最近 7 天")) { model.digest(7) }
+                        Button(L("最近 30 天")) { model.digest(30) }
                     }
                     .fixedSize().disabled(model.busy)
                 }
@@ -261,14 +267,14 @@ private struct OverviewItem: View {
                                     }
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).help("打开这场会议，跳到这个时间")
+                                .buttonStyle(.plain).help(L("打开这场会议，跳到这个时间"))
                             }
                         }
                         .font(.callout)
                     }
                     Text(item.note).font(.callout).foregroundStyle(.secondary)
                 }
-            } else { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在看会议记录…").foregroundStyle(.secondary) } }
+            } else { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(L("正在看会议记录…")).foregroundStyle(.secondary) } }
         }
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == "hearlate", url.host() == "source", let source = item.sources.first(where: { String($0.id) == url.lastPathComponent }) else { return .systemAction }
@@ -278,6 +284,6 @@ private struct OverviewItem: View {
     }
 
     private func day(_ date: Date) -> String {
-        date == .distantPast ? "" : date.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).month().day()) + " "
+        date == .distantPast ? "" : date.formatted(.dateTime.locale(UILanguage.current.locale).month().day()) + " "
     }
 }

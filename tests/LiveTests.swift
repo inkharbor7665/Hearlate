@@ -225,6 +225,7 @@ final class FakeTranslator: Translating {
         print("PASS routing, replay, timestamps, glossary, streaming, ordering, cancellation, caption rows")
         try interfaceTests()
         try await followUpTests()
+        try localizationTests()
     }
 
     /// 用 tests/run.sh 建的临时钥匙串，不碰个人钥匙串。
@@ -315,6 +316,11 @@ final class FakeTranslator: Translating {
         precondition(marked("R$ 12,50/吨 10%") == ["R$ 12,50", "10%"])
         precondition(marked("定在 3 月 15 日，共 12 吨") == ["3 月 15 日", "12 吨"])
         precondition(marked("周五上午 10 点") == ["10 点"] && marked("没有数字").isEmpty)
+        precondition(marked("12 tons on March 15, 6% and USD 48,500") == ["12 tons", "March 15", "6%", "USD 48,500"])
+        precondition(marked("Friday at 10 a.m., you may 3 times") == ["10 a.m.", "3"])
+        precondition(marked("12 toneladas el 15 de marzo, 48.500 USD") == ["12 toneladas", "15 de marzo", "48.500 USD"])
+        precondition(marked("20 toneladas até 30 de março, às 10h") == ["20 toneladas", "30 de março", "10h"])
+        precondition(marked("1 mesa, 3 modelos, 20 more tons") == ["1", "3", "20"])
         precondition(String(Highlights.text("运费 6%", find:"运费").characters) == "运费 6%")
 
         // 清单和 Python 共用，界面里不能缺名字
@@ -588,5 +594,306 @@ final class FakeTranslator: Translating {
         terms.target = ""
         precondition(terms.save() == 1 && Config.load().string("vocabulary") == "Roadmap, Marina")
         print("PASS to-dos, sending to groups, calendar, notes, terms")
+    }
+
+    /// 扫描 Swift 源码里的字符串字面量，区分是否传给了 L(...)。
+    private static func scanSwiftStrings(at path: String) throws -> (localized: [String], unlocalizedCJK: [(line: Int, text: String)]) {
+        let chars = Array(try String(contentsOfFile: path, encoding: .utf8))
+        let n = chars.count
+        var i = 0, line = 1
+        var localized: [String] = []
+        var unlocalizedCJK: [(Int, String)] = []
+
+        func hasCJK(_ s: String) -> Bool {
+            s.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        }
+        func isIdent(_ c: Character) -> Bool {
+            c.isLetter || c.isNumber || c == "_"
+        }
+
+        while i < n {
+            if chars[i] == "\n" { line += 1; i += 1; continue }
+            if i + 1 < n && chars[i] == "/" && chars[i + 1] == "/" {
+                while i < n && chars[i] != "\n" { i += 1 }
+                continue
+            }
+            if i + 1 < n && chars[i] == "/" && chars[i + 1] == "*" {
+                i += 2
+                while i + 1 < n && !(chars[i] == "*" && chars[i + 1] == "/") {
+                    if chars[i] == "\n" { line += 1 }
+                    i += 1
+                }
+                i = min(n, i + 2)
+                continue
+            }
+            if chars[i] == "#" || chars[i] == "\"" {
+                var hashes = 0, j = i
+                while j < n && chars[j] == "#" { hashes += 1; j += 1 }
+                if j < n && chars[j] == "\"" {
+                    let startLine = line
+                    // 判断前面紧邻的是不是 L(
+                    var k = i - 1
+                    while k >= 0 && (chars[k] == " " || chars[k] == "\t") { k -= 1 }
+                    var isL = false
+                    if k >= 1 && chars[k] == "(" && chars[k - 1] == "L" {
+                        isL = (k == 1) || !isIdent(chars[k - 2])
+                    }
+                    j += 1
+                    var buf = ""
+                    while j < n {
+                        let ch = chars[j]
+                        if ch == "\\" && hashes == 0 && j + 1 < n {
+                            let nxt = chars[j + 1]
+                            switch nxt {
+                            case "n": buf.append("\n"); j += 2; continue
+                            case "t": buf.append("\t"); j += 2; continue
+                            case "\"": buf.append("\""); j += 2; continue
+                            case "\\": buf.append("\\"); j += 2; continue
+                            default: buf.append(ch); buf.append(nxt); j += 2; continue
+                            }
+                        }
+                        if ch == "\"" {
+                            var ok = true
+                            for h in 0..<hashes {
+                                if j + 1 + h >= n || chars[j + 1 + h] != "#" { ok = false; break }
+                            }
+                            if ok { j += 1 + hashes; break }
+                        }
+                        if ch == "\n" { line += 1 }
+                        buf.append(ch)
+                        j += 1
+                    }
+                    if isL { localized.append(buf) } else if hasCJK(buf) { unlocalizedCJK.append((startLine, buf)) }
+                    i = j
+                    continue
+                }
+            }
+            i += 1
+        }
+        return (localized, unlocalizedCJK)
+    }
+
+    @MainActor static func localizationTests() throws {
+        let langs: [UILanguage] = [.en, .es, .ptBR]
+        var tables: [UILanguage: [String: String]] = [:]
+        for lang in langs {
+            let path = Paths.scripts + "/meeting_translate/strings.\(lang.rawValue).json"
+            let data = try Data(contentsOf: URL(fileURLWithPath: path))
+            let dict = try JSONSerialization.jsonObject(with: data) as? [String: String]
+            precondition(dict != nil && !dict!.isEmpty, "译文表读不出来：\(lang.rawValue)")
+            tables[lang] = dict!
+        }
+
+        // 1. 三份译文的键完全一致
+        let enKeys = Set(tables[.en]!.keys)
+        precondition(enKeys == Set(tables[.es]!.keys), "strings.es.json 与 strings.en.json 键不一致")
+        precondition(enKeys == Set(tables[.ptBR]!.keys), "strings.pt-BR.json 与 strings.en.json 键不一致")
+
+        // 2. 扫描根目录和 UI/ 全部 .swift：每个 L("…") 的键三份译文都有，未包在 L() 里的含汉字字面量必须在白名单里
+        let fm = FileManager.default
+        let rootSwift = try fm.contentsOfDirectory(atPath: Paths.scripts).filter { $0.hasSuffix(".swift") }.sorted()
+        let uiSwift = try fm.contentsOfDirectory(atPath: Paths.scripts + "/UI").filter { $0.hasSuffix(".swift") }.sorted().map { "UI/" + $0 }
+
+        // 明确的未本地化汉字白名单（按 文件: 字面量集合，均注明原因）：
+        // - Configuration.swift: 磁盘目录名「/录制中」
+        // - LiveTranslate.swift: 发给模型的英文提示词里附带的中文语言名
+        // - Localization.swift: 界面语言原生名「简体中文」、存档里的发言人称呼和「待补」标记（只做判断，显示时走 L）
+        // - MeetingDetector.swift: 会议软件内部标识（显示时经 displayName 走 L）
+        // - MeetingTranslate.swift: CoreAudio 私有虚拟设备名（用户不可见）
+        // - Privacy.swift: 中文数字正则字符集
+        // - Settings.swift: 匹配 install_local.py 标准输出的中文进度前缀
+        // - UI/Library.swift: 存档文件名「/录音.m4a」；DetailModel.Tab rawValue（显示时走 .title）
+        // - UI/MainWindow.swift / UI/MeetingDetail.swift: 存档里的「待补」标记判断（显示时走 DisplayText.pending）
+        // - UI/Review.swift: 存档文件名「/录音.m4a」
+        // - UI/SettingsView.swift: SettingsModel.Pane rawValue（显示时走 .title）
+        // - UI/Theme.swift: 存档发言人「我」的颜色判断；数字高亮认的中文单位和日期连接词「年月」
+        // - UI/Todos.swift: PushService.name 与 push.py 对齐的规范名（显示时走 .displayName）
+        let rawWhitelist: [String: Set<String>] = [
+            "Configuration.swift": ["/录制中"],
+            "LiveTranslate.swift": ["Simplified Chinese (简体中文)", "Traditional Chinese (繁體中文)"],
+            "Localization.swift": ["简体中文", "我", "对方", "现场", "发言人", "对方 ", "现场 ", "发言人 ", "待补：", "翻译", "纪要", "待补"],
+            "MeetingDetector.swift": ["微信", "浏览器", "腾讯会议", "企业微信", "钉钉", "飞书"],
+            "MeetingTranslate.swift": ["Hearlate 采集"],
+            "Privacy.swift": ["零〇一二三四五六七八九幺"],
+            "UI/Library.swift": ["/录音.m4a", "纪要", "全文", "提问"],
+            "UI/MainWindow.swift": ["待补"],
+            "UI/MeetingDetail.swift": ["待补"],
+            "UI/Review.swift": ["/录音.m4a"],
+            "UI/SettingsView.swift": ["服务", "字幕", "词库", "发到群里", "通用"],
+            "UI/Theme.swift": ["我", "吨|千克|公斤|毫克|克|万元|元|美元|雷亚尔|年|个月|月|日|天|小时|分钟|点|万", "年月"],
+            "UI/Todos.swift": ["飞书", "钉钉", "企业微信", "自定义地址"],
+        ]
+
+        var allUsedKeys = Set<String>()
+        for rel in rootSwift + uiSwift {
+            let (used, unlocalized) = try scanSwiftStrings(at: Paths.scripts + "/" + rel)
+            for key in used {
+                allUsedKeys.insert(key)
+                for lang in langs {
+                    precondition(tables[lang]![key] != nil, "缺少译文 [\(lang.rawValue)] (\(rel)): \(key)")
+                }
+            }
+            let allowed = rawWhitelist[rel] ?? []
+            for item in unlocalized {
+                precondition(allowed.contains(item.text), "发现未走 L() 且不在白名单的汉字字面量 \(rel):\(item.line): \(item.text)")
+            }
+        }
+        // providers.json 和 templates.json 里含汉字的名称/说明也要在三份译文里
+        let hasCJK: (String) -> Bool = { $0.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } }
+        for p in Services.chatProviders + Services.speechProviders {
+            let raw = p.text("name")
+            if hasCJK(raw) {
+                for lang in langs { precondition(tables[lang]![raw] != nil, "缺少服务商译文 [\(lang.rawValue)]: \(raw)") }
+            }
+        }
+        let tmplData = try Data(contentsOf: URL(fileURLWithPath: Paths.scripts + "/meeting_translate/templates.json"))
+        let tmpls = try JSONSerialization.jsonObject(with: tmplData) as? [[String: Any]] ?? []
+        for t in tmpls {
+            for field in ["name", "description"] {
+                if let raw = t[field] as? String, hasCJK(raw) {
+                    for lang in langs { precondition(tables[lang]![raw] != nil, "缺少模板译文 [\(lang.rawValue)]: \(raw)") }
+                }
+            }
+        }
+
+        // 3. 占位符集合一致 + 译文无残留汉字（白名单注明原因）
+        let placeholderRegex = try NSRegularExpression(pattern: #"\{(\d+)\}"#)
+        func placeholders(_ s: String) -> Set<String> {
+            let ns = s as NSString
+            return Set(placeholderRegex.matches(in: s, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) })
+        }
+        // 钉钉/飞书自定义机器人选「关键词」安全校验时，必须填 push.py 实际发出的中文关键词「会议纪要」
+        let translationCJKWhitelist: Set<String> = [
+            "在群设置里添加自定义机器人，把它给的地址粘到这里。安全设置选加签的，再填 SEC 开头的密钥；选关键词的，填「会议纪要」。",
+            "机器人设了关键词，请加上「会议纪要」",
+            "没通过机器人的安全设置。请检查加签密钥，或把「会议纪要」加进关键词",
+        ]
+        for key in enKeys {
+            let expected = placeholders(key)
+            for lang in langs {
+                let value = tables[lang]![key]!
+                precondition(!value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "空译文 [\(lang.rawValue)]: \(key)")
+                precondition(placeholders(value) == expected, "占位符不一致 [\(lang.rawValue)] \(key) -> \(value)")
+                if hasCJK(value) {
+                    precondition(translationCJKWhitelist.contains(key), "译文残留汉字 [\(lang.rawValue)] \(key) -> \(value)")
+                }
+            }
+        }
+
+        // 4. auto 匹配规则、环境变量优先、无效配置值不阻断启动
+        precondition(UILanguage.match(["en-US", "zh-Hans-CN"]) == .en)
+        precondition(UILanguage.match(["es-MX", "en-US"]) == .es)
+        precondition(UILanguage.match(["pt-BR", "en-US"]) == .ptBR)
+        precondition(UILanguage.match(["pt-PT"]) == .ptBR)
+        precondition(UILanguage.match(["zh-Hans-CN"]) == .zhHans)
+        precondition(UILanguage.match(["zh-Hant-TW"]) == .zhHans)
+        precondition(UILanguage.match(["fr-FR", "de-DE", "ja-JP"]) == .en)
+        precondition(UILanguage.match(["fr-FR", "es-ES"]) == .es)
+        precondition(UILanguage.match([]) == .en)
+
+        precondition(UILanguage.resolve(setting: "zh-Hans", env: "en", preferred: ["zh-Hans-CN"]) == .en)
+        precondition(UILanguage.resolve(setting: "es", env: "pt-BR", preferred: ["en-US"]) == .ptBR)
+        precondition(UILanguage.resolve(setting: "es", env: nil, preferred: ["en-US"]) == .es)
+        precondition(UILanguage.resolve(setting: "auto", env: nil, preferred: ["pt-BR"]) == .ptBR)
+        precondition(UILanguage.resolve(setting: "invalid-lang", env: nil, preferred: ["es-419"]) == .es)
+        precondition(UILanguage.resolve(setting: "", env: nil, preferred: ["fr-FR"]) == .en)
+
+        // config.json 里写了无效 ui_language 不能让配置失效
+        let configURL = URL(fileURLWithPath: Paths.config)
+        let savedConfig = try Data(contentsOf: configURL)
+        try Data("{\"ui_language\":\"xx-INVALID\"}".utf8).write(to: configURL)
+        precondition(Config.load().valid && UILanguage.setting(Config.load().string("ui_language")) == "auto")
+        try Data("{\"ui_language\":\"\"}".utf8).write(to: configURL)
+        precondition(Config.load().valid)
+        try savedConfig.write(to: configURL)
+
+        // 5. 首次启动写默认译文语言（四种语言）+ 老用户不动
+        let firstRoot = Paths.appSupport + "/first-launch-tests"
+        for (lang, expectedTarget): (UILanguage, String) in [(.en, "en"), (.es, "es"), (.ptBR, "pt"), (.zhHans, "zh-Hans")] {
+            let dir = firstRoot + "/new-\(lang.rawValue)"
+            precondition(Config.initTargetLanguageIfFirstLaunch(in: dir, language: lang))
+            let written = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: dir + "/config.json"))) as! [String: Any]
+            precondition(written["target_language"] as? String == expectedTarget, "\(lang.rawValue) -> \(written)")
+            // 再跑一次不动
+            precondition(!Config.initTargetLanguageIfFirstLaunch(in: dir, language: .en))
+        }
+        // 已有 config.json（即使里面没写 target_language），不动
+        let existingCfgDir = firstRoot + "/has-config"
+        try fm.createDirectory(atPath: existingCfgDir, withIntermediateDirectories: true)
+        let existingBytes = Data("{\"language\":\"en\"}\n".utf8)
+        try existingBytes.write(to: URL(fileURLWithPath: existingCfgDir + "/config.json"))
+        precondition(!Config.initTargetLanguageIfFirstLaunch(in: existingCfgDir, language: .es))
+        let keptExisting = try Data(contentsOf: URL(fileURLWithPath: existingCfgDir + "/config.json"))
+        precondition(keptExisting == existingBytes)
+        // 没有 config.json 但已有会议存档，算老用户，不动
+        let existingArchDir = firstRoot + "/has-archive"
+        try fm.createDirectory(atPath: existingArchDir + "/Archives/旧会议_20250101", withIntermediateDirectories: true)
+        precondition(!Config.initTargetLanguageIfFirstLaunch(in: existingArchDir, language: .en))
+        precondition(!fm.fileExists(atPath: existingArchDir + "/config.json"))
+
+        // 6. 故障提醒在英文界面下照样弹出（不依赖中文字符串判断）
+        let prevEnv = Paths.env("MEETING_UI_LANG")
+        defer {
+            if let prevEnv { setenv("MEETING_UI_LANG", prevEnv, 1) } else { unsetenv("MEETING_UI_LANG") }
+        }
+        setenv("MEETING_UI_LANG", "en", 1)
+        let c = Controller()
+        c.recording = true
+        c.translator = FakeTranslator()
+        c.startedAt = Date().addingTimeInterval(-10)
+        c.language = "en"
+        let s1 = FakeSource(), s2 = FakeSource()
+        var sources = [s1, s2]
+        let router = LiveRouting(language: "en", cloud: { sources.removeFirst() }, local: nil)
+        router.cloudName = "xAI Grok"
+        c.worker = router
+        router.start()
+        s1.ready()
+        c.tick()
+        precondition(c.live.engine == "xAI Grok" && c.live.notice == nil)
+        s1.onExit?(401)
+        c.startedAt = Date().addingTimeInterval(-11)
+        c.tick()
+        precondition(router.hasTrouble && router.keyIssue)
+        precondition(c.live.engine.isEmpty && c.live.notice != nil && c.live.notice!.settings == true)
+        precondition(c.live.notice!.text.contains("xAI Grok") && c.live.notice!.text.contains("Recording continues"))
+        router.connect()
+        s2.ready()
+        c.startedAt = Date().addingTimeInterval(-12)
+        c.tick()
+        precondition(!router.hasTrouble && c.live.engine == "xAI Grok" && c.live.notice == nil)
+        s2.onExit?(1)
+        c.startedAt = Date().addingTimeInterval(-13)
+        c.tick()
+        precondition(router.hasTrouble && !router.keyIssue && c.live.notice != nil && c.live.notice!.settings == false)
+        precondition(c.live.notice!.text.contains("reconnecting"))
+        router.finish()
+        c.recording = false
+
+        // 7. 发言人显示名、复数、服务商名、语言名以及 install_local 结构化输出解析在多语言下正常
+        precondition(LocalInstaller.interpret(output: #"{"state":"running","message":"Preparing Whisper model"}"#, exitCode: nil) == "Preparing Whisper model")
+        precondition(LocalInstaller.interpret(output: #"{"state":"running","message":"Preparing Whisper model"}"#, exitCode: 1) == L("没装成，请重试"))
+        precondition(LocalInstaller.interpret(output: #"{"state":"failed","message":"Not enough disk space"}"#, exitCode: 1) == "Not enough disk space")
+        precondition(LocalInstaller.interpret(output: #"{"state":"done","message":"On-device recognition is installed"}"#, exitCode: 0) == "On-device recognition is installed")
+        precondition(DisplayText.speaker("我") == "Me" && DisplayText.speaker("对方 1") == "Other side 1" && DisplayText.speaker("Marina") == "Marina")
+        precondition(DisplayText.pending("待补：翻译、纪要") == "Pending: Translation, Minutes")
+        precondition(Services.languageName("pt") == "Portuguese" && Services.languageName("auto") == "Auto-detect")
+        precondition(Services.speechProviders.first { $0.id == "whisper" }?.name == "Local Whisper")
+        precondition(Services.chatProviders.first { $0.id == "qwen" }?.name == "Alibaba Cloud Model Studio (Qwen)")
+        precondition(L("{0}的，1 场，{1}…", "Older than 30 days", "3 MB") == "Older than 30 days — 1 meeting (3 MB)…")
+        precondition(L("{0}的，{1} 场，{2}…", "Older than 30 days", 2, "6 MB") == "Older than 30 days — 2 meetings (6 MB)…")
+
+        setenv("MEETING_UI_LANG", "es", 1)
+        precondition(DisplayText.speaker("我") == "Yo" && DisplayText.speaker("对方 2") == "Otra parte 2")
+        precondition(Services.languageName("en") == "Inglés" && Services.speechProviders.first { $0.id == "whisper" }?.name == "Whisper local")
+
+        setenv("MEETING_UI_LANG", "pt-BR", 1)
+        precondition(DisplayText.speaker("我") == "Eu" && DisplayText.speaker("对方 1") == "Outro lado 1")
+        precondition(Services.languageName("en") == "Inglês" && Services.speechProviders.first { $0.id == "whisper" }?.name == "Whisper local")
+
+        // 恢复原语言环境
+        if let prevEnv { setenv("MEETING_UI_LANG", prevEnv, 1) } else { unsetenv("MEETING_UI_LANG") }
+        precondition(L("设置") == "设置")
+        print("PASS localization tables (\(enKeys.count) keys), CJK check, auto matching, first-launch target_language, English trouble alert")
     }
 }
