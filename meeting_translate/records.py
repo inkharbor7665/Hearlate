@@ -72,32 +72,36 @@ def seconds(stamp):
     return float(sum(int(x) * 60**i for i, x in enumerate(reversed(stamp.split(":")))))
 
 
-_LINE = re.compile(r"^\[(\d{1,3}:\d{2}(?::\d{2})?)\] ([^：:]{1,40})(?:：|: )(.*)$")
+_LINE = re.compile(r"^\[(\d{1,3}:\d{2}(?::\d{2})?)\] ([^：]{1,40})：(.*)$")
+_LINE_ALT = re.compile(r"^\[(\d{1,3}:\d{2}(?::\d{2})?)\] (.{1,40}?): (.*)$")  # 中文以外的界面写的
 _DATE_TEXT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 _TRAILING_TIME = re.compile(r"(\d{1,3}:\d{2}(?::\d{2})?)\s*$")
 
 
 def _from_text(folder):
-    """旧存档：全文.txt 第一行是「名称　日期　时长」（或「名称 | 日期 | Duration」），之后每段一行原文、一行缩进的译文。"""
+    """旧存档：全文.txt 第一行是「名称　日期　时长」（或「名称 | 日期 | Duration」），之后每段一行原文、一行缩进的译文。
+
+    两种写法的冒号和缩进不同，按第一行认定是哪种。名字和原话里都可能有另一种冒号，不能逐行猜。
+    """
     lines = (folder / "全文.txt").read_text(encoding="utf-8").splitlines()
     first = lines[0] if lines else ""
     zh_head = first.split("　") if first else []
     alt_head = first.rsplit(" | ", 2) if first else []
+    pattern, indent, warning = _LINE, "　　", r"　　【"
     if len(zh_head) >= 3 and _DATE_TEXT.fullmatch(zh_head[-2]):
         name, date, dur_field = "　".join(zh_head[:-2]), zh_head[-2], zh_head[-1]
     elif len(alt_head) == 3 and _DATE_TEXT.fullmatch(alt_head[1]):
         name, date, dur_field = alt_head[0], alt_head[1], alt_head[2]
+        pattern, indent, warning = _LINE_ALT, "    ", r"    \[.*\]$"
     elif len(zh_head) >= 3:
         name, date, dur_field = "　".join(zh_head[:-2]), zh_head[-2], zh_head[-1]
     else:
         name, date, dur_field = folder.name, "", ""
     paras = []
     for line in lines[1:]:
-        if m := _LINE.match(line):
+        if m := pattern.match(line):
             paras.append({"start": seconds(m[1]), "end": 0.0, "speaker": m[2], "text": m[3], "zh": ""})
-        elif (line.startswith("　　") or line.startswith("    ")) and paras:
-            if line.startswith("　　【") or (line.startswith("    [") and line.endswith("]")):
-                continue
+        elif line.startswith(indent) and paras and not re.match(warning, line):
             paras[-1]["zh"] = line.strip()
     for p, after in zip(paras, [*paras[1:], None], strict=True):
         p["end"] = max(p["start"] + 0.5, after["start"] if after else p["start"] + 5)
