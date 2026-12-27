@@ -26,6 +26,11 @@ def page(meeting, second=None):
         second = t("中文") if dst.startswith("zh") else t("译文")
     src_lang, dst_lang = meeting.get("language", ""), meeting.get("target_language", "")
     summary = []
+    if gaps := records.gap_marks(meeting):
+        summary.append(f"<h2><strong>{html.escape(t('录音缺失'))}</strong></h2>")
+        for gap in gaps:
+            before = max(0, gap["start"] - 2)
+            summary.append(f'<p><button data-sec="{before}">{html.escape(gap["text"])}</button></p>')
     for line in meeting["summary"].splitlines():
         line = line.strip()
         if line.startswith("#"):

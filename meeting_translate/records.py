@@ -8,6 +8,7 @@ import contextlib
 import datetime as dt
 import fcntl
 import json
+import math
 import os
 import re
 import time
@@ -39,10 +40,36 @@ def build(meta, paras, summary, started, duration):
         "template": meta.get("template", "general"),
         "speakers": meta.get("speakers", {}),
         "usage": meta.get("usage", {}),
+        "recording_gaps": meta.get("recording_gaps", {}),
         "summary": summary,
         "notes": meta.get("notes", []),
         "paragraphs": [{k: p[k] for k in KEEP if k in p} for p in paras],
     }
+
+
+def gap_marks(meeting):
+    """保留原始起止秒数，显示时向外取整。缺口可能在录音结束处，不能按音频长度截断。"""
+    tracks = meeting.get("recording_gaps")
+    if not isinstance(tracks, dict) or not tracks:
+        return []
+    marks = []
+    for key, label in (("mic", t("麦克风")), ("system", t("电脑里的声音"))):
+        ranges = tracks.get(key)
+        if not isinstance(ranges, list):
+            continue
+        for pair in ranges:
+            if not isinstance(pair, list) or len(pair) != 2:
+                continue
+            start, end = pair
+            if not all(type(n) in (float, int) and 0 <= n < 10**9 for n in pair) or start >= end:
+                continue
+            text = f"{label}  {quality.fmt_time(start)}–{quality.fmt_time(math.ceil(end))}"
+            marks.append({"start": start, "text": text})
+    return sorted(marks, key=lambda item: item["start"])
+
+
+def gap_lines(meeting):
+    return [f"{t('录音缺失')} · {mark['text']}" for mark in gap_marks(meeting)]
 
 
 def shown(meeting):

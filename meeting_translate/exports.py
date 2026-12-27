@@ -113,6 +113,7 @@ def md(meeting, mode):
         f"- {t('日期：{0}', meeting['date_text'])}",
         f"- {t('时长：{0}', fmt_time(meeting['duration']))}",
     ]
+    head.extend(f"- {line}" for line in records.gap_lines(meeting))
     if meeting.get("engine_note"):
         head.append(f"- {t('整理方式：{0}', meeting['engine_note'])}")
     body = []
@@ -168,6 +169,7 @@ def txt(meeting, mode):
     else:
         out = [f"{title} | {meeting['date_text']} | {t('时长')} {fmt_time(meeting['duration'])}", ""]
         colon, indent = ": ", "    "
+    out[1:1] = records.gap_lines(meeting)
     for p in meeting["paragraphs"]:
         first, *rest = pick(p, mode)
         out.append(f"[{fmt_time(p['start'])}] {i18n.speaker(p['speaker'])}{colon}{first}")

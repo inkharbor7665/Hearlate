@@ -75,6 +75,19 @@ struct MeetingDetail: View {
                 }
             }
             .font(.callout)
+            if let first = meeting.gaps.first {
+                Menu {
+                    ForEach(meeting.gaps.indices, id: \.self) { i in
+                        let gap = meeting.gaps[i]
+                        Button(gap.text) { model.go(max(0, gap.start - 2)) }
+                    }
+                } label: {
+                    let more = meeting.gaps.count > 1 ? "  +\(meeting.gaps.count - 1)" : ""
+                    Label(L("录音缺失") + " · " + first.text + more, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.caution).monospacedDigit()
+                }
+                .menuStyle(.borderlessButton).tint(Theme.caution).fixedSize().help(L("选择缺失时段，从前两秒回听"))
+            }
             ForEach(remarks, id: \.self) { Label($0, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Theme.caution).textSelection(.enabled) }
         }
         .padding(.horizontal, 24).padding(.vertical, 14)

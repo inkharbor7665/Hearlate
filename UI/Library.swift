@@ -106,10 +106,15 @@ struct Meeting {
     let usage: String
     let speakers: [String: String]
     let paragraphs: [Paragraph]
+    let gaps: [(start: Double, text: String)]
 
     init?(_ j: [String: Any]) {
         guard let brief = MeetingBrief(j) else { return nil }
         self.brief = brief
+        gaps = (j["gap_marks"] as? [[String: Any]] ?? []).compactMap {
+            guard let start = $0["start"] as? Double, let text = $0["text"] as? String else { return nil }
+            return (start, text)
+        }
         engine = j["engine_note"] as? String ?? ""
         template = j["template"] as? String ?? "general"
         summary = j["summary"] as? String ?? ""

@@ -111,6 +111,8 @@ final class AlignedWriter: @unchecked Sendable {
     private(set) var failure: Error?        // 现在写不进去的原因
     private(set) var level: Float = 0       // 最近一块的音量，给界面显示
     private(set) var heardAt: Double?       // 最近一次听到声音是第几秒
+    // 按采样位置合并连续缺口。实际收到的静音和静音键不算缺失。
+    private(set) var gaps: [Range<Int64>] = []
     private var retryAt: Int64 = 0
     private var checkpoint: Int64 = 0
     private(set) var closed = false
@@ -152,6 +154,7 @@ final class AlignedWriter: @unchecked Sendable {
         if at <= now + 1 {
             var gap = Int64(at * 16000) - position
             if gap > 800 {   // 断了 50 毫秒以上就补静音
+                markInterruption(until: position + gap)
                 while gap > 0 {
                     let n = min(gap, Int64(Self.block))
                     put([Float](repeating: 0, count: Int(n)))
@@ -164,8 +167,26 @@ final class AlignedWriter: @unchecked Sendable {
         put(samples)
     }
 
+    private func markMissing(until end: Int64) {
+        if let last = gaps.last, position <= last.upperBound {
+            gaps[gaps.count - 1] = last.lowerBound..<max(last.upperBound, end)
+        } else {
+            gaps.append(position..<end)
+        }
+    }
+
+    // 启动设备需要时间，首包等 5 秒。之后只标出至少 1 秒的断流，避免时钟抖动造成误报。
+    private func markInterruption(until end: Int64) {
+        if end - position >= (position == 0 ? 80000 : 16000) { markMissing(until: end) }
+    }
+
+    var gapSeconds: [[Double]] {
+        gaps.map { [Double($0.lowerBound) / 16000, Double($0.upperBound) / 16000] }
+    }
+
     private func put(_ samples: [Float]) {
         if failure == nil || position >= retryAt { save(samples) }
+        if failure != nil { markMissing(until: position + Int64(samples.count)) }
         position += Int64(samples.count)
         onSamples?(samples)
     }
@@ -198,8 +219,11 @@ final class AlignedWriter: @unchecked Sendable {
         try? handle.write(contentsOf: Self.header(dataBytes: UInt32(clamping: written * 2)))
     }
 
-    func close() {
+    func close(endingAt end: UInt64? = nil) {
         guard !closed else { return }
+        if let end {
+            markInterruption(until: Int64((hostSeconds(from: startHost, to: end) * 16000).rounded()))
+        }
         closed = true
         writeHeader()
         try? handle.close()
@@ -453,6 +477,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     var streaming: [Int:String] = [:]
     var draftToken = UUID()
     var pendingMeetings: [String] = []
+    private var unsavedMetadata: [String: [String: Any]] = [:]
     var uiTimer: Timer?
     var liveLog: FileHandle?
     var language = "auto"
@@ -567,8 +592,12 @@ final class Controller: NSObject, NSApplicationDelegate {
         try? FileManager.default.createDirectory(atPath: recordingDir, withIntermediateDirectories: true)
         room = nextRoom
         nextRoom = false
-        writeMeta(["local_audio": Services.speech(config, stage: .final)?.onDevice == true, "name": name, "started": ISO8601DateFormatter().string(from: startedAt), "language": language, "vocabulary": terms.joined(separator: ", ")]
-            .merging(room ? ["source": "room"] : [:]) { $1 })
+        guard writeMeta(["local_audio": Services.speech(config, stage: .final)?.onDevice == true, "name": name, "started": ISO8601DateFormatter().string(from: startedAt), "language": language, "vocabulary": terms.joined(separator: ", ")]
+            .merging(room ? ["source": "room"] : [:]) { $1 }) else {
+            cleanupAfterFailedStart()
+            say(L("没有开始录音"), L("录音文件建不了，请检查磁盘空间和文件夹权限：{0}", Paths.recordings), .problem)
+            return
+        }
         FileManager.default.createFile(atPath: recordingDir + "/live.jsonl", contents: nil)
         liveLog = FileHandle(forWritingAtPath: recordingDir + "/live.jsonl")
 
@@ -699,6 +728,7 @@ final class Controller: NSObject, NSApplicationDelegate {
 
     func stopMeeting() {
         guard recording else { return }
+        let endedAt = mach_absolute_time()
         recording = false
         uiTimer?.invalidate()
         uiTimer = nil
@@ -706,10 +736,15 @@ final class Controller: NSObject, NSApplicationDelegate {
         mic?.stop()
         tap = nil
         mic = nil
-        let heard = writeQueue.sync {
-            systemWriter?.close()
-            micWriter?.close()
-            return systemWriter?.heardAnything ?? false
+        let (heard, gaps) = writeQueue.sync {
+            systemWriter?.close(endingAt: endedAt)
+            micWriter?.close(endingAt: endedAt)
+            var gaps = [String: [[Double]]]()
+            if let sw = systemWriter, !sw.gaps.isEmpty, !room || sw.heardAnything {
+                gaps["system"] = sw.gapSeconds
+            }
+            if let mw = micWriter, !mw.gaps.isEmpty { gaps["mic"] = mw.gapSeconds }
+            return (systemWriter?.heardAnything ?? false, gaps)
         }
         systemWriter = nil
         micWriter = nil
@@ -727,15 +762,39 @@ final class Controller: NSObject, NSApplicationDelegate {
         meta["duration_sec"] = Int(Date().timeIntervalSince(startedAt))
         meta["system_audio_heard"] = heard
         meta["cloud_unavailable"] = offline
-        writeMeta(meta)
+        if !gaps.isEmpty { meta["recording_gaps"] = gaps }
         meetingEnded()
+        guard saveEndMetadata(meta, in: recordingDir) else { return }
         log("meeting stopped duration=\(Int(Date().timeIntervalSince(startedAt)))s heard=\(heard)")
         runFinalize(recordingDir)
     }
 
-    func writeMeta(_ meta: [String: Any]) {
-        if let data = try? JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted]) {
-            try? data.write(to: URL(fileURLWithPath: recordingDir + "/meta.json"), options: .atomic)
+    // 结束时磁盘仍然写不进去，先把缺失时段留在内存里，下次整理这场时再写。
+    func saveEndMetadata(_ meta: [String: Any], in dir: String) -> Bool {
+        guard writeMeta(meta, in: dir) else {
+            unsavedMetadata[dir] = meta
+            if finalizingDir == nil { pendingMeetings.removeAll() }
+            refreshRetryItem()
+            say(L("录音信息未保存"), L("请腾出磁盘空间，在退出前点「重新整理」，以保留录音缺失时段。"), .problem)
+            return false
+        }
+        unsavedMetadata[dir] = nil
+        return true
+    }
+
+    func retryEndMetadata(in dir: String) -> Bool {
+        guard let meta = unsavedMetadata[dir] else { return true }
+        return saveEndMetadata(meta, in: dir)
+    }
+
+    @discardableResult func writeMeta(_ meta: [String: Any], in dir: String? = nil) -> Bool {
+        do {
+            let data = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted])
+            try data.write(to: URL(fileURLWithPath: (dir ?? recordingDir) + "/meta.json"), options: .atomic)
+            return true
+        } catch {
+            log("meeting metadata not saved " + errorCode(error))
+            return false
         }
     }
 
@@ -910,6 +969,7 @@ final class Controller: NSObject, NSApplicationDelegate {
             say(L("录音已保存"), L("上一场整理完，会自动接着整理这一场。"))
             return
         }
+        guard retryEndMetadata(in: dir) else { return }
         guard Config.load().valid else {
             say(L("录音已保存，还没整理"), L("config.json 里有无效的内容，改好之后在菜单里点「重新整理」。"), .problem)
             return
