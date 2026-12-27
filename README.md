@@ -9,7 +9,7 @@ Hearlate displays live translated captions for meetings playing on your computer
 
 **Download 1.3.0** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
 
-> **App interface note:** The macOS interface comes in English, Spanish, Brazilian Portuguese, and Simplified Chinese. It follows your system language, and you can change it in **Settings → General**. Release 1.3.0 and the Windows client are still in Chinese only, as are the screenshots below.
+> **App interface note:** The macOS interface comes in English, Spanish, Brazilian Portuguese, and Simplified Chinese. It follows your system language, and you can change it in **Settings → General**. Release 1.3.0 and the Windows client are still in Chinese only. The macOS screenshots below show the current source, which is newer than release 1.3.0.
 
 ## Try a negotiation in one minute
 
@@ -19,7 +19,7 @@ Open the **[interactive browser demo](https://inkharbor7665.github.io/Hearlate/?
 2. Search for `freight` across both meetings to compare against the initial USD 51,000.00 quote. Clear the search and check **Payment terms** and **Delivery & Tasks**.
 3. Open **Tasks** to verify who committed to sending the contract and confirming freight, then check off completed items.
 
-![Side-by-side business review of two fictional meetings (screenshot of the Chinese interface)](docs/review.png)
+![Side-by-side business review of two fictional meetings](docs/review.png)
 
 ### Reviewing your own meetings
 
@@ -29,15 +29,15 @@ Before a call, you can select a customer glossary: manage glossaries under **Set
 
 ## Live captions and meeting library
 
-![Caption window showing the previous line, current translation, and original text (Chinese interface)](docs/caption-full.png)
+![Caption window showing earlier lines, the current translation, and the original text](docs/caption-full.png)
 
 Compact mode shows only the current translation.
 
-![Compact caption window (Chinese interface)](docs/caption-compact.png)
+![Compact caption window](docs/caption-compact.png)
 
 The main window lists every meeting. Click any green timestamp to play the recording from that moment.
 
-![Main window with meeting list, minutes, speaker talk time, and playback bar (Chinese interface)](docs/main-window.png)
+![Main window with meeting list, minutes, speaker talk time, and playback bar](docs/main-window.png)
 
 **Get consent from participants before recording.** System audio captures sound from every app on your computer. Close unrelated media players and notifications, and use headphones when possible. Hearlate does not bundle API keys, AI models, signing certificates, or sample recordings.
 
@@ -245,7 +245,7 @@ Bug reports, documentation improvements, and pull requests are welcome. Read [CO
 - `bash tests/run.sh` runs offline Swift and Python tests in a macOS desktop session (requires only Xcode Command Line Tools; downloads the release Python runtime if no Python with NumPy is available). Tests use a temporary data dir, temporary Keychain, synthetic audio, and local mock servers.
 - `./package.sh` builds the macOS DMG into `dist/`.
 - Pushing a `v*` tag triggers automated builds for the macOS DMG, Windows installer, offline demo ZIP, and `SHA256SUMS.txt` as a draft release.
-- `bash tests/preview.sh` renders fictional UI previews to a temporary folder (used to generate the macOS screenshots in `docs/`).
+- `bash tests/preview.sh` renders fictional UI previews to a temporary folder (used to generate the macOS screenshots in `docs/`). Pass `es`, `pt-BR`, or `zh-Hans` to render another interface language.
 - In `windows/`, run `npm ci` then `npm test` (UI tests require Google Chrome; Electron tests require a desktop session). Run `npm run dist` to package the Windows installer.
 - If Ruff is installed, run `ruff check .` and `ruff format --check .`.
 

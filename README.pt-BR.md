@@ -9,7 +9,7 @@ O Hearlate exibe legendas traduzidas em tempo real para reuniões reproduzidas n
 
 **Baixar 1.3.0** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
 
-> **Nota sobre a interface:** A interface do macOS está disponível em inglês, espanhol, português do Brasil e chinês simplificado. Ela segue o idioma do sistema e pode ser trocada em **Ajustes → Geral**. A versão 1.3.0 e o cliente Windows ainda estão só em chinês, assim como as capturas abaixo.
+> **Nota sobre a interface:** A interface do macOS está disponível em inglês, espanhol, português do Brasil e chinês simplificado. Ela segue o idioma do sistema e pode ser trocada em **Ajustes → Geral**. A versão 1.3.0 e o cliente Windows ainda estão só em chinês. As capturas do macOS abaixo mostram, em inglês, o código atual, mais recente que a versão 1.3.0.
 
 ## Teste uma negociação em um minuto
 
@@ -19,7 +19,7 @@ Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.i
 2. Busque por `frete` nas duas reuniões para comparar com a oferta inicial de USD 51.000,00. Limpe a busca e confira **Pagamento** e **Entrega e tarefas**.
 3. Abra **Tarefas** para verificar quem se comprometeu a enviar o contrato e confirmar o frete, e marque os itens concluídos.
 
-![Revisão comercial lado a lado de duas reuniões fictícias (captura da interface em chinês)](docs/review.png)
+![Revisão comercial lado a lado de duas reuniões fictícias (interface em inglês)](docs/review.png)
 
 ### Revisar suas próprias reuniões
 
@@ -29,15 +29,15 @@ Antes de uma reunião, você pode selecionar um glossário de cliente: gerencie 
 
 ## Legendas em tempo real e biblioteca de reuniões
 
-![Janela de legendas com a fala anterior, tradução atual e texto original (interface em chinês)](docs/caption-full.png)
+![Janela de legendas com as falas anteriores, a tradução atual e o texto original (interface em inglês)](docs/caption-full.png)
 
 O modo compacto exibe apenas a tradução atual.
 
-![Janela compacta de legendas (interface em chinês)](docs/caption-compact.png)
+![Janela compacta de legendas (interface em inglês)](docs/caption-compact.png)
 
 A janela principal lista todas as reuniões. Clique em qualquer horário em verde para reproduzir a gravação a partir daquele momento.
 
-![Janela principal com lista de reuniões, ata, tempo de fala e barra de reprodução (interface em chinês)](docs/main-window.png)
+![Janela principal com lista de reuniões, ata, tempo de fala e barra de reprodução (interface em inglês)](docs/main-window.png)
 
 **Peça consentimento aos participantes antes de gravar.** O áudio do sistema captura o som de todos os aplicativos do computador. Feche players e notificações desnecessárias e use fones de ouvido sempre que possível. O Hearlate não inclui chaves de API, modelos, certificados de assinatura nem gravações de exemplo.
 
@@ -245,7 +245,7 @@ Relatos de bugs, melhorias de documentação e pull requests são bem-vindos. Le
 - `bash tests/run.sh` roda testes offline de Swift e Python em uma sessão desktop do macOS (requer apenas Xcode Command Line Tools; usa pasta de dados temporária, Keychain temporário, áudio sintético e servidores simulados).
 - `./package.sh` gera o DMG do macOS em `dist/`.
 - Ao enviar uma tag `v*`, o CI compila automaticamente o DMG do macOS, instalador Windows, ZIP de demonstração e `SHA256SUMS.txt` em um rascunho de release.
-- `bash tests/preview.sh` gera prévias fictícias em pasta temporária (usadas para as capturas de macOS em `docs/`).
+- `bash tests/preview.sh` gera prévias fictícias em pasta temporária (usadas para as capturas de macOS em `docs/`). Acrescente `es`, `pt-BR` ou `zh-Hans` para gerar outro idioma da interface.
 - Em `windows/`, execute `npm ci` e depois `npm test` (testes de interface requerem Google Chrome; testes Electron requerem sessão desktop). `npm run dist` gera o instalador Windows.
 - Com Ruff instalado, execute `ruff check .` e `ruff format --check .`.
 

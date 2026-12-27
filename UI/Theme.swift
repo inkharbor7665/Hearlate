@@ -50,7 +50,18 @@ func spokenDuration(_ seconds: Double) -> String {
 // MARK: - 数字高亮
 
 enum Highlights {
-    static let pattern = try! NSRegularExpression(pattern: #"(?i)(?:R\$|US\$|USD|BRL|CNY|¥|\$|￥)?\s*\d+(?:[.,:/\-]\d+)*(?:\s*(?:%|％|吨|千克|公斤|毫克|克|万元|元|美元|雷亚尔|年|个月|月|日|天|小时|分钟|点|万|kg|mg|g/t|ppm|FTU|USD|BRL|t\b))?"#)
+    static let pattern: NSRegularExpression = {
+        // 「May」也是「可以」的意思，只认大写开头
+        let month = "(?:January|February|March|April|(?-i:May)|June|July|August|September|October|November|December"
+            + "|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre"
+            + "|janeiro|fevereiro|março|maio|junho|julho|setembro|outubro|novembro|dezembro)"
+        let words = "tons?|tonnes?|toneladas?|kilos?|pounds?|lbs?|kg|mg|g/t|ppm|FTU|t|USD|EUR|GBP|BRL|CNY|MXN|dollars?|dólares|euros?|reais|percent"
+            + "|days?|días?|dias?|weeks?|semanas?|months?|mes|mês|meses|years?|años?|anos?|hours?|horas?|hrs?|h|minutes?|minutos?|mins?|am|pm"
+        let chinese = "吨|千克|公斤|毫克|克|万元|元|美元|雷亚尔|年|个月|月|日|天|小时|分钟|点|万"
+        let units = "%|％|\(chinese)|[ap]\\.\\s?m\\.|(?:\(words))\\b"
+        return try! NSRegularExpression(pattern: "(?i)(?:\\b\(month)\\s+)?(?:R\\$|US\\$|USD|EUR|GBP|BRL|CNY|MXN|¥|\\$|￥|€|£)?\\s*\\d+(?:[.,:/\\-]\\d+)*"
+            + "(?:\\s+(?:de\\s+)?\(month)\\b|\\s*(?:\(units)))?")
+    }()
 
     /// 金额、日期、数量的位置，不含前面的空格。
     static func ranges(_ text: String) -> [NSRange] {

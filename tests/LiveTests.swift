@@ -316,6 +316,11 @@ final class FakeTranslator: Translating {
         precondition(marked("R$ 12,50/吨 10%") == ["R$ 12,50", "10%"])
         precondition(marked("定在 3 月 15 日，共 12 吨") == ["3 月 15 日", "12 吨"])
         precondition(marked("周五上午 10 点") == ["10 点"] && marked("没有数字").isEmpty)
+        precondition(marked("12 tons on March 15, 6% and USD 48,500") == ["12 tons", "March 15", "6%", "USD 48,500"])
+        precondition(marked("Friday at 10 a.m., you may 3 times") == ["10 a.m.", "3"])
+        precondition(marked("12 toneladas el 15 de marzo, 48.500 USD") == ["12 toneladas", "15 de marzo", "48.500 USD"])
+        precondition(marked("20 toneladas até 30 de março, às 10h") == ["20 toneladas", "30 de março", "10h"])
+        precondition(marked("1 mesa, 3 modelos, 20 more tons") == ["1", "3", "20"])
         precondition(String(Highlights.text("运费 6%", find:"运费").characters) == "运费 6%")
 
         // 清单和 Python 共用，界面里不能缺名字
@@ -701,7 +706,7 @@ final class FakeTranslator: Translating {
         // - UI/MainWindow.swift / UI/MeetingDetail.swift: 存档里的「待补」标记判断（显示时走 DisplayText.pending）
         // - UI/Review.swift: 存档文件名「/录音.m4a」
         // - UI/SettingsView.swift: SettingsModel.Pane rawValue（显示时走 .title）
-        // - UI/Theme.swift: 存档发言人「我」的颜色判断；数字高亮正则单位和日期连接词「年月」
+        // - UI/Theme.swift: 存档发言人「我」的颜色判断；数字高亮认的中文单位和日期连接词「年月」
         // - UI/Todos.swift: PushService.name 与 push.py 对齐的规范名（显示时走 .displayName）
         let rawWhitelist: [String: Set<String>] = [
             "Configuration.swift": ["/录制中"],
@@ -715,7 +720,7 @@ final class FakeTranslator: Translating {
             "UI/MeetingDetail.swift": ["待补"],
             "UI/Review.swift": ["/录音.m4a"],
             "UI/SettingsView.swift": ["服务", "字幕", "词库", "发到群里", "通用"],
-            "UI/Theme.swift": ["我", #"(?i)(?:R\$|US\$|USD|BRL|CNY|¥|\$|￥)?\s*\d+(?:[.,:/\-]\d+)*(?:\s*(?:%|％|吨|千克|公斤|毫克|克|万元|元|美元|雷亚尔|年|个月|月|日|天|小时|分钟|点|万|kg|mg|g/t|ppm|FTU|USD|BRL|t\b))?"#, "年月"],
+            "UI/Theme.swift": ["我", "吨|千克|公斤|毫克|克|万元|元|美元|雷亚尔|年|个月|月|日|天|小时|分钟|点|万", "年月"],
             "UI/Todos.swift": ["飞书", "钉钉", "企业微信", "自定义地址"],
         ]
 

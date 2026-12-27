@@ -9,7 +9,7 @@ Hearlate muestra subtítulos traducidos en vivo de las reuniones que se reproduc
 
 **Descargar 1.3.0** · [Demostración interactiva](https://inkharbor7665.github.io/Hearlate/?lang=es) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [ZIP de demostración sin conexión](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
 
-> **Nota sobre la interfaz:** La interfaz de macOS está disponible en inglés, español, portugués de Brasil y chino simplificado. Sigue el idioma del sistema y puedes cambiarla en **Ajustes → General**. La versión 1.3.0 y el cliente de Windows siguen solo en chino, igual que las capturas de abajo.
+> **Nota sobre la interfaz:** La interfaz de macOS está disponible en inglés, español, portugués de Brasil y chino simplificado. Sigue el idioma del sistema y puedes cambiarla en **Ajustes → General**. La versión 1.3.0 y el cliente de Windows siguen solo en chino. Las capturas de macOS de abajo muestran, en inglés, el código actual, más reciente que la versión 1.3.0.
 
 ## Prueba una negociación en un minuto
 
@@ -19,7 +19,7 @@ Abre la **[demostración interactiva en el navegador](https://inkharbor7665.gith
 2. Busca `flete` en ambas reuniones para comparar con la oferta inicial de USD 51.000,00. Borra la búsqueda y revisa **Condiciones de pago** y **Entrega y tareas**.
 3. Abre **Tareas** para comprobar quién se comprometió a enviar el contrato y a confirmar el flete, y marca las tareas completadas.
 
-![Revisión comercial comparada de dos reuniones ficticias (captura de la interfaz en chino)](docs/review.png)
+![Revisión comercial comparada de dos reuniones ficticias (interfaz en inglés)](docs/review.png)
 
 ### Revisar tus propias reuniones
 
@@ -29,15 +29,15 @@ Antes de una reunión puedes elegir un glosario de cliente: gestiónalos en **Aj
 
 ## Subtítulos en vivo y biblioteca de reuniones
 
-![Ventana de subtítulos con la línea anterior, la traducción actual y el texto original (interfaz en chino)](docs/caption-full.png)
+![Ventana de subtítulos con las líneas anteriores, la traducción actual y el texto original (interfaz en inglés)](docs/caption-full.png)
 
 El modo compacto muestra únicamente la traducción actual.
 
-![Ventana de subtítulos compacta (interfaz en chino)](docs/caption-compact.png)
+![Ventana de subtítulos compacta (interfaz en inglés)](docs/caption-compact.png)
 
 La ventana principal lista todas tus reuniones. Haz clic en cualquier marca de tiempo verde para reproducir la grabación desde ese instante.
 
-![Ventana principal con lista de reuniones, acta, tiempo de intervención y barra de reproducción (interfaz en chino)](docs/main-window.png)
+![Ventana principal con lista de reuniones, acta, tiempo de intervención y barra de reproducción (interfaz en inglés)](docs/main-window.png)
 
 **Obtén el consentimiento de los participantes antes de grabar.** El audio del sistema incluye el sonido de todas las aplicaciones en tu equipo. Cierra reproductores y notificaciones innecesarias, y usa auriculares siempre que sea posible. Hearlate no incluye claves de API, modelos, certificados de firma ni grabaciones de ejemplo.
 
@@ -245,7 +245,7 @@ Se agradecen informes de fallos, mejoras de documentación y pull requests. Cons
 - `bash tests/run.sh` ejecuta pruebas sin conexión de Swift y Python en una sesión de escritorio de macOS (solo requiere Xcode Command Line Tools; usa directorio de datos temporal, Llavero temporal, audio sintético y servidores simulados).
 - `./package.sh` genera el DMG de macOS en `dist/`.
 - Al subir una etiqueta `v*`, CI compila automáticamente el DMG de macOS, el instalador de Windows, el ZIP de demostración y `SHA256SUMS.txt` como borrador de release.
-- `bash tests/preview.sh` genera vistas previas ficticias en una carpeta temporal (usadas para las capturas de macOS en `docs/`).
+- `bash tests/preview.sh` genera vistas previas ficticias en una carpeta temporal (usadas para las capturas de macOS en `docs/`). Añade `es`, `pt-BR` o `zh-Hans` para generar otro idioma de interfaz.
 - En `windows/`, ejecuta `npm ci` y luego `npm test` (requiere Google Chrome para las pruebas de interfaz y sesión de escritorio para Electron). `npm run dist` empaqueta el instalador de Windows.
 - Con Ruff instalado, ejecuta `ruff check .` y `ruff format --check .`.
 
