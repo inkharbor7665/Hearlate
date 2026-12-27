@@ -44,7 +44,7 @@ jobs:
         run: |
           app="$(./build.sh --with-runtime)"
           python="$app/Contents/Resources/python/bin/python3.12"
-          env -i HOME="$HOME" PATH=/usr/bin:/bin MEETING_HOME="$RUNNER_TEMP/home" MEETING_KEEP_RAW=1 \
+          env -i HOME="$HOME" PATH=/usr/bin:/bin MEETING_HOME="$RUNNER_TEMP/home" MEETING_KEEP_RAW=1 MEETING_UI_LANG=en HF_HUB_OFFLINE=1 \
             "$python" -IB -m unittest discover -s tests -k test_on_this_mac -k test_only_abandoned_folders_are_cleared
           codesign --verify --strict --verbose=2 "$app"
 

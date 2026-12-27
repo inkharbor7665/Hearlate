@@ -66,6 +66,7 @@ class Case(unittest.TestCase):
         self.addCleanup(self.server.close)
         keys = {"OPENAI_API_KEY": "test-key", "DEEPSEEK_API_KEY": "test-key"}
         env = {**keys, "MEETING_HOME": str(self.home), "MEETING_OUTPUT_DIR": "", "MEETING_LOG_DIR": ""}
+        env["MEETING_UI_LANG"] = "zh-Hans"  # 这些断言使用中文文案，其他语言由 test_i18n 覆盖
         for patcher in (patch.dict(os.environ, env), patch.object(cloud.time, "sleep", Mock())):
             patcher.start()
             self.addCleanup(patcher.stop)

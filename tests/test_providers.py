@@ -32,7 +32,7 @@ class Case(unittest.TestCase):
         self.server = FakeServer()
         self.addCleanup(self.server.close)
         for patcher in (
-            patch.dict(os.environ, {**KEYS, "MEETING_HOME": home.name}),
+            patch.dict(os.environ, {**KEYS, "MEETING_HOME": home.name, "MEETING_UI_LANG": "zh-Hans"}),
             patch.object(cloud.time, "sleep", Mock()),
         ):
             patcher.start()

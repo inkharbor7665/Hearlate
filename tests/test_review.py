@@ -42,6 +42,7 @@ class ReviewTests(unittest.TestCase):
                     quality.warnings(row(0, 1, case["source"], case["incorrect"]), src_lang, dst_lang)
                 )
 
+    @patch.dict(os.environ, MEETING_UI_LANG="zh-Hans")
     def test_single_language_exports(self):
         data = meeting(
             row(0, 2, "private", "译文"),

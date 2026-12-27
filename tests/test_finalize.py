@@ -74,6 +74,7 @@ class TestMeeting(unittest.TestCase):
             patch.dict(
                 os.environ,
                 MEETING_HOME=str(root),
+                MEETING_UI_LANG="zh-Hans",
                 MEETING_KEEP_RAW="1",
                 MEETING_OUTPUT_DIR=str(self.out),
             ),
@@ -300,6 +301,7 @@ class TestCloudPieces(unittest.TestCase):
             return r
 
         for patcher in [
+            patch.dict(os.environ, MEETING_UI_LANG="zh-Hans"),
             patch.object(speech, "transcribe", net),
             patch.object(local, "installed", lambda: self.has_local),
             patch.object(pcm, "speech_regions", lambda a: [(0.0, 1.0), (1.0, 3.0), (3.0, 6.0)]),
