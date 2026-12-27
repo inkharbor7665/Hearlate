@@ -16,9 +16,13 @@ final class FakeSource: CaptionSource {
 
 final class FakeTranslator: Translating {
     var glossary = ""
+    var holdFirst: AsyncStream<Void>?
     func translate(_ source:String, context:[String], onPartial:@escaping (String)->Void) async throws -> String {
         onPartial("流式"+source)
-        try await Task.sleep(nanoseconds:source == "1" ? 300_000_000 : 40_000_000)
+        if source == "1", let holdFirst {
+            for await _ in holdFirst { break }
+        }
+        try Task.checkCancellation()
         if source == "3" { throw URLError(.timedOut) }
         return "译"+source
     }
@@ -204,22 +208,36 @@ final class FakeTranslator: Translating {
         c.resetCaptions()
         NSStatusBar.system.removeStatusItem(c.statusItem)
         print("PASS menu structure and actions")
-        c.translator = FakeTranslator()
+        // 明确扣住第一句，让其余译文先返回。机器负载只影响等待时间，不影响顺序。
+        let gate = AsyncStream<Void>.makeStream()
+        let translator = FakeTranslator()
+        translator.holdFirst = gate.stream
+        c.translator = translator
         c.recording = true
         for i in 1...4 { c.handle(["t":"final","uid":i,"text":String(i)]) }
         precondition(c.finalTasks.count == 2)
-        try await Task.sleep(nanoseconds:150_000_000)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while c.pendingResults[1] == nil || c.live.rows.first?.text != "流式1" {
+            precondition(ContinuousClock.now < deadline, "Timed out waiting for the out-of-order result")
+            try await Task.sleep(for: .milliseconds(10))
+        }
         precondition(c.nextCommit == 0 && c.pendingResults[1] == "译2")
-        precondition(c.live.rows.map(\.text) == ["流式1","译2","3","流式4"] || c.live.rows.first?.text == "流式1")
+        precondition(c.live.rows.first?.text == "流式1")
         precondition(c.live.rows.map(\.id) == [0,1,2,3])
-        try await Task.sleep(nanoseconds:400_000_000)
+        gate.continuation.finish()
+        let completion = ContinuousClock.now + .seconds(10)
+        while c.nextCommit < 4 {
+            precondition(ContinuousClock.now < completion, "Timed out committing the four lines")
+            try await Task.sleep(for: .milliseconds(10))
+        }
         precondition(c.finals.map{$0.zh ?? "missing"} == ["译1","译2","","译4"])
         precondition(c.live.rows.map(\.kind) == [.done,.done,.untranslated,.done] && c.live.rows[2].text == "3")
         c.handle(["t":"partial","uid":5,"text":"草稿未完成"])
         c.handle(["t":"drop","uid":5])
         c.handle(["t":"final","uid":6,"text":"1"])
+        let cancelled = Array(c.finalTasks.values)
         c.resetCaptions()
-        try await Task.sleep(nanoseconds:350_000_000)
+        for task in cancelled { await task.value }
         precondition(c.finals.isEmpty && c.nextCommit == 0 && c.partialZh.isEmpty)
         c.recording = false
         print("PASS routing, replay, timestamps, glossary, streaming, ordering, cancellation, caption rows")
