@@ -7,9 +7,9 @@
 
 Hearlate displays live translated captions for meetings playing on your computer and turns each call into a timestamped bilingual transcript, minutes, and interactive review page afterwards. It is built for anyone who needs to follow and verify meetings held in another language. Both the macOS menu bar app and the standalone [Windows client](windows/) record system audio directly, so no bot joins the call.
 
-**Download 1.3.0** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
+**Download 1.4.0** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/Hearlate-1.4.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/Hearlate-1.4.0-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/Hearlate-1.4.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/SHA256SUMS.txt)
 
-> **App interface note:** The macOS interface comes in English, Spanish, Brazilian Portuguese, and Simplified Chinese. It follows your system language, and you can change it in **Settings → General**. Release 1.3.0 and the Windows client are still in Chinese only. The macOS screenshots below show the current source, which is newer than release 1.3.0.
+> **App interface note:** The macOS interface comes in English, Spanish, Brazilian Portuguese, and Simplified Chinese. It follows your system language, and you can change it in **Settings → General**. The Windows app interface is available in Chinese only.
 
 ## Try a negotiation in one minute
 
@@ -112,6 +112,7 @@ When Zoom, Teams, or other meeting apps start using your microphone, Hearlate as
 
 ### After the meeting
 
+- **Missing audio** — The Mac app lists interruptions by track. Choose an interval to play from two seconds before it. A gap marks audio that was unavailable or could not be saved. Resuming recording does not recover it.
 - **Read and listen:** Minutes highlight numbers, amounts, and dates. Your notes, bookmarks, and speaker talk times appear on the same page. Split long calls into topic chapters to jump by section.
 - **Action items:** Open tasks across all meetings appear in one checklist. Check them off or send them to Apple Reminders.
 - **Search and Q&A:** Search across all meetings or ask questions about one meeting or your whole archive, with timestamped citations. Check **Pre-meeting brief** before a follow-up call.
@@ -223,7 +224,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Windows client main screen (Chinese interface)">
 
-Download and run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe). It installs to your user directory and bundles Electron, so Node.js is not needed. Because the installer is unsigned, Windows may display an unknown publisher prompt—verify the download source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt).
+Download and run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/Hearlate-1.4.0-Windows-x64.exe). It installs to your user directory and bundles Electron, so Node.js is not needed. Because the installer is unsigned, Windows may display an unknown publisher prompt—verify the download source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/SHA256SUMS.txt).
 
 To run from source, you need Node.js 22 and npm. From the project root in PowerShell:
 

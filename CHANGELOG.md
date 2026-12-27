@@ -4,17 +4,34 @@
 
 ## 未发布
 
-- Mac 会后标出麦克风和电脑声音缺失的时段。点开「录音缺失」可从中断前两秒回听。Word、全文、Markdown 和回听网页也标明这些时段。重新识别后保留标记。
+## 1.4.0（2026-12-27）
+
+### English
+
+Hearlate for Mac now follows your system language. Choose English, Spanish, Brazilian Portuguese or Simplified Chinese under **Settings → General**. [Try the interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) without an account, API key or recording permissions.
+
+- See warnings for a disconnected microphone or a full disk. Recording resumes when possible. **Missing audio** lists gaps by track and lets you listen from two seconds before each gap. Audio lost during an interruption cannot be recovered.
+- Review dates, units and prices across languages. The checks now recognize more decimal and thousands separators. Always confirm important terms against the original audio.
+- Scroll long meeting lists without covering the import button. Older text archives retain colons in speaker names.
+
+**Installation** — Download the DMG for Apple Silicon (macOS 14.4+) or the Windows x64 installer. The Windows desktop interface remains in Chinese. The Mac app is not notarized and the Windows installer is unsigned. See the [installation guide](https://github.com/inkharbor7665/Hearlate/blob/v1.4.0/README.md#install-on-macos) and verify downloads against `SHA256SUMS.txt`.
+
+[Español](https://github.com/inkharbor7665/Hearlate/blob/v1.4.0/README.es.md) · [Português (BR)](https://github.com/inkharbor7665/Hearlate/blob/v1.4.0/README.pt-BR.md) · [简体中文](https://github.com/inkharbor7665/Hearlate/blob/v1.4.0/README.zh-CN.md)
+
+### 简体中文
+
+Mac 版适用于 Apple 芯片和 macOS 14.4 以上版本，尚未做 Apple 公证。Windows x64 安装包未签名，客户端界面仍为中文。请核对 `SHA256SUMS.txt` 后安装。可先用四语离线示例体验，无需密钥或录音权限。
+
+- Mac 会后标出麦克风和电脑声音缺失的时段。点开「录音缺失」可从中断前两秒回听。Word、全文、Markdown 和回听网页也标明这些时段。重新识别后保留标记。中断时丢失的声音无法恢复。
 - 长会议列表和搜索结果可以滚动到最后一行，「导入录音」和设置按钮固定在下方。
 - 修复旧版纯文本存档中发言人名字带半角冒号时丢行或读错名字的问题。
-
 - 示例页支持英语、西班牙语、葡萄牙语和中文四种界面，对话原文可选英、西、葡，默认语言跟随系统或浏览器。
 - Mac 应用界面支持英语、西班牙语、巴西葡萄牙语和简体中文，默认跟随系统，可在「设置 → 通用」里换。第一次使用时，译文语言跟界面语言一致；以前用过的不变。
 - 整理进度、报错、Word 纪要、会议回听页、各种导出和 MCP 返回的文字，也跟随界面语言。会议文件夹里的文件名仍是中文。
-- 数字核对认得英语、西语、葡语之间不同的千位写法（`48,500` 和 `48.500`），也认得单独的 `$`，不再把翻译正确的金额标成待核实。
+- 数字核对认得英语、西语、葡语之间不同的千位写法（`48,500` 和 `48.500`），也认得单独的 `$`，减少金额误报。分隔符有歧义时仍需回听确认。
 - 项目首页改为英文，新增西班牙语、葡萄牙语说明，中文说明移到 `README.zh-CN.md`。首页截图换成英文界面。
 - 字幕和纪要里的数字，英语、西语、葡语也会连单位和月份一起标出，比如 `12 tons`、`March 15`、`15 de marzo`。
-- 新增 GitHub Pages 在线体验部署流程；补充开源行为准则（`CODE_OF_CONDUCT.md`）。
+- 新增 GitHub Pages 在线体验部署流程。补充开源行为准则（`CODE_OF_CONDUCT.md`）。
 - Mac 录音时磁盘写满，应用不再直接退出。字幕照常显示，腾出空间后接着录，没存下来的那段补成静音，后面的时间不会错位。空间不足 500 MB 时会提前提醒。
 - Mac 开会时麦克风没接上、中途断开或一直没声音，字幕窗会提醒，并自动重连。以前只记在日志里，换耳机后可能一直没录上自己的声音。
 

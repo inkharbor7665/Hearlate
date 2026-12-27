@@ -7,9 +7,9 @@
 
 O Hearlate exibe legendas traduzidas em tempo real para reuniões reproduzidas no computador e gera, ao final, uma transcrição bilíngue com horários, ata e página interativa de revisão. Foi feito para quem precisa acompanhar e conferir reuniões em outro idioma. Tanto o aplicativo de barra de menus do macOS quanto o [cliente independente para Windows](windows/) capturam o áudio do sistema diretamente, sem colocar nenhum bot na chamada.
 
-**Baixar 1.3.0** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
+**Baixar 1.4.0** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/Hearlate-1.4.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/Hearlate-1.4.0-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/Hearlate-1.4.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/SHA256SUMS.txt)
 
-> **Nota sobre a interface:** A interface do macOS está disponível em inglês, espanhol, português do Brasil e chinês simplificado. Ela segue o idioma do sistema e pode ser trocada em **Ajustes → Geral**. A versão 1.3.0 e o cliente Windows ainda estão só em chinês. As capturas do macOS abaixo mostram, em inglês, o código atual, mais recente que a versão 1.3.0.
+> **Nota sobre a interface:** A interface do macOS está disponível em inglês, espanhol, português do Brasil e chinês simplificado. Ela segue o idioma do sistema e pode ser trocada em **Ajustes → Geral**. A interface do aplicativo para Windows continua disponível apenas em chinês.
 
 ## Teste uma negociação em um minuto
 
@@ -112,6 +112,7 @@ Quando Zoom, Teams ou outros apps de reunião ativam o microfone, o Hearlate per
 
 ### Depois da reunião
 
+- **Áudio ausente** — No Mac, as interrupções são indicadas por faixa. Escolha um intervalo para ouvir a partir de dois segundos antes. Retomar a gravação não recupera o áudio perdido.
 - **Ler e ouvir:** A ata destaca números, valores e datas. Suas notas, marcações e o tempo de fala de cada pessoa ficam na mesma página. Reuniões longas podem ser divididas em tópicos para navegar por capítulo.
 - **Tarefas:** As pendências de todas as reuniões ficam reunidas em uma única lista; marque o que concluiu ou envie para o Lembretes da Apple.
 - **Buscar e perguntar:** Pesquise em todas as reuniões ou faça perguntas sobre uma ou várias reuniões, com citações de horário. Confira **Resumo pré-reunião** antes de uma nova conversa.
@@ -223,7 +224,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Tela principal no Windows (interface em chinês)">
 
-Baixe e execute o [instalador Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe). Ele instala no diretório do usuário e já inclui Electron, dispensando Node.js. Como o instalador não é assinado, o Windows pode avisar sobre editor desconhecido — confira a origem e o [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt).
+Baixe e execute o [instalador Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/Hearlate-1.4.0-Windows-x64.exe). Ele instala no diretório do usuário e já inclui Electron, dispensando Node.js. Como o instalador não é assinado, o Windows pode avisar sobre editor desconhecido — confira a origem e o [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.4.0/SHA256SUMS.txt).
 
 Para rodar a partir do código-fonte, você precisa de Node.js 22 e npm. No PowerShell, a partir da raiz do projeto:
 
