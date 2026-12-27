@@ -35,12 +35,14 @@ struct MainView: View {
     // MARK: 左边
 
     private var sidebar: some View {
-        List(selection: $library.page) {
-            if library.query.isEmpty { meetings } else { results }
-        }
-        .listStyle(.sidebar)
-        .searchable(text: $library.query, placement: .sidebar, prompt: L("搜索全部会议"))
-        .safeAreaInset(edge: .bottom) {
+        // 工具栏占用独立高度，列表和搜索结果只能滚到分隔线处。
+        VStack(spacing: 0) {
+            List(selection: $library.page) {
+                if library.query.isEmpty { meetings } else { results }
+            }
+            .listStyle(.sidebar)
+            .searchable(text: $library.query, placement: .sidebar, prompt: L("搜索全部会议"))
+            Divider()
             HStack {
                 Button(action: library.chooseImport) { Label(L("导入录音…"), systemImage: "square.and.arrow.down") }
                     .disabled(library.job != nil).help(L("也可以把录音或视频直接拖进来"))
@@ -48,6 +50,7 @@ struct MainView: View {
                 Button(action: actions.settings) { Image(systemName: "gearshape") }.help(L("设置")).accessibilityLabel(L("设置"))
             }
             .buttonStyle(.borderless).padding(.horizontal, 14).padding(.vertical, 10)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
