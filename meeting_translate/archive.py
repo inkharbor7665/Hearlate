@@ -105,6 +105,9 @@ def write_documents(meeting, folder, formats=()):
     note_shown = i18n.note_display(meta.get("note", ""))
     if note_shown:
         info += "<br>" + html.escape(note_shown)
+    gap_lines = records.gap_lines(view)
+    for line in gap_lines:
+        info += "<br>" + html.escape(line)
 
     # 纪要。生成 Word 要靠系统工具，一份约半秒，两份同时做
     words = []
@@ -158,6 +161,8 @@ def write_documents(meeting, folder, formats=()):
             f.write(f"{title} | {meta['date_text']} | {t('时长')} {fmt_time(duration)}\n")
         if note_shown:
             f.write(note_shown + "\n")
+        for line in gap_lines:
+            f.write(line + "\n")
         f.write("\n")
         for p in paras:
             who = i18n.speaker(p["speaker"])

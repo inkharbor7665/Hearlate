@@ -222,6 +222,38 @@ class TestLibrary(Case):
             [(3.0, "对方", "你好"), (60.0, "我", "好")],
         )
 
+    def test_recording_gaps_in_archive_and_review(self):
+        folder = self.home / "Archives" / "test"
+        meta = {
+            "date_text": "2026-01-01 09:00",
+            "recording_gaps": {"mic": [[64, 65.1]], "system": [[6, 9], [8, 7], [None, 1]]},
+        }
+        meeting = records.build(meta, PARAS, "## Summary", dt.datetime.now(), 65)
+        self.assertEqual(records.gap_marks({}), [])
+        self.assertEqual(records.gap_marks({"recording_gaps": {"mic": "bad"}}), [])
+        for lang, title, mic in [
+            ("zh-Hans", "录音缺失", "麦克风"),
+            ("en", "Missing audio", "Microphone"),
+            ("pt-BR", "Áudio ausente", "Microfone"),
+            ("es", "Audio faltante", "Micrófono"),
+        ]:
+            with self.subTest(lang=lang), patch.dict(os.environ, MEETING_UI_LANG=lang):
+                with patch.object(archive, "to_docx") as doc:
+                    archive.write_documents(meeting, folder, ("md", "txt"))
+                self.assertEqual(doc.call_count, 2)
+                marks = library.show(folder)["gap_marks"]
+                self.assertEqual([m["start"] for m in marks], [6, 64])
+                self.assertEqual(marks[1]["text"], f"{mic}  01:04–01:06")
+                page = (folder / "会议回听.html").read_text(encoding="utf-8")
+                self.assertIn('data-sec="4"', page)
+                self.assertIn('data-sec="62"', page)
+                docs = [call.args[0] for call in doc.call_args_list]
+                files = ["全文.txt", "双语全文.txt", "会议记录.md"]
+                for text in docs + [page] + [(folder / f).read_text(encoding="utf-8") for f in files]:
+                    self.assertIn(title, text)
+                    self.assertIn("01:04–01:06", text)
+                    self.assertIn("00:06–00:09", text)
+
     def test_archive_text_with_the_other_kind_of_colon(self):
         """名字和原话里可以有另一种冒号，按第一行认定格式，不逐行猜。"""
         cases = {
@@ -362,6 +394,7 @@ class TestImport(Case):
         changed = {
             "speakers": {"对方": "王经理", "对方 1": "李"},
             "notes": [{"at": 1.0, "text": "记的"}],
+            "recording_gaps": {"mic": [[1, 3]]},
         }
         records.save(folder, {**records.load(folder), **changed})
         source = self.speech_file()
@@ -400,6 +433,8 @@ class TestImport(Case):
         self.assertEqual([p["text"] for p in meeting["paragraphs"]], ["The new price is 30 dollars."])
         self.assertEqual((meeting["name"], meeting["speakers"]), ("周会", {"对方": "王经理"}))
         self.assertEqual(meeting["notes"], [{"at": 1.0, "text": "记的"}])
+        self.assertEqual(meeting["recording_gaps"], changed["recording_gaps"])
+        self.assertIn("麦克风  00:01–00:03", (folder / "全文.txt").read_text(encoding="utf-8"))
         self.assertIn("王经理", (folder / "全文.txt").read_text(encoding="utf-8"))
         self.assertEqual((folder / "录音.m4a").read_bytes(), audio)
         (old,) = folder.glob("会议数据（*重新识别前）.json")

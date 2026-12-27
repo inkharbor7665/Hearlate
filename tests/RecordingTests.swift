@@ -80,6 +80,7 @@ final class FakeInput: MicInput {
         resampling()
         try await microphone()
         reminders()
+        try metadataRetry()
         try await onScreen()
         multilingualReminders()
     }
@@ -94,6 +95,7 @@ final class FakeInput: MicInput {
         feed(mine, clock, at: 5, seconds: 7, value: 0.25)   // 中间换耳机，断了 3 秒
         precondition(theirs.position == 192000 && mine.position == 192000)
         precondition(sample(mine, 1.9) == 8191 && sample(mine, 2.1) == 0 && sample(mine, 4.9) == 0 && sample(mine, 5.01) == 8191)
+        precondition(theirs.gaps.isEmpty && mine.gapSeconds == [[2, 5]])
         precondition(mine.lost == 0)   // 本来就没收到的不算没存下来
         // 晚到不超过 50 毫秒是正常抖动，不补
         clock.now = 12.2
@@ -120,6 +122,7 @@ final class FakeInput: MicInput {
         precondition(long.position == 3701 * 16000 && heard == long.position && biggest <= 16000 * 60 && long.behind < 0.01)
         precondition(sample(long, 1800) == 0 && sample(long, 3700.5) == 16383)
         long.close()
+        precondition(long.gapSeconds == [[1, 3700]])
         try? FileManager.default.removeItem(atPath: long.path)
 
         // 响度和最近一次听到声音的时间
@@ -128,7 +131,18 @@ final class FakeInput: MicInput {
         precondition(!quiet.heardAnything && quiet.level == 0)
         feed(quiet, clock, at: 3, seconds: 1, value: 0.1)
         precondition(quiet.heardAnything && abs(quiet.heardAt! - 3.9) < 0.01 && abs(quiet.level - 0.1) < 0.001)
-        quiet.close()
+        quiet.close(endingAt: ticks(4.2))
+        precondition(quiet.gaps.isEmpty)
+
+        // 一直静音不是断流。设备断开没再接上，仍要标出缺失的尾段。
+        let tail = writer("tail.wav", clock)
+        feed(tail, clock, at: 0, seconds: 8, value: 0)
+        tail.close(endingAt: ticks(14))
+        precondition(tail.gapSeconds == [[8, 14]])
+        let never = writer("never.wav", clock)
+        never.close(endingAt: ticks(9))
+        precondition(never.gapSeconds == [[0, 9]])
+        print("PASS capture gaps include disconnected tails but not silence or timing jitter")
         print("PASS two tracks stay aligned across gaps, late buffers and bad timestamps")
     }
 
@@ -148,6 +162,7 @@ final class FakeInput: MicInput {
         feed(w, clock, at: 6.9, seconds: 1.1, value: 0.5)
         precondition(w.failure == nil && w.position == 128000 && w.written == 128000 && size(w) == 44 + 256000)
         precondition(abs(Double(w.lost) / 16000 - 5) < 0.2)
+        precondition(w.gapSeconds == [[2, 7]])
         precondition(sample(w, 1.9) == 16383 && sample(w, 2.1) == 0 && sample(w, 6.8) == 0 && sample(w, 7.9) == 16383)
         w.close()
         precondition(headerSeconds(w) == 8)
@@ -158,7 +173,8 @@ final class FakeInput: MicInput {
         limitFileSize(size(stuck))
         feed(stuck, clock, at: 1, seconds: 12, value: 0.5)
         precondition(stuck.failure != nil && stuck.position == 13 * 16000)
-        stuck.close()
+        stuck.close(endingAt: ticks(17))
+        precondition(stuck.gapSeconds == [[1, 17]])
         precondition(size(stuck) == 44 + 32000 && headerSeconds(stuck) == 1)
 
         // 字幕记录、日志和随手记也一样，写不进去时原来的内容不动
@@ -303,6 +319,23 @@ final class FakeInput: MicInput {
         precondition(watch.check(at: 30, h)!.text.contains("只剩 460 MB，大约还能录 2 小时 0 分钟"))
         precondition(RecordingWatch.length(1799) == "29 分钟")
         print("PASS reminders appear when sound is being lost and do not nag otherwise")
+    }
+
+    @MainActor static func metadataRetry() throws {
+        let c = Controller()
+        c.retryItem = NSMenuItem()
+        let dir = home + "/metadata"
+        let gaps = ["mic": [[2.0, 5.0]]]
+        // 模拟结束时无法原子写入，重试时另一场会议已开始，不能把两场信息混在一起。
+        precondition(!c.saveEndMetadata(["recording_gaps": gaps], in: dir))
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        c.recordingDir = home
+        precondition(c.retryEndMetadata(in: dir))
+        precondition(c.readMeta(dir)["recording_gaps"] as? [String: [[Double]]] == gaps)
+        precondition(c.readMeta(home)["recording_gaps"] == nil)
+        precondition(c.writeMeta(["name": "changed"], in: dir))
+        precondition(c.retryEndMetadata(in: dir) && c.readMeta(dir)["name"] as? String == "changed")
+        print("PASS missing intervals survive a metadata write retry in the right meeting")
     }
 
     /// 整条线连起来：出了问题，字幕窗那行提示真的会变。

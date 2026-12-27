@@ -136,6 +136,7 @@ def show(folder):
     meeting = records.load(folder)
     detail = {k: meeting[k] for k in ("engine_note", "template", "speakers")}
     detail["usage"] = meeting.get("usage", {})
+    detail["gap_marks"] = records.gap_marks(meeting)
     detail["summary"] = i18n.summary_display(records.shown(meeting)["summary"])
     detail["todos"] = todos.of(meeting)
     detail["notes"] = notes.shown(meeting)
@@ -254,6 +255,7 @@ def redo(folder, language="", listen=None):
             "summary_template": meeting["template"],
             "vocabulary": cfg["vocabulary"],
             "redo": True,
+            "recording_gaps": meeting.get("recording_gaps", {}),
             # 重新识别后「对方 1」不一定还是同一个人，只有不编号的名字能沿用
             "speakers": {
                 k: v for k, v in meeting["speakers"].items() if k in ("我", "对方", "现场", "发言人")
