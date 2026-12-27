@@ -13,8 +13,8 @@ struct MeetingDetail: View {
             if let meeting = model.meeting { content(meeting) }
             else if let error = model.error {
                 ContentUnavailableView {
-                    Label("打不开这场会议", systemImage: "exclamationmark.triangle")
-                } description: { Text(error) } actions: { Button("再试一次", action: model.load) }
+                    Label(L("打不开这场会议"), systemImage: "exclamationmark.triangle")
+                } description: { Text(error) } actions: { Button(L("再试一次"), action: model.load) }
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -61,15 +61,17 @@ struct MeetingDetail: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(meeting.brief.name).font(.title2.weight(.semibold)).lineLimit(2).textSelection(.enabled)
                 Spacer()
-                Picker("内容", selection: $model.tab) { ForEach(DetailModel.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                Picker(L("内容"), selection: $model.tab) { ForEach(DetailModel.Tab.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             HStack(spacing: 8) {
-                Text(facts(meeting.brief) + (["room": "，线下会议", "import": "，导入的录音"][meeting.source] ?? "")).foregroundStyle(.secondary)
-                if let missing { Badge(text: missing) }
+                Text(facts(meeting)).foregroundStyle(.secondary)
+                if let missing { Badge(text: DisplayText.pending(missing)) }
                 if model.doubtful > 0 {
-                    Button { model.tab = .transcript; model.doubtfulOnly = true } label: { Badge(text: "\(model.doubtful) 处要核对") }
-                        .buttonStyle(.plain).help("只看识别或翻译拿不准的段落")
+                    Button { model.tab = .transcript; model.doubtfulOnly = true } label: {
+                        Badge(text: model.doubtful == 1 ? L("1 处要核对") : L("{0} 处要核对", model.doubtful))
+                    }
+                        .buttonStyle(.plain).help(L("只看识别或翻译拿不准的段落"))
                 }
             }
             .font(.callout)
@@ -78,9 +80,11 @@ struct MeetingDetail: View {
         .padding(.horizontal, 24).padding(.vertical, 14)
     }
 
-    private func facts(_ b: MeetingBrief) -> String {
-        let date = b.started == .distantPast ? "" : b.started.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).year().month().day().weekday().hour().minute())
-        return [date, spokenDuration(b.duration), Services.languageName(b.language)].filter { !$0.isEmpty }.joined(separator: "，")
+    private func facts(_ meeting: Meeting) -> String {
+        let b = meeting.brief
+        let date = b.started == .distantPast ? "" : b.started.formatted(.dateTime.locale(UILanguage.current.locale).year().month().day().weekday().hour().minute())
+        let sourceTag = meeting.source == "room" ? L("线下会议") : meeting.source == "import" ? L("导入的录音") : ""
+        return [date, spokenDuration(b.duration), Services.languageName(b.language), sourceTag].filter { !$0.isEmpty }.joined(separator: L("，"))
     }
 
     @ToolbarContentBuilder private func toolbar(_ meeting: Meeting) -> some ToolbarContent {
@@ -88,66 +92,66 @@ struct MeetingDetail: View {
             Button {
                 library.reviewFirst = meeting.brief.folder
                 library.page = .review
-            } label: { Label("商务核对", systemImage: "arrow.left.arrow.right.square") }
-                .help("对比两场会议的报价、付款条件和交期")
+            } label: { Label(L("商务核对"), systemImage: "arrow.left.arrow.right.square") }
+                .help(L("对比两场会议的报价、付款条件和交期"))
             Menu {
-                ForEach([("srt", "字幕（SRT）"), ("vtt", "网页字幕（VTT）"), ("md", "Markdown"), ("txt", "纯文本"), ("csv", "表格（CSV）"), ("json", "完整记录（JSON，含笔记）")], id: \.0) { kind, title in
+                ForEach([("srt", L("字幕（SRT）")), ("vtt", L("网页字幕（VTT）")), ("md", "Markdown"), ("txt", L("纯文本")), ("csv", L("表格（CSV）")), ("json", L("完整记录（JSON，含笔记）"))], id: \.0) { kind, title in
                     Button(title) { export(meeting, kind) }
                 }
-            } label: { Label("导出", systemImage: "square.and.arrow.up") }
-                .help("导出成别的格式")
+            } label: { Label(L("导出"), systemImage: "square.and.arrow.up") }
+                .help(L("导出成别的格式"))
             Menu {
-                Button("写跟进邮件…") { model.startDraft(.email) }
-                Button("写给同事的情况说明…") { model.startDraft(.update) }
-            } label: { Label("起草", systemImage: "square.and.pencil") }
-                .help("根据纪要写草稿，不会自动发送")
+                Button(L("写跟进邮件…")) { model.startDraft(.email) }
+                Button(L("写给同事的情况说明…")) { model.startDraft(.update) }
+            } label: { Label(L("起草"), systemImage: "square.and.pencil") }
+                .help(L("根据纪要写草稿，不会自动发送"))
             Menu {
                 ForEach(PushService.all.filter { library.pushTargets.contains($0.id) }) { service in
-                    Button("发到" + service.name + "…") { library.push(meeting.brief, to: service) }
+                    Button(L("发到{0}…", service.displayName)) { library.push(meeting.brief, to: service) }
                 }
                 if !library.pushTargets.isEmpty { Divider() }
-                Button(library.pushTargets.isEmpty ? "添加群机器人…" : "管理群机器人…", action: addPush)
-            } label: { Label("发到群里", systemImage: "paperplane") }
-                .help("把纪要发到飞书、钉钉、企业微信或 Slack 群").disabled(meeting.summary.isEmpty || library.job != nil)
-            Button { NSWorkspace.shared.open(URL(fileURLWithPath: model.folder)) } label: { Label("在访达中打开", systemImage: "folder") }
-                .help("打开文件夹，里面有 Word 纪要和全文")
+                Button(library.pushTargets.isEmpty ? L("添加群机器人…") : L("管理群机器人…"), action: addPush)
+            } label: { Label(L("发到群里"), systemImage: "paperplane") }
+                .help(L("把纪要发到飞书、钉钉、企业微信或 Slack 群")).disabled(meeting.summary.isEmpty || library.job != nil)
+            Button { NSWorkspace.shared.open(URL(fileURLWithPath: model.folder)) } label: { Label(L("在访达中打开"), systemImage: "folder") }
+                .help(L("打开文件夹，里面有 Word 纪要和全文"))
             Menu {
-                Button("改名字…") {
+                Button(L("改名字…")) {
                     model.newName = meeting.brief.name
                     model.newSpeakers = meeting.speakers
                     model.guesses = [:]
                     model.guessNote = nil
                     model.renaming = true
                 }
-                Button("改错词…") {
+                Button(L("改错词…")) {
                     model.wrong = ""
                     model.right = ""
                     model.correcting = true
                 }
                 .disabled(library.job != nil)
-                Button("挑专有名词加进词库…") {
+                Button(L("挑专有名词加进词库…")) {
                     let terms = TermsModel(folder: model.folder, meeting: meeting.brief.name)
                     model.terms = terms
                     terms.load()
                 }
-                Menu("译成") {
+                Menu(L("译成")) {
                     ForEach(Services.targets, id: \.code) { item in
                         Button(item.name) { translate(meeting, item.code) }
                     }
                 }
                 .disabled(library.job != nil)
                 if meeting.brief.hasAudio {
-                    Menu("重新识别") {
-                        Button("用原来的语言") { redo(meeting, "") }
+                    Menu(L("重新识别")) {
+                        Button(L("用原来的语言")) { redo(meeting, "") }
                         Divider()
                         ForEach(Services.languages, id: \.code) { item in Button(item.name) { redo(meeting, item.code) } }
                     }
                     .disabled(library.job != nil)
                 }
                 Divider()
-                if meeting.brief.hasAudio { Button("只移走录音…") { library.dropAudio(meeting.brief) }.disabled(library.job != nil) }
-                Button("移到废纸篓…") { library.moveToTrash(meeting.brief) }
-            } label: { Label("更多", systemImage: "ellipsis.circle") }
+                if meeting.brief.hasAudio { Button(L("只移走录音…")) { library.dropAudio(meeting.brief) }.disabled(library.job != nil) }
+                Button(L("移到废纸篓…")) { library.moveToTrash(meeting.brief) }
+            } label: { Label(L("更多"), systemImage: "ellipsis.circle") }
         }
     }
 
@@ -155,30 +159,30 @@ struct MeetingDetail: View {
         let save = NSSavePanel()
         save.nameFieldStringValue = meeting.brief.name.replacingOccurrences(of: "/", with: "-") + "." + kind
         guard save.runModal() == .OK, let url = save.url else { return }
-        library.perform("正在导出", ["export", model.folder, "--format", kind, "--out", url.path]) { _ in
+        library.perform(L("正在导出"), ["export", model.folder, "--format", kind, "--out", url.path]) { _ in
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
 
     private func translate(_ meeting: Meeting, _ code: String) {
-        library.perform("正在译成\(Services.languageName(code))", ["translate", model.folder, "--target", code]) { _ in library.reload(select: model.folder) }
+        library.perform(L("正在译成{0}", Services.languageName(code)), ["translate", model.folder, "--target", code]) { _ in library.reload(select: model.folder) }
     }
 
     private func redo(_ meeting: Meeting, _ language: String) {
         let alert = NSAlert()
-        alert.messageText = "用存档的录音重新识别？"
-        alert.informativeText = "全文、译文和纪要会重做一遍，识别和翻译服务会再收一次费。没全部做完时，原来的记录不变。发言人的名字可能要重新填。"
-        alert.addButton(withTitle: "重新识别")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L("用存档的录音重新识别？")
+        alert.informativeText = L("全文、译文和纪要会重做一遍，识别和翻译服务会再收一次费。没全部做完时，原来的记录不变。发言人的名字可能要重新填。")
+        alert.addButton(withTitle: L("重新识别"))
+        alert.addButton(withTitle: L("取消"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         model.player.stop()
-        library.perform("正在重新识别", ["redo", model.folder] + (language.isEmpty ? [] : ["--language", language])) { result in
+        library.perform(L("正在重新识别"), ["redo", model.folder] + (language.isEmpty ? [] : ["--language", language])) { result in
             library.reload(select: result["folder"] as? String ?? model.folder)
         }
     }
 
     private func rewrite(_ meeting: Meeting, _ template: String) {
-        library.perform("正在重写纪要", ["summarize", model.folder, "--template", template]) { _ in library.reload(select: model.folder) }
+        library.perform(L("正在重写纪要"), ["summarize", model.folder, "--template", template]) { _ in library.reload(select: model.folder) }
     }
 }
 
@@ -247,7 +251,7 @@ struct NotesText: View {
                     let todo = boxes == todos.count ? todos[number] : nil, done = todo?.done ?? written
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if let todo { TodoBox(item: todo, mark: mark) } else {
-                            Image(systemName: done ? "checkmark.square" : "square").foregroundStyle(.secondary).accessibilityLabel(done ? "已做完" : "没做完")
+                            Image(systemName: done ? "checkmark.square" : "square").foregroundStyle(.secondary).accessibilityLabel(done ? L("已做完") : L("没做完"))
                         }
                         Text(StampedText.make(item, sources: sources)).strikethrough(done).foregroundStyle(done ? .secondary : .primary)
                     }
@@ -273,8 +277,8 @@ private struct SummaryPage: View {
     var body: some View {
         if meeting.summary.isEmpty {
             ContentUnavailableView {
-                Label("还没有纪要", systemImage: "doc.text")
-            } description: { Text("可以按下面的模板，让翻译服务根据全文写一份。") } actions: { menu("写纪要") }
+                Label(L("还没有纪要"), systemImage: "doc.text")
+            } description: { Text(L("可以按下面的模板，让翻译服务根据全文写一份。")) } actions: { menu(L("写纪要")) }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -284,11 +288,11 @@ private struct SummaryPage: View {
                     if meeting.talk.count > 1 { TalkSection(talk: meeting.talk, names: meeting.speakerNames) }
                     Divider()
                     HStack {
-                        Text("由 AI 根据录音整理，会有认错的词。重要内容请点时间回听。").font(.callout).foregroundStyle(.secondary)
+                        Text(L("由 AI 根据录音整理，会有认错的词。重要内容请点时间回听。")).font(.callout).foregroundStyle(.secondary)
                         Spacer()
-                        menu("换个模板重写")
+                        menu(L("换个模板重写"))
                     }
-                    if !meeting.usage.isEmpty { Text("用量：" + meeting.usage).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if !meeting.usage.isEmpty { Text(L("用量：{0}", meeting.usage)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
                 }
                 .frame(maxWidth: 720).padding(24).frame(maxWidth: .infinity)
             }
@@ -298,7 +302,7 @@ private struct SummaryPage: View {
     private func menu(_ title: String) -> some View {
         Menu(title) {
             ForEach(templates) { t in
-                Button { rewrite(t.id) } label: { Text(t.name); Text(t.description) }
+                Button { rewrite(t.id) } label: { Text(L(t.name)); Text(L(t.description)) }
             }
         }
         .fixedSize().disabled(busy || templates.isEmpty)
@@ -316,16 +320,16 @@ private struct TranscriptPage: View {
         let shown = model.paragraphs
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                TextField("在这场会议里查找", text: $model.find).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
-                if !model.find.isEmpty { Text("\(shown.count) 段").foregroundStyle(.secondary).monospacedDigit() }
+                TextField(L("在这场会议里查找"), text: $model.find).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                if !model.find.isEmpty { Text(shown.count == 1 ? L("1 段") : L("{0} 段", shown.count)).foregroundStyle(.secondary).monospacedDigit() }
                 Spacer()
-                Toggle("只看要核对的", isOn: $model.doubtfulOnly).disabled(model.doubtful == 0)
-                Toggle("显示原文", isOn: $model.sourceShown)
+                Toggle(L("只看要核对的"), isOn: $model.doubtfulOnly).disabled(model.doubtful == 0)
+                Toggle(L("显示原文"), isOn: $model.sourceShown)
             }
             .toggleStyle(.checkbox).padding(.horizontal, 24).padding(.vertical, 10)
             Divider()
             if shown.isEmpty {
-                ContentUnavailableView("没有符合的内容", systemImage: "magnifyingglass", description: Text("换个词，或者取消「只看要核对的」。"))
+                ContentUnavailableView(L("没有符合的内容"), systemImage: "magnifyingglass", description: Text(L("换个词，或者取消「只看要核对的」。")))
             } else {
                 ScrollViewReader { scroll in
                     ScrollView {
@@ -334,11 +338,11 @@ private struct TranscriptPage: View {
                                 ParagraphRow(paragraph: p, tint: Theme.speaker(p.speaker, among: meeting.speakerNames), find: model.find,
                                              sourceShown: model.sourceShown, playing: model.playing == p.id) { model.go(p.start) }
                                     .contextMenu {
-                                        Button("复制这一段") {
+                                        Button(L("复制这一段")) {
                                             NSPasteboard.general.clearContents()
                                             NSPasteboard.general.setString([p.translation, p.text].filter { !$0.isEmpty }.joined(separator: "\n"), forType: .string)
                                         }
-                                        if meeting.brief.hasAudio { Button("把这一段录音存成文件…") { clip(p) } }
+                                        if meeting.brief.hasAudio { Button(L("把这一段录音存成文件…")) { clip(p) } }
                                     }
                                     .id(p.id)
                             }
@@ -371,11 +375,11 @@ private struct ParagraphRow: View {
             Button(action: play) {
                 Text(clock(Int(paragraph.start))).font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent)
             }
-            .buttonStyle(.plain).frame(width: 54, alignment: .trailing).help("从这里播放。右键可以把这一段录音存成文件")
+            .buttonStyle(.plain).frame(width: 54, alignment: .trailing).help(L("从这里播放。右键可以把这一段录音存成文件"))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(paragraph.speaker).font(.callout.weight(.semibold)).foregroundStyle(tint)
-                    if paragraph.unclear { Badge(text: "听不清") }
+                    Text(DisplayText.speaker(paragraph.speaker)).font(.callout.weight(.semibold)).foregroundStyle(tint)
+                    if paragraph.unclear { Badge(text: L("听不清")) }
                     if !paragraph.warnings.isEmpty { Badge(text: paragraph.warnings) }
                 }
                 if paragraph.translation.isEmpty {
@@ -397,14 +401,14 @@ private struct ParagraphRow: View {
 
 private struct AskPage: View {
     @Bindable var model: DetailModel
-    private let samples = ["对方最关心什么？", "提到了哪些价格、数量和日期？", "我答应了哪些事？"]
+    private var samples: [String] { [L("对方最关心什么？"), L("提到了哪些价格、数量和日期？"), L("我答应了哪些事？")] }
 
     var body: some View {
         VStack(spacing: 0) {
             if model.answers.isEmpty {
                 ContentUnavailableView {
-                    Label("问问这场会议", systemImage: "questionmark.bubble")
-                } description: { Text("只根据全文回答，并标出依据的时间。关掉窗口后，问答不会保留。") } actions: {
+                    Label(L("问问这场会议"), systemImage: "questionmark.bubble")
+                } description: { Text(L("只根据全文回答，并标出依据的时间。关掉窗口后，问答不会保留。")) } actions: {
                     ForEach(samples, id: \.self) { text in Button(text) { model.question = text; model.ask() } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -429,8 +433,8 @@ private struct AskPage: View {
             }
             Divider()
             HStack(spacing: 10) {
-                TextField("输入问题", text: $model.question).textFieldStyle(.roundedBorder).onSubmit(model.ask)
-                Button("提问", action: model.ask).disabled(model.question.trimmingCharacters(in: .whitespaces).isEmpty)
+                TextField(L("输入问题"), text: $model.question).textFieldStyle(.roundedBorder).onSubmit(model.ask)
+                Button(L("提问"), action: model.ask).disabled(model.question.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(.horizontal, 24).padding(.vertical, 12)
         }
@@ -446,28 +450,29 @@ struct RenameSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                TextField("会议名称", text: $model.newName)
+                TextField(L("会议名称"), text: $model.newName)
                 Section {
                     ForEach(model.meeting?.original ?? [], id: \.self) { name in
-                        TextField(text: Binding(get: { model.newSpeakers[name] ?? "" }, set: { model.newSpeakers[name] = $0 }), prompt: Text(name)) {
-                            Text(name)
-                            if let guess = model.guesses[name] { Text("依据 \(clock(Int(guess.at)))：「\(guess.text)」").lineLimit(3) }
+                        let shown = DisplayText.speaker(name)
+                        TextField(text: Binding(get: { model.newSpeakers[name] ?? "" }, set: { model.newSpeakers[name] = $0 }), prompt: Text(shown)) {
+                            Text(shown)
+                            if let guess = model.guesses[name] { Text(L("依据 {0}：「{1}」", clock(Int(guess.at)), guess.text)).lineLimit(3) }
                         }
                     }
-                } header: { Text("发言人") } footer: {
+                } header: { Text(L("发言人")) } footer: {
                     HStack(spacing: 8) {
-                        Text(model.guessNote ?? "可以按自我介绍猜名字，会把全文发给翻译服务。").font(.callout).foregroundStyle(.secondary)
+                        Text(model.guessNote ?? L("可以按自我介绍猜名字，会把全文发给翻译服务。")).font(.callout).foregroundStyle(.secondary)
                         Spacer()
                         if model.guessing { ProgressView().controlSize(.small) }
-                        Button("猜名字", action: model.guessNames).disabled(model.guessing)
+                        Button(L("猜名字"), action: model.guessNames).disabled(model.guessing)
                     }
                 }
             }
             .formStyle(.grouped)
             HStack {
                 Spacer()
-                Button("取消") { model.renaming = false }.keyboardShortcut(.cancelAction)
-                Button("保存", action: save).keyboardShortcut(.defaultAction)
+                Button(L("取消")) { model.renaming = false }.keyboardShortcut(.cancelAction)
+                Button(L("保存"), action: save).keyboardShortcut(.defaultAction)
             }
             .padding(16)
         }
@@ -477,7 +482,7 @@ struct RenameSheet: View {
     private func save() {
         model.renaming = false
         guard let data = try? JSONEncoder().encode(model.newSpeakers), let speakers = String(data: data, encoding: .utf8) else { return }
-        library.perform("正在改名", ["rename", model.folder, "--name=" + model.newName, "--speakers=" + speakers]) { _ in library.reload(select: model.folder) }
+        library.perform(L("正在改名"), ["rename", model.folder, "--name=" + model.newName, "--speakers=" + speakers]) { _ in library.reload(select: model.folder) }
     }
 }
 
@@ -491,21 +496,21 @@ private struct CorrectSheet: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    TextField("认错的写法", text: $model.wrong)
-                    TextField("正确的写法", text: $model.right).onSubmit(save)
+                    TextField(L("认错的写法"), text: $model.wrong)
+                    TextField(L("正确的写法"), text: $model.right).onSubmit(save)
                     Toggle(isOn: $model.remember) {
-                        Text("以后的会议也这样改")
-                        Text("会记进「设置」的「词库」里，随时可以删。")
+                        Text(L("以后的会议也这样改"))
+                        Text(L("会记进「设置」的「词库」里，随时可以删。"))
                     }
                 } footer: {
-                    Text("全文、译文、纪要和 Word 文件会一起改。").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(L("全文、译文、纪要和 Word 文件会一起改。")).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .formStyle(.grouped)
             HStack {
                 Spacer()
-                Button("取消") { model.correcting = false }.keyboardShortcut(.cancelAction)
-                Button("改", action: save).keyboardShortcut(.defaultAction).disabled(!ready)
+                Button(L("取消")) { model.correcting = false }.keyboardShortcut(.cancelAction)
+                Button(L("改"), action: save).keyboardShortcut(.defaultAction).disabled(!ready)
             }
             .padding(16)
         }
@@ -520,9 +525,9 @@ private struct CorrectSheet: View {
         guard ready else { return }
         model.correcting = false
         let word = wrong
-        library.perform("正在改错词", ["correct"] + (model.remember ? ["--remember"] : []) + ["--", model.folder, word, right]) { result in
+        library.perform(L("正在改错词"), ["correct"] + (model.remember ? ["--remember"] : []) + ["--", model.folder, word, right]) { result in
             library.wordsChanged()
-            if (result["changed"] as? NSNumber)?.intValue == 0 { library.failure = "这场会议里没有「\(word)」" }
+            if (result["changed"] as? NSNumber)?.intValue == 0 { library.failure = L("这场会议里没有「{0}」", word) }
             library.reload(select: model.folder)
         }
     }

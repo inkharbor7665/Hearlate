@@ -85,7 +85,7 @@ These options live in `config.json` inside your data directory and can also be e
 | --- | --- |
 | `stt_live_model`, `stt_model` | Models for live and post-meeting speech recognition; leave empty for defaults |
 | `stt_base_url`, `chat_base_url` | Custom API endpoints (e.g., your own proxy or regional endpoint). **Your API keys and content are sent to this URL** |
-| `target_language` | Translation output language (default `zh-Hans`; change to `en`, `es`, `pt`, etc.) |
+| `target_language` | Translation output language (set from the interface language on first launch; `zh-Hans` if missing). Accepts `en`, `es`, `pt`, etc. |
 | `diarize` | Enable post-meeting speaker diarization |
 | `fallback_provider`, `fallback_model` | Backup translation provider and model |
 | `summary_template`, `summary_instructions` | Minutes template ID and extra prompt instructions |

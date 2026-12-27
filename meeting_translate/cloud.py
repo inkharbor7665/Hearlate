@@ -8,8 +8,9 @@ import time
 import urllib.error
 import urllib.request
 
-from . import privacy, providers
+from . import i18n, privacy, providers
 from .config import describe, log
+from .i18n import t
 
 
 def keychain_key(service, env_name=""):
@@ -37,9 +38,13 @@ def keychain_key(service, env_name=""):
 class ServiceError(RuntimeError):
     """云端请求失败。status 是 HTTP 错误码，写进日志用。"""
 
-    def __init__(self, message, status=None):
+    user_facing = False
+
+    def __init__(self, message, status=None, *, user_facing=None):
         super().__init__(message)
         self.status = status
+        if user_facing is not None:
+            self.user_facing = user_facing
 
 
 class PermanentError(ServiceError):
@@ -48,6 +53,8 @@ class PermanentError(ServiceError):
 
 class MissingKeyError(PermanentError):
     """没有配置密钥。"""
+
+    user_facing = True
 
 
 class RejectedError(PermanentError):
@@ -58,7 +65,13 @@ def read_key(endpoint):
     """取这一家的密钥。本机服务可以没有密钥。"""
     key = keychain_key(endpoint.key_service, endpoint.env)
     if not key and not endpoint.key_optional:
-        raise MissingKeyError(f"请配置 {endpoint.name} 的密钥（钥匙串服务名 {endpoint.key_service}）")
+        raise MissingKeyError(
+            t(
+                "请配置 {0} 的密钥（钥匙串服务名 {1}）",
+                i18n.provider_name(endpoint.name),
+                endpoint.key_service,
+            )
+        )
     return key
 
 
@@ -184,7 +197,7 @@ def chat_text(endpoint, reply):
         value = choice["message"]["content"]
         cut = choice.get("finish_reason") == "length"
     if cut or not isinstance(value, str) or not value.strip():
-        raise ValueError("服务返回空白或截断内容")
+        raise ValueError(t("服务返回空白或截断内容"))
     return value
 
 
@@ -195,9 +208,13 @@ def _read(endpoint, reply):
 
 def ask(endpoint, messages, *, timeout, retries, json_mode, thinking, max_tokens):
     if not endpoint.model:
-        raise PermanentError(f"请先为 {endpoint.name} 选择模型")
+        raise PermanentError(
+            t("请先为 {0} 选择模型", i18n.provider_name(endpoint.name)), user_facing=True
+        )
     if not endpoint.base_url:
-        raise PermanentError(f"请先填写 {endpoint.name} 的服务地址")
+        raise PermanentError(
+            t("请先填写 {0} 的服务地址", i18n.provider_name(endpoint.name)), user_facing=True
+        )
     headers = {**auth_headers(endpoint, read_key(endpoint)), "Content-Type": "application/json"}
     url = endpoint.base_url + ("/messages" if endpoint.api == "anthropic" else "/chat/completions")
 

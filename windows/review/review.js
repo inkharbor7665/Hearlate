@@ -25,6 +25,8 @@ function parseLang(raw) {
 }
 
 function detectUiLang() {
+  const injected = parseLang(window.__hearlateUiLang);
+  if (injected) return injected;
   if (!demo) return 'zh';
   const query = parseLang(new URLSearchParams(location.search).get('lang'));
   if (query) return query;
@@ -315,10 +317,14 @@ const sourceText = (r) => (demo && r.texts?.[sourceLang]) || r.text;
 const translatedText = (r) => (demo && r.texts?.[uiLang]) || r.zh;
 const summaryText = (m) => (m.summaryByLang?.[uiLang] != null ? m.summaryByLang[uiLang] : m.summary);
 const todoText = (item) => item.textByLang?.[uiLang] || item.text;
-const rowWarning = (row) => {
+const rowWarning = (row, meeting) => {
   const raw = demo
-    ? Trade.warning({ text: sourceText(row), zh: translatedText(row) })
-    : Trade.warning(row);
+    ? Trade.warning({ text: sourceText(row), zh: translatedText(row), sourceLang, targetLang: uiLang })
+    : Trade.warning({
+        ...row,
+        sourceLang: row.sourceLang ?? row.language ?? meeting?.language ?? '',
+        targetLang: row.targetLang ?? row.target_language ?? meeting?.target_language ?? '',
+      });
   return (raw && tr().warnings[raw]) || raw;
 };
 
@@ -547,7 +553,7 @@ function transcript(m, row, i) {
   article.dataset.key = m.id + '-' + i;
   const line = node('div', null, 'line');
   line.append(timeLink(m, row.s), node('span', speakerName(row)));
-  const warn = rowWarning(row);
+  const warn = rowWarning(row, m);
   if (warn) line.append(node('strong', warn, 'warning'));
   const src = sourceText(row);
   const target = translatedText(row);
@@ -635,7 +641,7 @@ function render() {
         m.rows.forEach((r, i) => {
           const text = sourceText(r) + ' ' + (translatedText(r) || '');
           if (!match(text) || (Trade.topics[tab] && !Trade.topics[tab].test(text))) return;
-          if (by('only').checked && !rowWarning(r)) return;
+          if (by('only').checked && !rowWarning(r, m)) return;
           body.append(transcript(m, r, i));
         });
       }

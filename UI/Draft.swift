@@ -26,7 +26,7 @@ final class DraftModel: Identifiable {
         self.kind = kind
     }
 
-    var title: String { kind == .email ? "跟进邮件" : "情况说明" }
+    var title: String { kind == .email ? L("跟进邮件") : L("情况说明") }
 
     func write() {
         task?.cancel()
@@ -71,10 +71,10 @@ struct DraftSheet: View {
                 if model.body.isEmpty {
                     if let error = model.error {
                         ContentUnavailableView {
-                            Label("没有写出来", systemImage: "exclamationmark.triangle")
-                        } description: { Text(error) } actions: { Button("再试一次", action: model.write) }
+                            Label(L("没有写出来"), systemImage: "exclamationmark.triangle")
+                        } description: { Text(error) } actions: { Button(L("再试一次"), action: model.write) }
                     } else {
-                        VStack(spacing: 10) { ProgressView(); Text("正在根据纪要写\(model.title)…").foregroundStyle(.secondary) }
+                        VStack(spacing: 10) { ProgressView(); Text(L("正在根据纪要写{0}…", model.title)).foregroundStyle(.secondary) }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else { draft }
@@ -82,12 +82,12 @@ struct DraftSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack(spacing: 10) {
-                Text(model.copied.isEmpty ? "只写草稿，不会自动发送" : "已复制\(model.copied)").font(.callout).foregroundStyle(.secondary)
+                Text(model.copied.isEmpty ? L("只写草稿，不会自动发送") : L("已复制{0}", model.copied)).font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("关闭", action: close).keyboardShortcut(.cancelAction)
+                Button(L("关闭"), action: close).keyboardShortcut(.cancelAction)
                 if !model.body.isEmpty {
-                    Button("复制标题") { model.copy(model.subject, "标题") }
-                    Button("复制正文") { model.copy(model.body, "正文") }.keyboardShortcut(.defaultAction)
+                    Button(L("复制标题")) { model.copy(model.subject, L("标题")) }
+                    Button(L("复制正文")) { model.copy(model.body, L("正文")) }.keyboardShortcut(.defaultAction)
                 }
             }
             .padding(16)
@@ -98,23 +98,23 @@ struct DraftSheet: View {
     private var draft: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                TextField("补充要求", text: $model.instructions, prompt: Text("补充要求，例如 语气正式一点")).labelsHidden().textFieldStyle(.roundedBorder).onSubmit(model.write)
-                Picker("语言", selection: $model.language) {
-                    Text("自动选语言").tag("")
+                TextField(L("补充要求"), text: $model.instructions, prompt: Text(L("补充要求，例如 语气正式一点"))).labelsHidden().textFieldStyle(.roundedBorder).onSubmit(model.write)
+                Picker(L("语言"), selection: $model.language) {
+                    Text(L("自动选语言")).tag("")
                     ForEach(Services.targets, id: \.code) { Text($0.name).tag($0.code) }
                 }
                 .labelsHidden().fixedSize()
-                Button("重写", action: model.write)
+                Button(L("重写"), action: model.write)
                 if model.busy { ProgressView().controlSize(.small) }
             }
             .disabled(model.busy)
             if let error = model.error { warning(error) }
-            if !model.check.isEmpty { warning("这些数字在会议记录里没找到，发之前请核对：\(model.check.joined(separator: "、"))") }
-            TextField("标题", text: $model.subject).labelsHidden().textFieldStyle(.roundedBorder).font(.headline)
-            TextEditor(text: $model.body).font(.body).lineSpacing(3).accessibilityLabel("正文")
+            if !model.check.isEmpty { warning(L("这些数字在会议记录里没找到，发之前请核对：{0}", model.check.joined(separator: L("、")))) }
+            TextField(L("标题"), text: $model.subject).labelsHidden().textFieldStyle(.roundedBorder).font(.headline)
+            TextEditor(text: $model.body).font(.body).lineSpacing(3).accessibilityLabel(L("正文"))
                 .padding(6).overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
             if !model.meaning.isEmpty {
-                Text("上面的意思是").font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                Text(L("上面的意思是")).font(.callout.weight(.medium)).foregroundStyle(.secondary)
                 ScrollView { Text(model.meaning).lineSpacing(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 150)
             }

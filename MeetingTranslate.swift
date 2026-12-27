@@ -225,7 +225,7 @@ final class SystemAudioTap {
         desc.isPrivate = true
         desc.name = "Hearlate"
         var err = AudioHardwareCreateProcessTap(desc, &tapID)
-        guard err == noErr else { throw fail("创建系统声音采集失败", err) }
+        guard err == noErr else { throw fail(L("创建系统声音采集失败"), err) }
 
         var addr = AudioObjectPropertyAddress(mSelector: kAudioTapPropertyFormat,
                                               mScope: kAudioObjectPropertyScopeGlobal,
@@ -234,7 +234,7 @@ final class SystemAudioTap {
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         err = AudioObjectGetPropertyData(tapID, &addr, 0, nil, &size, &asbd)
         guard err == noErr, let format = AVAudioFormat(streamDescription: &asbd) else {
-            throw fail("读不到系统声音的格式", err)
+            throw fail(L("读不到系统声音的格式"), err)
         }
         resampler = Resampler(from: format)
         log("tap format \(format)")
@@ -253,7 +253,7 @@ final class SystemAudioTap {
             ]],
         ]
         err = AudioHardwareCreateAggregateDevice(dict as CFDictionary, &aggregateID)
-        guard err == noErr else { throw fail("创建采集设备失败", err) }
+        guard err == noErr else { throw fail(L("创建采集设备失败"), err) }
 
         let need = format.isInterleaved ? 1 : Int(format.channelCount)
         let bytesPerFrame = format.streamDescription.pointee.mBytesPerFrame
@@ -275,9 +275,9 @@ final class SystemAudioTap {
             let host = inputTime.pointee.mHostTime
             self.onSamples?(resampler.convert(pcm), host != 0 ? host : mach_absolute_time())
         }
-        guard err == noErr else { throw fail("挂接采集回调失败", err) }
+        guard err == noErr else { throw fail(L("挂接采集回调失败"), err) }
         err = AudioDeviceStart(aggregateID, procID)
-        guard err == noErr else { throw fail("系统声音采集启动失败", err) }
+        guard err == noErr else { throw fail(L("系统声音采集启动失败"), err) }
         log("system tap started")
     }
 
@@ -298,7 +298,7 @@ final class SystemAudioTap {
 
     private func fail(_ what: String, _ err: OSStatus) -> NSError {
         log("\(what) OSStatus=\(err)")
-        return NSError(domain: "tap", code: Int(err), userInfo: [NSLocalizedDescriptionKey: "\(what)（错误码 \(err)）"])
+        return NSError(domain: "tap", code: Int(err), userInfo: [NSLocalizedDescriptionKey: L("{0}（错误码 {1}）", what, err)])
     }
 }
 
@@ -319,7 +319,7 @@ final class EngineInput: MicInput {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0, let resampler = Resampler(from: format) else {
-            throw NSError(domain: "mic", code: 1, userInfo: [NSLocalizedDescriptionKey: "找不到麦克风"])
+            throw NSError(domain: "mic", code: 1, userInfo: [NSLocalizedDescriptionKey: L("找不到麦克风")])
         }
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, when in
             onSamples(resampler.convert(buffer), when.isHostTimeValid ? when.hostTime : mach_absolute_time())
@@ -492,6 +492,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         umask(0o077)
         signal(SIGPIPE, SIG_IGN)
+        Config.initTargetLanguageIfFirstLaunch()
         try? FileManager.default.createDirectory(atPath: Paths.recordings, withIntermediateDirectories: true)
         buildWindow()
         buildMainMenu()
@@ -504,7 +505,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         // 菜单栏图标不显眼，打开应用就把主窗口送到眼前，里面能直接开会，也会列出还缺什么
         if !args.contains("--autostart") { showLibrary() }
         if let i = args.firstIndex(of: "--autostart") {
-            let name = i + 1 < args.count ? args[i + 1] : "测试"
+            let name = i + 1 < args.count ? args[i + 1] : L("测试")
             if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
                 startMeeting(name: name)
             } else {
@@ -522,10 +523,10 @@ final class Controller: NSObject, NSApplicationDelegate {
         guard recording else { return .terminateNow }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "正在录会议"
-        alert.informativeText = "退出前先结束这场会议，录音会保存并在后台整理。"
-        alert.addButton(withTitle: "结束会议并退出")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L("正在录会议")
+        alert.informativeText = L("退出前先结束这场会议，录音会保存并在后台整理。")
+        alert.addButton(withTitle: L("结束会议并退出"))
+        alert.addButton(withTitle: L("取消"))
         if alert.runModal() == .alertFirstButtonReturn {
             stopMeeting()
             return .terminateNow
@@ -542,11 +543,11 @@ final class Controller: NSObject, NSApplicationDelegate {
     func startMeeting(name: String) {
         let config = Config.load()
         guard config.valid else {
-            say("没有开始录音", "config.json 里有无效的内容，改好之后再开始。", .problem)
+            say(L("没有开始录音"), L("config.json 里有无效的内容，改好之后再开始。"), .problem)
             return
         }
         guard FileManager.default.isExecutableFile(atPath: Paths.python) else {
-            say("没有开始录音", "应用里缺少 Python 组件，请重新下载安装，或检查 config.json 里的 python。", .problem)
+            say(L("没有开始录音"), L("应用里缺少 Python 组件，请重新下载安装，或检查 config.json 里的 python。"), .problem)
             return
         }
         guard SettingsWindow.canRecognize(config) else {
@@ -575,7 +576,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         guard let sw = AlignedWriter(path: recordingDir + "/system.wav", startHost: startHost),
               let mw = AlignedWriter(path: recordingDir + "/mic.wav", startHost: startHost) else {
             cleanupAfterFailedStart()
-            say("没有开始录音", "录音文件建不了，请检查磁盘空间和文件夹权限：\(Paths.recordings)", .problem)
+            say(L("没有开始录音"), L("录音文件建不了，请检查磁盘空间和文件夹权限：{0}", Paths.recordings), .problem)
             return
         }
         systemWriter = sw
@@ -610,8 +611,8 @@ final class Controller: NSObject, NSApplicationDelegate {
             log("system tap failed \(errorCode(error))")   // 线下会议主要靠麦克风，电脑里的声音录不到也继续
         } catch {
             cleanupAfterFailedStart()
-            say("录不了电脑里的声音", "\(error.localizedDescription)。请在系统设置的「录屏与系统录音」里打开 Hearlate，再重新开始。", .problem,
-                [.init("打开系统设置") { [start] in start.openPrivacy("Privacy_AudioCapture") }])
+            say(L("录不了电脑里的声音"), L("{0}。请在系统设置的「录屏与系统录音」里打开 Hearlate，再重新开始。", error.localizedDescription), .problem,
+                [.init(L("打开系统设置")) { [start] in start.openPrivacy("Privacy_AudioCapture") }])
             return
         }
         do {
@@ -619,7 +620,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         } catch where room {
             tap.stop()
             cleanupAfterFailedStart()
-            say("麦克风打不开", "\(error.localizedDescription)。线下会议要用麦克风，检查好之后再重新开始。", .problem)
+            say(L("麦克风打不开"), L("{0}。线下会议要用麦克风，检查好之后再重新开始。", error.localizedDescription), .problem)
             return
         } catch {
             log("mic failed, will keep trying: \(errorCode(error))")   // 没麦克风也继续：对方的声音才是关键
@@ -906,21 +907,21 @@ final class Controller: NSObject, NSApplicationDelegate {
         if finalizingDir != nil {
             if dir != finalizingDir && !pendingMeetings.contains(dir) { pendingMeetings.append(dir) }
             refreshRetryItem()
-            say("录音已保存", "上一场整理完，会自动接着整理这一场。")
+            say(L("录音已保存"), L("上一场整理完，会自动接着整理这一场。"))
             return
         }
         guard Config.load().valid else {
-            say("录音已保存，还没整理", "config.json 里有无效的内容，改好之后在菜单里点「重新整理」。", .problem)
+            say(L("录音已保存，还没整理"), L("config.json 里有无效的内容，改好之后在菜单里点「重新整理」。"), .problem)
             return
         }
         let localOnly = readMeta(dir)["local_audio"] as? Bool == true
         var confirmed: String?
         if localOnly, let service = Services.speech(Config.load(), stage: .final), !service.onDevice {
             let alert = NSAlert()
-            alert.messageText = "会后识别已从本机改为 " + service.name
-            alert.informativeText = "继续会把这场会议两路录音中的语音片段交给该服务。取消会保留录音，可切回本机再整理。"
-            alert.addButton(withTitle: "保留录音，稍后整理")
-            alert.addButton(withTitle: "同意发送并整理")
+            alert.messageText = L("会后识别已从本机改为 {0}", service.name)
+            alert.informativeText = L("继续会把这场会议两路录音中的语音片段交给该服务。取消会保留录音，可切回本机再整理。")
+            alert.addButton(withTitle: L("保留录音，稍后整理"))
+            alert.addButton(withTitle: L("同意发送并整理"))
             guard alert.runModal() == .alertSecondButtonReturn else {
                 pendingMeetings.removeAll()  // 文件仍在录制目录，全部恢复为可手动重试
                 refreshRetryItem()
@@ -935,6 +936,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         var env = ProcessInfo.processInfo.environment
         env["HF_HUB_OFFLINE"] = "1"
         env["MEETING_AUDIO_APPROVED"] = confirmed
+        env["MEETING_UI_LANG"] = UILanguage.current.rawValue
         p.environment = env
         // 输出写文件、不用管道：这样就算关掉本程序，整理也能在后台跑完
         try? FileManager.default.createDirectory(atPath: Paths.logs, withIntermediateDirectories: true)
@@ -946,10 +948,10 @@ final class Controller: NSObject, NSApplicationDelegate {
             try p.run()
         } catch {
             finalizingDir = nil
-            say("录音已保存，还没整理", "整理程序没能启动：\(error.localizedDescription)", .problem)
+            say(L("录音已保存，还没整理"), L("整理程序没能启动：{0}", error.localizedDescription), .problem)
             return
         }
-        finalizing("准备中")
+        finalizing(L("准备中"))
         finalizeTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollFinalize(process: p) }
         }
@@ -961,7 +963,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         if let data = FileManager.default.contents(atPath: Paths.status(for: dir)),
            let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { status = j }
         let state = status["state"] as? String ?? "running"
-        let msg = status["message"] as? String ?? "正在整理…"
+        let msg = status["message"] as? String ?? L("正在整理…")
         if process.isRunning {   // 状态文件可能还是上一次失败留下的，以进程是否结束为准
             if live.finalizing != msg { finalizing(msg) }
             return
@@ -972,16 +974,16 @@ final class Controller: NSObject, NSApplicationDelegate {
         live.finalizing = nil
         updateStatusIcon()
         if process.terminationStatus == 2 {
-            finalizeItem.title = "这场会议已在后台整理"
+            finalizeItem.title = L("这场会议已在后台整理")
         } else if state == "done", let folder = status["folder"] as? String {
             lastResultFolder = folder
             openResultItem.isHidden = false
-            finalizeItem.title = "上一场会议已整理好"
+            finalizeItem.title = L("上一场会议已整理好")
             finalized(folder)
             log("finalize done")
         } else {
-            finalizeItem.title = "上一场会议整理失败（录音还在）"
-            let detail = status["message"] as? String ?? "整理程序意外退出"
+            finalizeItem.title = L("上一场会议整理失败（录音还在）")
+            let detail = status["message"] as? String ?? L("整理程序意外退出")
             finalizeFailed(detail, folder: status["folder"] as? String)
             log("finalize failed exit=\(process.terminationStatus)")
         }
@@ -1006,7 +1008,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     func refreshRetryItem() {
         let n = unfinishedDirs().count
         retryItem.isHidden = n == 0
-        retryItem.title = "重新整理没整理完的会议（\(n) 场）"
+        retryItem.title = n == 1 ? L("重新整理没整理完的会议（1 场）") : L("重新整理没整理完的会议（{0} 场）", n)
         start.unfinished = n
     }
 

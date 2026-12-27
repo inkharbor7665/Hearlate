@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor enum StartPreview {
     static func window(_ start: StartModel) -> NSWindow {
         start.refresh()
-        return AppWindow(title: "开始会议", size: NSSize(width: 560, height: 660), minimum: NSSize(width: 480, height: 440), autosave: "",
+        return AppWindow(title: L("开始会议"), size: NSSize(width: 560, height: 660), minimum: NSSize(width: 480, height: 440), autosave: "",
                          content: StartForm(model: start, begin: {}, settings: {}, cancel: {})).window
     }
 }
@@ -102,34 +102,34 @@ import SwiftUI
         await save(panel, "字幕窗_精简")
         prefs.compact = false
         panel.setHeight(compact: false, animate: false)
-        live.notice = .init(text: "没有翻译密钥，只显示原文", settings: true)
+        live.notice = .init(text: L("没有翻译密钥，只显示原文"), settings: true)
         live.rows.append(.init(id: 3, text: "O orçamento é de R$ 48.500, sem frete.", kind: .untranslated))
         await save(panel, "字幕窗_提醒")
         live.rows = rows
-        live.notice = .init(text: "「Zoom」已经不用麦克风了，会议结束了吗？", stop: true)
+        live.notice = .init(text: L("「{0}」已经不用麦克风了，会议结束了吗？", "Zoom"), stop: true)
         await save(panel, "字幕窗_会议好像结束了")
         live.recording = false
-        live.message = .init(title: "「Zoom」在开会，要录音吗？", detail: "点了才会开始录。请先取得参会者同意。", tone: .question, actions: [.init("开始录音") {}, .init("不录") {}, .init("以后不提醒") {}])
+        live.message = .init(title: L("「{0}」在开会，要录音吗？", "Zoom"), detail: L("点了才会开始录。请先取得参会者同意。"), tone: .question, actions: [.init(L("开始录音")) {}, .init(L("不录")) {}, .init(L("以后不提醒")) {}])
         await save(panel, "字幕窗_问要不要录")
-        live.message = .init(title: "会议记录整理好了", detail: "示例供应商周会_20261225-1000", tone: .good, actions: [.init("查看") {}, .init("在访达中打开") {}])
+        live.message = .init(title: L("会议记录整理好了"), detail: "示例供应商周会_20261225-1000", tone: .good, actions: [.init(L("查看")) {}, .init(L("在访达中打开")) {}])
         await save(panel, "字幕窗_整理好")
-        live.message = .init(title: "会议记录没整理完", detail: "翻译、纪要未完成，全文和录音已存好，可重新整理。录音还在", tone: .problem,
-                             actions: [.init("重新整理") {}, .init("先看已有的") {}, .init("关闭") {}])
+        live.message = .init(title: L("会议记录没整理完"), detail: "翻译、纪要未完成，全文和录音已存好，可重新整理。录音还在", tone: .problem,
+                             actions: [.init(L("重新整理")) {}, .init(L("先看已有的")) {}, .init(L("关闭")) {}])
         await save(panel, "字幕窗_没整理完")
         panel.orderOut(nil)
 
         sample(live)
         live.message = nil
         live.notice = nil
-        live.notice = .init(text: "已标重点 12:48", symbol: "star.fill")
+        live.notice = .init(text: L("已标重点 {0}", "12:48"), symbol: "star.fill")
         panel.orderFrontRegardless()
         await save(panel, "字幕窗_标了重点")
         let shownRows = live.rows, shownSource = live.source
         live.rows = []
         live.source = ""
-        live.notice = .init(text: "听到有人说话，但一直没认出字。会议语言选的是「英语」，对吗？", language: true)
+        live.notice = .init(text: L("听到有人说话，但一直没认出字。会议语言选的是「{0}」，对吗？", Services.languageName("en")), language: true)
         await save(panel, "字幕窗_没认出字")
-        live.notice = .init(text: "会议语言换成「葡萄牙语」，刚才没认出来的会重听", symbol: "globe")
+        live.notice = .init(text: L("会议语言换成「{0}」，刚才没认出来的会重听", Services.languageName("pt")), symbol: "globe")
         await save(panel, "字幕窗_换了语言")
         live.rows = shownRows
         live.source = shownSource
@@ -177,7 +177,7 @@ import SwiftUI
         if let first = library.meetings.first {
             library.page = .meeting(first.folder)
             try? await Task.sleep(for: .seconds(1))
-            library.done = "已发到飞书"
+            library.done = L("已发到{0}", L("飞书"))
             if let detail = library.detail {
                 let boxes = "- [ ] 我方：下周三前发合同。 [01:50]\n- [x] 双方：周五上午 10 点再开一次会。 [02:01]"
                 detail.meeting?.summary = "## 接下来要做的事\n" + boxes + "\n## 讨论了什么\n- 批下来的预算是 48,500 雷亚尔，不含运费。 [00:36]"
@@ -211,7 +211,7 @@ import SwiftUI
                 sheet.orderOut(nil)
                 detail.newSpeakers = ["对方 1": "Marina"]
                 detail.guesses = ["对方 1": (12, "Bom dia, aqui é a Marina, da área de compras.")]
-                detail.guessNote = "填好了 1 个，看过依据没问题再保存"
+                detail.guessNote = L("填好了 1 个，看过依据没问题再保存")
                 let names = NSWindow(contentViewController: NSHostingController(rootView: RenameSheet(model: detail, library: library)))
                 await save(names, "改名字" + suffix)
                 names.orderOut(nil)
@@ -224,7 +224,7 @@ import SwiftUI
         if let first = library.meetings.first {
             var item = OverviewModel.Item(title: "上次谈到的交期是哪天？")
             item.text = "- 第一批 12 吨定在 3 月 15 日交付。 [1]\n- 4 月底前再追加 20 吨，译文曾写成 22 吨，以录音为准。 [2]"
-            item.note = "看了 6 场会议"
+            item.note = L("看了 {0} 场会议", 6)
             item.sources = [(21, "00:21"), (66, "01:06")].enumerated().compactMap { i, at in
                 MeetingSource(i, ["folder": first.folder, "name": first.name, "started": "2026-03-02T10:00:00", "start": at.0, "time": at.1])
             }
@@ -242,7 +242,7 @@ import SwiftUI
 
         let settings = SettingsModel()
         settings.reload()
-        let window = AppWindow(title: settings.pane.rawValue, size: NSSize(width: 720, height: 600), minimum: NSSize(width: 640, height: 480), autosave: "",
+        let window = AppWindow(title: settings.pane.title, size: NSSize(width: 740, height: 600), minimum: NSSize(width: 660, height: 480), autosave: "",
                                content: SettingsView(model: settings, prefs: CaptionPrefs()))
         for pane in SettingsModel.Pane.allCases {
             settings.pane = pane
@@ -252,7 +252,7 @@ import SwiftUI
         settings.pane = .push
         await save(window.window, "设置_发到群里_展开" + suffix)
         settings.addGlossary()
-        settings.renameGlossary("新词库", to: "示例供应商")
+        settings.renameGlossary(L("新词库"), to: "示例供应商")
         settings.editGlossary("示例供应商", "Roadmap, Mike, 华东仓")
         settings.newWrong = "华东昌"
         settings.newRight = "华东仓"
@@ -261,12 +261,12 @@ import SwiftUI
         await save(window.window, "设置_词库有内容" + suffix)
         settings.set("record_hotkey", "control+option+M")
         settings.pane = .general
-        window.window.setContentSize(NSSize(width: 720, height: 1260))
+        window.window.setContentSize(NSSize(width: 740, height: 1260))
         await save(window.window, "设置_通用_全部" + suffix)
         settings.pane = .services
-        window.window.setContentSize(NSSize(width: 720, height: 1000))
+        window.window.setContentSize(NSSize(width: 740, height: 1000))
         await save(window.window, "设置_服务_全部" + suffix)
-        window.window.setContentSize(NSSize(width: 720, height: 600))
+        window.window.setContentSize(NSSize(width: 740, height: 600))
         settings.chooseSpeech("system")
         settings.set("language", "pt")
         settings.pane = .services

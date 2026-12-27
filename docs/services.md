@@ -85,7 +85,7 @@ Hearlate 把两件事分开：**语音识别**（声音变文字）和**翻译�
 | --- | --- |
 | `stt_live_model`、`stt_model` | 实时、会后识别用的模型。留空用默认的 |
 | `stt_base_url`、`chat_base_url` | 换成别的地址，比如自己的中转服务或其他地区的入口。**密钥和内容会发到这个地址** |
-| `target_language` | 译文语言，默认 `zh-Hans` |
+| `target_language` | 译文语言。第一次启动时按界面语言写入，没写时按 `zh-Hans` |
 | `diarize` | 会后区分发言人 |
 | `fallback_provider`、`fallback_model` | 备用翻译服务和模型 |
 | `summary_template`、`summary_instructions` | 纪要模板和补充要求 |

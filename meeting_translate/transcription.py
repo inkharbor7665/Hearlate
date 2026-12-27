@@ -11,10 +11,11 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as pcm
-from . import cloud, local, providers, quality, speech, system, text
+from . import cloud, i18n, local, providers, quality, speech, system, text
 from .audio import SR
 from .config import UserError, atomic_json, describe
 from .config import report as log
+from .i18n import t
 from .quality import fmt_time
 
 PIECE_LEN = 300.0  # 交给云端时每段最长 5 分钟，只在停顿处切
@@ -39,12 +40,17 @@ class RecognitionState:
 
     def warning(self):
         """一大半都没认出字，多半是语言选错了，要告诉用户。"""
-        found = [
-            f"{who}有 {max(1, round(lost / 60))} 分钟有声音但没认出字"
-            for who, (lost, total) in self.blank.items()
-            if lost >= 60 and lost >= 0.4 * total
-        ]
-        return "、".join(found) + "，如果说的是别的语言，可以换语言重新识别" if found else ""
+        found = []
+        for who, (lost, total) in self.blank.items():
+            if lost >= 60 and lost >= 0.4 * total:
+                mins = max(1, round(lost / 60))
+                who_name = i18n.speaker(who)
+                found.append(
+                    t("{0}有 1 分钟有声音但没认出字", who_name)
+                    if mins == 1
+                    else t("{0}有 {1} 分钟有声音但没认出字", who_name, mins)
+                )
+        return t("{0}，如果说的是别的语言，可以换语言重新识别", i18n.join_list(found)) if found else ""
 
 
 class Recognized:
@@ -91,18 +97,19 @@ def unrecognizable(exc, others_ok):
 
 def cloud_failure(exc, name):
     """没有本机识别顶上时，把失败的原因说清楚。name 是服务商名称。"""
+    name = i18n.provider_name(name)
     if isinstance(exc, UserError):
-        return UserError(f"{exc}，再重新整理")
+        return UserError(t("{0}，再重新整理", exc))
     status = getattr(exc, "status", None)
     if isinstance(exc, cloud.MissingKeyError):
-        reason = f"还没填 {name} 的密钥，请在菜单「设置」里填好"
+        reason = t("还没填 {0} 的密钥，请在菜单「设置」里填好", name)
     elif status == 429:
-        reason = f"{name} 请求太频繁或额度用完，请稍后再试"
+        reason = t("{0} 请求太频繁或额度用完，请稍后再试", name)
     elif isinstance(exc, cloud.PermanentError):
-        reason = f"{name} 拒绝了请求（HTTP {status}），请在菜单「设置」里检查密钥和模型"
+        reason = t("{0} 拒绝了请求（HTTP {1}），请在菜单「设置」里检查密钥和模型", name, status)
     else:
-        reason = f"连不上 {name}，请检查网络"
-    return UserError(f"{reason}，再重新整理。已认好的部分不会重复上传")
+        reason = t("连不上 {0}，请检查网络", name)
+    return UserError(t("{0}，再重新整理。已认好的部分不会重复上传", reason))
 
 
 def transcribe_channel(cfg, path, language, speaker, status, state):
@@ -112,7 +119,7 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
     if speaker != "对方" and cfg.get("echo_reduction", True):
         ref = os.path.join(os.path.dirname(path), "system.wav")
         if os.path.isfile(ref) and os.path.getsize(ref) > 44:
-            status.set("running", "检查双声道回声")
+            status.set("running", t("检查双声道回声"))
             x = np.memmap(ref, mode="r", dtype="<i2", offset=44, shape=(pcm.wav_samples(ref),))
             # 分块读参考声道，限制长会议的内存占用
             evidence = []
@@ -146,11 +153,11 @@ def transcribe_channel(cfg, path, language, speaker, status, state):
 
 def recognize(cfg, path, audio, regions, language, speaker, status, state):
     """认一路声音里说话的部分。云端没认成的，由本机补。"""
-    label = speaker
+    label = i18n.speaker(speaker)
     endpoint = providers.speech(cfg)
     only_local = endpoint.api == "local"
     if only_local and not local.installed():
-        raise UserError("还没安装本机识别，请在菜单「设置」里安装，再重新整理")
+        raise UserError(t("还没安装本机识别，请在菜单「设置」里安装，再重新整理"))
     use_local = "whisper" if local.installed() else None
     if use_local is None and endpoint.api != "system" and system.ready(language):
         use_local = "system"  # 没装 Whisper 时，用 Mac 自带的顶上
@@ -221,7 +228,7 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
                 )
             return words
 
-    status.set("running", f"认{label}说的话 0%")
+    status.set("running", t("认{0}说的话 {1}%", label, 0))
     if state.probe and todo:
         # 会议结束时云端就连不上：先拿一段试，不行就不再试别的段，免得每段都等到超时
         state.probe = False
@@ -235,7 +242,7 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
             if not results:
                 state.engines.add(use_local)
                 return local_regions(
-                    use_local, audio, regions, language, cfg, speaker, status, label + "（本机）"
+                    use_local, audio, regions, language, cfg, speaker, status, t("{0}（本机）", label)
                 )
         elif unrecognizable(errors[i], bool(results)):
             failed.append(todo.pop(0))
@@ -252,7 +259,7 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
             else:
                 results[i] = words
             done += 1
-            status.set("running", f"认{label}说的话 {int(done / len(pieces) * 100)}%")
+            status.set("running", t("认{0}说的话 {1}%", label, int(done / len(pieces) * 100)))
     if failed and not use_local:
         for i in failed:
             if not unrecognizable(errors.get(i), bool(results)):
@@ -293,7 +300,7 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
             if rb > pieces[i][0] and ra < pieces[i][1]
         ]
         out += local_regions(
-            use_local, audio, sub, language, cfg, speaker, status, label + "（本机补认）"
+            use_local, audio, sub, language, cfg, speaker, status, t("{0}（本机补认）", label)
         )
     return sorted(out, key=lambda s: s["start"])
 
@@ -335,7 +342,7 @@ def local_regions(engine, audio, regions, language, cfg, speaker, status, label)
     out, done = [], 0.0
     prev = ""
     for i, (a, b) in enumerate(chunks):
-        status.set("running", f"认{label}说的话 {int(done / max(total, 1) * 100)}%")
+        status.set("running", t("认{0}说的话 {1}%", label, int(done / max(total, 1) * 100)))
         seg = audio[int(a * SR) : int(b * SR)]
         prompt = local.prompt(vocab, prev)
         dropped = []
@@ -346,7 +353,9 @@ def local_regions(engine, audio, regions, language, cfg, speaker, status, label)
                 parts = local.whisper(seg, language, prompt, dropped=dropped, model=model)
         except Exception as e:
             log(f"{engine} error {speaker} chunk {i}: {describe(e)}")
-            raise RuntimeError(f"{speaker}第 {i + 1} 段本机识别失败，录音已保留") from e
+            raise RuntimeError(
+                t("{0}第 {1} 段本机识别失败，录音已保留", i18n.speaker(speaker), i + 1)
+            ) from e
         for p in parts:
             s, e = a + p["start"], min(b, a + p["end"])
             item = {"start": s, "end": max(e, s + 0.1), "speaker": speaker, "text": p["text"]}

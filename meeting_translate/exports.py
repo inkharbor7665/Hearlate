@@ -4,7 +4,9 @@ import csv
 import io
 import json
 
-from . import notes, quality, records
+from . import i18n, notes, quality, records
+from .config import UserValueError
+from .i18n import t
 from .quality import fmt_time
 
 FORMATS = {
@@ -21,9 +23,10 @@ CUE_CHARS = 90
 
 def pick(p, mode):
     """mode 是 both、source 或 target。译文没翻出来或跟原文一样时只给一行。"""
-    source, target = p["text"], "" if p.get("translation_failed") else p.get("zh", "")
+    source = i18n.show_paragraph_text(p)
+    target = "" if p.get("translation_failed") else i18n.show_paragraph_zh(p)
     if mode == "target":
-        return [target or "〔翻译待补〕"]
+        return [target or t("〔翻译待补〕")]
     if mode == "source" or not target or target == source:
         return [source]
     return [source, target]
@@ -66,8 +69,9 @@ def cues(paras, mode):
             shown = [column[i] for column in pieces if column[i]]
             if shown:
                 a, b = (p["start"] + seconds * k / count for k in (i, i + 1))
-                out.append([a, b, p["speaker"], shown])
+                out.append([a, b, i18n.speaker(p["speaker"]), shown])
     # 先切完所有发言再按毫秒排序。相同起点合为一条，保留两人的名字和完整文字。
+    colon = "：" if i18n.is_zh() else ": "
     ordered = []
     for start, end, speaker, lines in sorted(out, key=lambda row: row[0]):
         start = max(0, round(start, 3))
@@ -76,7 +80,7 @@ def cues(paras, mode):
             last = ordered[-1]
             if last[0] == start:
                 last[1] = max(last[1], end)
-                last[3].extend([speaker + "：" + lines[0], *lines[1:]])
+                last[3].extend([speaker + colon + lines[0], *lines[1:]])
                 continue
             last[1] = min(last[1], start)
         ordered.append([start, end, speaker, list(lines)])
@@ -84,8 +88,9 @@ def cues(paras, mode):
 
 
 def srt(meeting, mode):
+    colon = "：" if i18n.is_zh() else ": "
     return "\n".join(
-        f"{i}\n{clock(a, ',')} --> {clock(b, ',')}\n{who}：" + "\n".join(shown) + "\n"
+        f"{i}\n{clock(a, ',')} --> {clock(b, ',')}\n{who}{colon}" + "\n".join(shown) + "\n"
         for i, (a, b, who, shown) in enumerate(cues(meeting["paragraphs"], mode), 1)
     )
 
@@ -101,28 +106,30 @@ def vtt(meeting, mode):
 
 
 def md(meeting, mode):
+    src_lang, dst_lang = meeting.get("language", ""), meeting.get("target_language", "")
     head = [
-        f"# {meeting['name'] or '会议'}",
+        f"# {meeting['name'] or t('会议')}",
         "",
-        f"- 日期：{meeting['date_text']}",
-        f"- 时长：{fmt_time(meeting['duration'])}",
+        f"- {t('日期：{0}', meeting['date_text'])}",
+        f"- {t('时长：{0}', fmt_time(meeting['duration']))}",
     ]
     if meeting.get("engine_note"):
-        head.append(f"- 整理方式：{meeting['engine_note']}")
+        head.append(f"- {t('整理方式：{0}', meeting['engine_note'])}")
     body = []
     if mode == "both" and meeting.get("summary"):
-        body += ["", meeting["summary"].strip()]
+        body += ["", i18n.summary_display(meeting["summary"].strip())]
     for name, lines in (
-        (("话题", records.outline(meeting)), ("我的笔记", notes.lines(meeting)))
+        ((t("话题"), records.outline(meeting)), (t("我的笔记"), notes.lines(meeting)))
         if mode == "both"
         else ()
     ):
         if lines:
             body += ["", f"## {name}", "", *(f"- {line}" for line in lines)]
-    body += ["", "## 全文", ""]
+    body += ["", f"## {t('全文')}", ""]
     for p in meeting["paragraphs"]:
-        note = quality.warnings(p)
-        body.append(f"**[{fmt_time(p['start'])}] {p['speaker']}**" + (f"（{note}）" if note else ""))
+        note = i18n.warnings_text(quality.warnings(p, src_lang, dst_lang))
+        who = i18n.speaker(p["speaker"])
+        body.append(f"**[{fmt_time(p['start'])}] {who}**" + (t("（{0}）", note) if note else ""))
         lines = pick(p, mode)
         body += ["", "> " + lines[0], "", lines[1], ""] if len(lines) == 2 else ["", lines[0], ""]
     return "\n".join(head + body).rstrip() + "\n"
@@ -133,46 +140,56 @@ def csv_text(meeting, mode):
         # 表格软件会把这些开头当公式执行，发言内容不可信
         return "'" + s if s[:1] in "=+-@\t\r" else s
 
+    src_lang, dst_lang = meeting.get("language", ""), meeting.get("target_language", "")
     buf = io.StringIO()
     writer = csv.writer(buf)
-    columns = {"both": ["原文", "译文"], "source": ["原文"], "target": ["译文"]}[mode]
-    writer.writerow(["开始", "结束", "发言人", *columns, "备注"])
+    col_src, col_dst = t("原文"), t("译文")
+    columns = {"both": [col_src, col_dst], "source": [col_src], "target": [col_dst]}[mode]
+    writer.writerow([t("开始"), t("结束"), t("发言人"), *columns, t("备注")])
     for p in meeting["paragraphs"]:
-        values = {"原文": p["text"], "译文": pick(p, "target")[0]}
+        values = {col_src: i18n.show_paragraph_text(p), col_dst: pick(p, "target")[0]}
         writer.writerow(
             [
                 clock(p["start"], "."),
                 clock(p["end"], "."),
-                cell(p["speaker"]),
+                cell(i18n.speaker(p["speaker"])),
                 *(cell(values[c]) for c in columns),
-                quality.warnings(p),
+                i18n.warnings_text(quality.warnings(p, src_lang, dst_lang)),
             ]
         )
     return "\ufeff" + buf.getvalue()  # 有这个标记 Excel 才不会把中文显示成乱码
 
 
 def txt(meeting, mode):
-    out = [
-        f"{meeting['name'] or '会议'}　{meeting['date_text']}　时长 {fmt_time(meeting['duration'])}",
-        "",
-    ]
+    title = meeting["name"] or t("会议")
+    if i18n.is_zh():
+        out = [f"{title}　{meeting['date_text']}　时长 {fmt_time(meeting['duration'])}", ""]
+        colon, indent = "：", "　　"
+    else:
+        out = [f"{title} | {meeting['date_text']} | {t('时长')} {fmt_time(meeting['duration'])}", ""]
+        colon, indent = ": ", "    "
     for p in meeting["paragraphs"]:
         first, *rest = pick(p, mode)
-        out.append(f"[{fmt_time(p['start'])}] {p['speaker']}：{first}")
-        out += ["　　" + line for line in rest]
+        out.append(f"[{fmt_time(p['start'])}] {i18n.speaker(p['speaker'])}{colon}{first}")
+        out += [indent + line for line in rest]
     return "\n".join(out) + "\n"
 
 
 def render(meeting, kind, mode="both"):
     if kind not in FORMATS:
-        raise ValueError("不支持的导出格式")
+        raise UserValueError(t("不支持的导出格式"))
     if mode not in ("both", "source", "target"):
-        raise ValueError("导出内容只能是 both、source 或 target")
+        raise UserValueError(t("导出内容只能是 both、source 或 target"))
     if kind == "json" and mode != "both":
         # 单语分享只选必要字段，不带纪要、原始麦克风副本、笔记、发言人映射等。
         key = "zh" if mode == "target" else "text"
         rows = [
-            {"start": p["start"], "end": p["end"], "speaker": p["speaker"], key: pick(p, mode)[0]}
+            {
+                "start": p["start"],
+                "end": p["end"],
+                "speaker": i18n.speaker(p["speaker"]),
+                key: pick(p, mode)[0],
+            }
             for p in meeting["paragraphs"]
         ]
         return json.dumps({"paragraphs": rows}, ensure_ascii=False, indent=2) + "\n"

@@ -85,16 +85,16 @@ struct TodosPage: View {
         let groups = model.groups()
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Text(model.left == 0 ? "都做完了" : "还有 \(model.left) 件没做").foregroundStyle(.secondary).monospacedDigit()
+                Text(model.left == 0 ? L("都做完了") : model.left == 1 ? L("还有 1 件没做") : L("还有 {0} 件没做", model.left)).foregroundStyle(.secondary).monospacedDigit()
                     .opacity(model.items.isEmpty ? 0 : 1)
                 Spacer()
-                Button("放进提醒事项") { library.remind(groups.flatMap(\.items)) }.disabled(groups.allSatisfy { $0.items.allSatisfy(\.done) })
-                    .help("把下面没做完的放进 Mac 的「提醒事项」，手机上也能看到。放过的不会重复放")
-                Toggle("显示做完的", isOn: $model.doneShown).toggleStyle(.checkbox)
-                Picker("范围", selection: $model.days) {
-                    Text("全部会议").tag(0)
-                    Text("最近 7 天").tag(7)
-                    Text("最近 30 天").tag(30)
+                Button(L("放进提醒事项")) { library.remind(groups.flatMap(\.items)) }.disabled(groups.allSatisfy { $0.items.allSatisfy(\.done) })
+                    .help(L("把下面没做完的放进 Mac 的「提醒事项」，手机上也能看到。放过的不会重复放"))
+                Toggle(L("显示做完的"), isOn: $model.doneShown).toggleStyle(.checkbox)
+                Picker(L("范围"), selection: $model.days) {
+                    Text(L("全部会议")).tag(0)
+                    Text(L("最近 7 天")).tag(7)
+                    Text(L("最近 30 天")).tag(30)
                 }
                 .labelsHidden().fixedSize()
             }
@@ -102,12 +102,12 @@ struct TodosPage: View {
             Divider()
             if let error = model.error {
                 ContentUnavailableView {
-                    Label("读不出待办", systemImage: "exclamationmark.triangle")
-                } description: { Text(error) } actions: { Button("再试一次", action: model.load) }
+                    Label(L("读不出待办"), systemImage: "exclamationmark.triangle")
+                } description: { Text(error) } actions: { Button(L("再试一次"), action: model.load) }
             } else if !model.loaded {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if groups.isEmpty {
-                ContentUnavailableView("没有要做的事", systemImage: "checklist", description: Text("纪要里写到的待办会汇总到这里。勾掉后，那场会议的纪要也会一起改。"))
+                ContentUnavailableView(L("没有要做的事"), systemImage: "checklist", description: Text(L("纪要里写到的待办会汇总到这里。勾掉后，那场会议的纪要也会一起改。")))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 26) {
@@ -128,7 +128,7 @@ struct TodosPage: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help("打开这场会议").accessibilityAddTraits(.isHeader)
+            .buttonStyle(.plain).help(L("打开这场会议")).accessibilityAddTraits(.isHeader)
             ForEach(group.items) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     TodoBox(item: item, mark: library.mark)
@@ -136,7 +136,7 @@ struct TodosPage: View {
                     Spacer(minLength: 8)
                     if let time = item.time {
                         Button(clock(Int(time))) { library.open(item.folder, at: time) }
-                            .buttonStyle(.plain).font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent).help("打开这场会议，跳到这个时间")
+                            .buttonStyle(.plain).font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent).help(L("打开这场会议，跳到这个时间"))
                     }
                 }
             }
@@ -144,7 +144,7 @@ struct TodosPage: View {
     }
 
     private func day(_ date: Date) -> String {
-        date == .distantPast ? "" : date.formatted(.dateTime.locale(Locale(identifier: "zh_CN")).month().day().weekday())
+        date == .distantPast ? "" : date.formatted(.dateTime.locale(UILanguage.current.locale).month().day().weekday())
     }
 }
 
@@ -154,7 +154,7 @@ struct TodoBox: View {
     let mark: (TodoItem, Bool) -> Void
     var body: some View {
         Toggle(item.text, isOn: Binding(get: { item.done }, set: { mark(item, $0) }))
-            .toggleStyle(.checkbox).labelsHidden().help(item.done ? "改回没做完" : "做完了")
+            .toggleStyle(.checkbox).labelsHidden().help(item.done ? L("改回没做完") : L("做完了"))
     }
 }
 
@@ -162,37 +162,55 @@ struct TodoBox: View {
 
 /// 能发到的地方。id、钥匙串服务名和域名要与 push.py 一致。
 struct PushService: Identifiable {
-    let id, name, host, sample, help: String
+    let id, name, host, sample: String
     var signed = false     // 可以另填签名密钥
     var keyService: String { "hearlate-push-" + id }
     var secretService: String { keyService + "-secret" }
     func env(_ suffix: String = "") -> String { "HEARLATE_PUSH_" + id.uppercased() + suffix }
 
+    var displayName: String {
+        switch id {
+        case "feishu": L("飞书")
+        case "dingtalk": L("钉钉")
+        case "wecom": L("企业微信")
+        case "webhook": L("自定义地址")
+        default: name
+        }
+    }
+
+    var displayHelp: String {
+        switch id {
+        case "feishu": L("在群设置里添加自定义机器人，把它给的地址粘到这里。开了签名校验的，再填签名密钥。")
+        case "dingtalk": L("在群设置里添加自定义机器人，把它给的地址粘到这里。安全设置选加签的，再填 SEC 开头的密钥；选关键词的，填「会议纪要」。")
+        case "wecom": L("在群里添加群机器人，把它给的地址粘到这里。")
+        case "slack": L("用 Incoming Webhook 的地址。")
+        case "webhook": L("发到你自己的服务，内容是 JSON：会议名称、时间、时长、语言、纪要和待办。")
+        default: ""
+        }
+    }
+
     static let all = [
-        PushService(id: "feishu", name: "飞书", host: "open.feishu.cn", sample: "https://open.feishu.cn/open-apis/bot/v2/hook/…",
-                    help: "在群设置里添加自定义机器人，把它给的地址粘到这里。开了签名校验的，再填签名密钥。", signed: true),
-        PushService(id: "dingtalk", name: "钉钉", host: "oapi.dingtalk.com", sample: "https://oapi.dingtalk.com/robot/send?access_token=…",
-                    help: "在群设置里添加自定义机器人，把它给的地址粘到这里。安全设置选加签的，再填 SEC 开头的密钥；选关键词的，填「会议纪要」。", signed: true),
-        PushService(id: "wecom", name: "企业微信", host: "qyapi.weixin.qq.com", sample: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…",
-                    help: "在群里添加群机器人，把它给的地址粘到这里。"),
-        PushService(id: "slack", name: "Slack", host: "hooks.slack.com", sample: "https://hooks.slack.com/services/…",
-                    help: "用 Incoming Webhook 的地址。"),
-        PushService(id: "webhook", name: "自定义地址", host: "", sample: "https://…",
-                    help: "发到你自己的服务，内容是 JSON：会议名称、时间、时长、语言、纪要和待办。"),
+        PushService(id: "feishu", name: "飞书", host: "open.feishu.cn", sample: "https://open.feishu.cn/open-apis/bot/v2/hook/…", signed: true),
+        PushService(id: "dingtalk", name: "钉钉", host: "oapi.dingtalk.com", sample: "https://oapi.dingtalk.com/robot/send?access_token=…", signed: true),
+        PushService(id: "wecom", name: "企业微信", host: "qyapi.weixin.qq.com", sample: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…"),
+        PushService(id: "slack", name: "Slack", host: "hooks.slack.com", sample: "https://hooks.slack.com/services/…"),
+        PushService(id: "webhook", name: "自定义地址", host: "", sample: "https://…"),
     ]
 
     /// 地址不对时返回原因。
     func problem(_ text: String) -> String? {
-        guard let url = URL(string: text), let host = url.host(), !host.isEmpty, url.user() == nil else { return "这不是一个完整的地址，请重新复制" }
+        guard let url = URL(string: text), let host = url.host(), !host.isEmpty, url.user() == nil else { return L("这不是一个完整的地址，请重新复制") }
         if ["localhost", "127.0.0.1", "::1"].contains(host) { return nil }
-        if url.scheme != "https" { return "地址要以 https:// 开头" }
+        if url.scheme != "https" { return L("地址要以 https:// 开头") }
         let hosts = id == "feishu" ? [self.host, "open.larksuite.com"] : [self.host]
-        return id == "webhook" || hosts.contains(host) ? nil : "这不是\(name)的机器人地址"
+        return id == "webhook" || hosts.contains(host) ? nil : L("这不是{0}的机器人地址", displayName)
     }
 
     /// 发之前要让人看清发给谁、发什么。
-    var question: String { id == "webhook" ? "把纪要发到你填的地址？" : "把纪要发到\(name)群？" }
+    var question: String { id == "webhook" ? L("把纪要发到你填的地址？") : L("把纪要发到{0}群？", displayName) }
     func detail(_ meeting: String) -> String {
-        "会发出「\(meeting)」的名称、时间、纪要和待办，" + (id == "webhook" ? "" : "群里的人都能看到。") + "全文和录音不会发。发出去后，在这里撤不回来。"
+        id == "webhook"
+            ? L("会发出「{0}」的名称、时间、纪要和待办，全文和录音不会发。发出去后，在这里撤不回来。", meeting)
+            : L("会发出「{0}」的名称、时间、纪要和待办，群里的人都能看到。全文和录音不会发。发出去后，在这里撤不回来。", meeting)
     }
 }

@@ -81,6 +81,7 @@ final class FakeInput: MicInput {
         try await microphone()
         reminders()
         try await onScreen()
+        multilingualReminders()
     }
 
     static func alignment() {
@@ -364,5 +365,47 @@ final class FakeInput: MicInput {
         c.recording = false
         [theirs, mine, silent].forEach { $0.close() }
         print("PASS caption window shows recording problems and clears them")
+    }
+
+    /// 录音提醒在四种界面语言下都能正常触发，且不包含未翻译的汉字。
+    static func multilingualReminders() {
+        let prev = Paths.env("MEETING_UI_LANG")
+        defer {
+            if let prev { setenv("MEETING_UI_LANG", prev, 1) } else { unsetenv("MEETING_UI_LANG") }
+        }
+        let full = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
+        let hasCJK: (String) -> Bool = { $0.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } }
+        for (code, diskWord, micWord, spaceWord) in [
+            ("en", "Disk is full", "Microphone", "MB"),
+            ("es", "Disco lleno", "Micrófono", "MB"),
+            ("pt-BR", "Disco cheio", "Microfone", "MB"),
+            ("zh-Hans", "磁盘满了", "麦克风", "MB"),
+        ] {
+            setenv("MEETING_UI_LANG", code, 1)
+            var watch = RecordingWatch()
+            var h = RecordingWatch.Health(free: 50_000_000_000, micBehind: 0.2, micSince: 0, micHeard: 3)
+            h.failure = full
+            let diskNotice = watch.check(at: 10, h)!
+            precondition(diskNotice.text.contains(diskWord), "\(code): \(diskNotice.text)")
+            h.failure = nil
+            h.lost = 1
+            let resumed = watch.check(at: 12, h)!
+            precondition(resumed.good && !resumed.text.isEmpty, "\(code): \(resumed.text)")
+            h.micBehind = 6
+            let micNotice = watch.check(at: 20, h)!
+            precondition(micNotice.text.contains(micWord), "\(code): \(micNotice.text)")
+            h.micBehind = 0.1
+            let micBack = watch.check(at: 25, h)!
+            precondition(micBack.good && micBack.text.contains(micWord), "\(code): \(micBack.text)")
+            h.free = 460_800_000
+            let spaceNotice = watch.check(at: 30, h)!
+            precondition(spaceNotice.text.contains("460") && spaceNotice.text.contains(spaceWord), "\(code): \(spaceNotice.text)")
+            if code != "zh-Hans" {
+                for text in [diskNotice.text, resumed.text, micNotice.text, micBack.text, spaceNotice.text, RecordingWatch.length(60), RecordingWatch.length(7200)] {
+                    precondition(!hasCJK(text), "未翻译的汉字 [\(code)]: \(text)")
+                }
+            }
+        }
+        print("PASS recording reminders work in en, es, pt-BR, zh-Hans")
     }
 }

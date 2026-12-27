@@ -15,9 +15,10 @@ from pathlib import Path
 import numpy as np
 
 from . import audio as pcm
-from . import cloud, providers
+from . import cloud, i18n, providers
 from .audio import SR
 from .config import UserError, describe, log
+from .i18n import t
 
 
 class NotReady(UserError, cloud.PermanentError):
@@ -36,18 +37,23 @@ def tool():
 
 
 def _name(language):
-    return providers.LANGUAGE_NAMES.get(language, "")
+    return i18n.language_name(language) if language in providers.LANGUAGE_NAMES else ""
 
 
 def _run(*args, vocabulary="", timeout=60):
     if (path := tool()) is None:
-        raise NotReady("Mac 自带识别要 macOS 26 或更新的系统")
+        raise NotReady(t("Mac 自带识别要 macOS 26 或更新的系统"))
     env = {**os.environ, "MEETING_VOCAB": vocabulary}
     done = subprocess.run([path, *args], capture_output=True, env=env, timeout=timeout, check=False)
     if done.returncode == 3:
-        raise NotReady(f"Mac 自带识别不支持{_name(args[1]) or '这种语言'}，请换一个识别服务")
+        raise NotReady(t("Mac 自带识别不支持{0}，请换一个识别服务", _name(args[1]) or t("这种语言")))
     if done.returncode == 4:
-        raise NotReady(f"还没下载{_name(args[1]) or '任何'}语音包，请在菜单「设置」里下载")
+        lang_name = _name(args[1])
+        raise NotReady(
+            t("还没下载{0}语音包，请在菜单「设置」里下载", lang_name)
+            if lang_name
+            else t("还没下载任何语音包，请在菜单「设置」里下载")
+        )
     if done.returncode:
         raise ValueError(f"system speech exit {done.returncode}")
     return json.loads(done.stdout.splitlines()[-1])
@@ -71,17 +77,22 @@ def ready(language):
 def install(language, listen=None):
     """让系统下载语音包。包由系统统一存放，几个应用共用一份。"""
     if (path := tool()) is None:
-        raise NotReady("Mac 自带识别要 macOS 26 或更新的系统")
+        raise NotReady(t("Mac 自带识别要 macOS 26 或更新的系统"))
     last = {}
     with subprocess.Popen([path, "install", language], stdout=subprocess.PIPE) as process:
         for line in process.stdout:
             last = json.loads(line)
             if listen and "progress" in last:
-                listen("running", f"下载{_name(language)}语音包 {int(last['progress'] * 100)}%")
+                lang_name = _name(language)
+                pct = int(last["progress"] * 100)
+                listen(
+                    "running",
+                    t("下载{0}语音包 {1}%", lang_name, pct) if lang_name else t("下载语音包 {0}%", pct),
+                )
     if process.returncode == 3:
-        raise NotReady(f"Mac 自带识别不支持{_name(language) or '这种语言'}")
+        raise NotReady(t("Mac 自带识别不支持{0}", _name(language) or t("这种语言")))
     if process.returncode or last.get("status") != "installed":
-        raise UserError("语音包没有下载完，请检查网络和磁盘空间后再试")
+        raise UserError(t("语音包没有下载完，请检查网络和磁盘空间后再试"))
     return last
 
 

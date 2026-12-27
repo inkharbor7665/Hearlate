@@ -5,7 +5,7 @@
 
 [English](README.md) · [Español](README.es.md) · [Português (BR)](README.pt-BR.md) · **简体中文**
 
-Hearlate 面向需要听懂外语会议的人，把电脑里播放的发言实时翻成你熟悉的语言，会后生成带时间的双语全文、纪要和回听页面。macOS 版在菜单栏显示「译」，在主窗口里看、搜、问；另有一个独立的 [Windows 客户端](windows/)。两端都直接录制系统声音，不会有机器人加入会议。
+Hearlate 面向需要听懂外语会议的人，把电脑里播放的发言实时翻成你熟悉的语言，会后生成带时间的双语全文、纪要和回听页面。macOS 版常驻菜单栏，在主窗口里看、搜、问；另有一个独立的 [Windows 客户端](windows/)。两端都直接录制系统声音，不会有机器人加入会议。
 
 **下载 1.3.0**　[在线体验示例](https://inkharbor7665.github.io/Hearlate/?lang=zh)　[macOS · Apple 芯片](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg)　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe)　[离线示例包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip)　[SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
 
@@ -56,13 +56,13 @@ Hearlate 面向需要听懂外语会议的人，把电脑里播放的发言实�
 1. 到[下载页](https://github.com/inkharbor7665/Hearlate/releases/latest)下载名字以 `macOS-arm64.dmg` 结尾的文件，打开后把 Hearlate 拖进「应用程序」。
 2. 双击 Hearlate。应用还没有做苹果公证，系统会提示无法验证，点「完成」。
 3. 打开「系统设置 → 隐私与安全性」，拉到最下面，在 Hearlate 旁边点「仍要打开」。只有第一次需要这样放行。
-4. 打开后是主窗口，「开会前检查」会列出还缺什么。点「去设置」选好识别与翻译服务并填入所需密钥，点「保存并测试」。关掉窗口后，从屏幕右上角的「译」找回来。
+4. 打开后是主窗口，「开会前检查」会列出还缺什么。点「去设置」选好识别与翻译服务并填入所需密钥，点「保存并测试」。关掉窗口后，从屏幕右上角的 Hearlate 图标找回来。
 
 ### 选择识别和翻译服务
 
 Hearlate 把**语音识别**和**翻译与纪要**分开：两边可以各任选一家云端服务，也可以在本机识别，或者用本机模型（Ollama / LM Studio）翻译。各家的能力、流式支持和隐私边界见[选择识别和翻译服务](docs/services.md)。
 
-未改动设置时，应用默认选中 **xAI** 做识别、**DeepSeek** 做翻译和纪要，译文语言默认 `zh-Hans`。随时可以在「译 → 设置… → 服务」里更换服务商或移除密钥。
+未改动设置时，应用默认选中 **xAI** 做识别、**DeepSeek** 做翻译和纪要，译文语言跟界面语言一致。随时可以在「设置 → 服务」里更换服务商或移除密钥。
 
 | 角色 | 用来做什么 | 不配会怎样 |
 | --- | --- | --- |
@@ -99,11 +99,11 @@ Hearlate 把**语音识别**和**翻译与纪要**分开：两边可以各任选
 
 ### 开会
 
-1. 在主窗口点「开始会议」，或点菜单栏的「译 → 开始会议…」。会议名称和这场的专有名词都可以不填。几个人围着一台 Mac 开会时，把「会议方式」改成线下会议，字幕就听麦克风。
+1. 在主窗口点「开始会议」，或点菜单栏的「菜单栏图标 → 开始会议…」。会议名称和这场的专有名词都可以不填。几个人围着一台 Mac 开会时，把「会议方式」改成线下会议，字幕就听麦克风。
 2. 看一眼「开会前检查」。初次使用时，按提示允许麦克风和系统录音，也可以先「试音」。
 3. 点「开始录音」。字幕窗只显示对方的发言。鼠标移上去会出现工具条，可以调字号、切精简模式、标重点、回看、结束。
 4. 点字幕回看本场内容。在下面可以随手记一句，也可以问「刚才说了什么」、让它帮忙接话，或把想说的话翻成对方的语言。
-5. 语言选错、一直没有字时，字幕窗会提醒。开着会也能在「译 → 会议语言」里换，没认出来的最近一分钟会重听。
+5. 语言选错、一直没有字时，字幕窗会提醒。开着会也能在「菜单栏图标 → 会议语言」里换，没认出来的最近一分钟会重听。
 6. 点「结束」，等后台整理。整理好后，字幕窗和菜单里都能打开。
 
 Zoom、Teams、腾讯会议等在用麦克风时，会问一声要不要录，点了才录。不想被问，在「设置… → 通用」里关掉。开始录音和标重点都可以设全局快捷键，默认没有设。
@@ -141,7 +141,7 @@ Zoom、Teams、腾讯会议等在用麦克风时，会问一声要不要录，�
 
 | 配置项 | 含义 |
 | --- | --- |
-| `language`、`target_language` | 会议语言和译文语言。会议语言填 `auto` 或 [languages.json](meeting_translate/languages.json) 里的编号，译文语言默认 `zh-Hans` |
+| `language`、`target_language` | 会议语言和译文语言。会议语言填 `auto` 或 [languages.json](meeting_translate/languages.json) 里的编号，第一次启动时译文语言跟界面语言一致 |
 | `live_asr`、`final_asr` | 实时和会后识别用哪家，默认 `xai`。可填的值见[选择服务](docs/services.md) |
 | `chat_provider` | 翻译和纪要用哪家，留空为 DeepSeek |
 | `live_model`、`final_model`、`summary_model` | 实时翻译、全文翻译和纪要模型，留空用默认的 |

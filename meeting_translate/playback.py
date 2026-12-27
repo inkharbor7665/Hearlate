@@ -1,10 +1,12 @@
 """会议回听网页：单个 HTML 文件，不联网，跟录音放在一起就能用。样式和脚本在 playback.html。"""
 
 import html
+import json
 import re
 from pathlib import Path
 
-from . import notes, quality, records
+from . import i18n, notes, quality, records
+from .i18n import t
 from .quality import NUMBER, STAMP, fmt_time
 
 
@@ -18,41 +20,68 @@ def _numbers(s):
     return NUMBER.sub(r"<mark>\g<0></mark>", html.escape(s))
 
 
-def page(meeting, second="中文"):
+def page(meeting, second=None):
+    if second is None:
+        dst = meeting.get("target_language", "zh-Hans")
+        second = t("中文") if dst.startswith("zh") else t("译文")
+    src_lang, dst_lang = meeting.get("language", ""), meeting.get("target_language", "")
     summary = []
     for line in meeting["summary"].splitlines():
         line = line.strip()
         if line.startswith("#"):
             summary.append("<h2>" + html.escape(line.lstrip("# ")) + "</h2>")
         elif line:
-            text = html.escape(quality.box(re.sub(r"^[-*•]\s+", "", line)))
+            shown_line = i18n.summary_display(line)
+            text = html.escape(quality.box(re.sub(r"^[-*•]\s+", "", shown_line)))
             summary.append("<p>" + STAMP.sub(_jump, text) + "</p>")
-    for name, lines in (("话题", records.outline(meeting)), ("我的笔记", notes.lines(meeting))):
+    for name, lines in ((t("话题"), records.outline(meeting)), (t("我的笔记"), notes.lines(meeting))):
         if lines:
-            summary.append(f"<h2>{name}</h2>")
+            summary.append(f"<h2>{html.escape(name)}</h2>")
             summary += ["<p>" + STAMP.sub(_jump, html.escape(line)) + "</p>" for line in lines]
     rows = []
     for p in meeting["paragraphs"]:
         stamp = STAMP.sub(_jump, "[" + fmt_time(p["start"]) + "]")
-        note = quality.warnings(p)
-        translated = p.get("zh") and p["zh"] != p["text"]
+        note = i18n.warnings_text(quality.warnings(p, src_lang, dst_lang))
+        who = i18n.speaker(p["speaker"])
+        text_shown = i18n.show_paragraph_text(p)
+        zh_shown = i18n.show_paragraph_zh(p)
+        translated = zh_shown and zh_shown != text_shown
+        sep = "　" if i18n.is_zh() else " · "
         rows.append(
-            f'<article data-start="{p["start"]:.2f}">{stamp}　{html.escape(p["speaker"])}'
-            + (f"　<strong>{note}</strong>" if note else "")
-            + f"<p{' class=src' if translated else ''}>{_numbers(p['text'])}</p>"
+            f'<article data-start="{p["start"]:.2f}">{stamp}{sep}{html.escape(who)}'
+            + (f"{sep}<strong>{html.escape(note)}</strong>" if note else "")
+            + f"<p{' class=src' if translated else ''}>{_numbers(text_shown)}</p>"
         )
         if translated:
-            rows.append(f"<p>{_numbers(p['zh'])}</p>")
+            rows.append(f"<p>{_numbers(zh_shown)}</p>")
         if p.get("mic_original"):
             rows.append(
-                "<details><summary>查看去重前的麦克风转写</summary>"
+                f"<details><summary>{html.escape(t('查看去重前的麦克风转写'))}</summary>"
                 + html.escape(p["mic_original"])
                 + "</details>"
             )
         rows.append("</article>")
+    title = meeting["name"] or t("会议")
     values = {
-        "title": html.escape(meeting["name"] or "会议"),
-        "second": html.escape(second),
+        "html_lang": i18n.html_lang(),
+        "page_title": html.escape(t("{0}，会议回听", title)),
+        "title": html.escape(title),
+        "find_placeholder": html.escape(t("在全文里查找，按 / 跳到这里")),
+        "find_aria": html.escape(t("在全文里找")),
+        "speed_label": html.escape(t("速度")),
+        "follow_label": html.escape(t("跟着录音滚动")),
+        "hint_text": html.escape(
+            t("点时间回听，空格播放或暂停，左右键退进 5 秒。录音与本页需放在同一文件夹。")
+        ),
+        "transcript_heading": html.escape(t("原文与{0}", second)),
+        "lost_text": json.dumps(
+            t("没找到录音，可能已经移走。点时间会跳到那一段文字。"), ensure_ascii=False
+        ),
+        "play_error_text": json.dumps(
+            t("请检查同一文件夹内的录音.m4a，或点击播放键。"), ensure_ascii=False
+        ),
+        "count_one": json.dumps(t("1 段"), ensure_ascii=False),
+        "count_many": json.dumps(t("{0} 段"), ensure_ascii=False),
         "summary": "\n".join(summary),
         "paragraphs": "\n".join(rows),
     }

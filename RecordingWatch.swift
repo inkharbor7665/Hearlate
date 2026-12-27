@@ -34,32 +34,34 @@ struct RecordingWatch {
     mutating func check(at now: Double, _ h: Health) -> Notice? {
         if let failure = h.failure {
             told[.unsaved] = now
-            return Notice(text: Self.isFull(failure) ? "磁盘满了，声音没有存下来。请马上腾出空间，腾出后会接着录"
-                : "录音写不进磁盘，声音没有存下来。请检查存放录音的磁盘", seconds: 2)
+            return Notice(text: Self.isFull(failure) ? L("磁盘满了，声音没有存下来。请马上腾出空间，腾出后会接着录")
+                : L("录音写不进磁盘，声音没有存下来。请检查存放录音的磁盘"), seconds: 2)
         }
         if told.removeValue(forKey: .unsaved) != nil {
-            return Notice(text: "录音又能存了，接着录。前面有 \(max(1, h.lost)) 秒没存下来", seconds: 4, good: true)
+            let lost = max(1, h.lost)
+            return Notice(text: lost == 1 ? L("录音又能存了，接着录。前面有 1 秒没存下来")
+                : L("录音又能存了，接着录。前面有 {0} 秒没存下来", lost), seconds: 4, good: true)
         }
 
         if h.micBehind >= Self.micGone {
             if h.room {
                 told[.mic] = now
-                return Notice(text: "麦克风断了，会议没有录上，字幕也停了。正在重连，请检查麦克风", seconds: 2)
+                return Notice(text: L("麦克风断了，会议没有录上，字幕也停了。正在重连，请检查麦克风"), seconds: 2)
             }
-            if let notice = remind(.mic, now, "麦克风没有接上，你说的话没有录上。正在重连，请检查麦克风。对方的声音照常在录") { return notice }
+            if let notice = remind(.mic, now, L("麦克风没有接上，你说的话没有录上。正在重连，请检查麦克风。对方的声音照常在录")) { return notice }
         } else if told.removeValue(forKey: .mic) != nil {
-            return Notice(text: "麦克风接上了", seconds: 4, good: true)
+            return Notice(text: L("麦克风接上了"), seconds: 4, good: true)
         }
 
         // 线下会议一开始就没声音时，字幕窗自己会提醒
         if h.micBehind < Self.micGone, let since = h.micSince, now - since >= Self.micQuiet, (h.micHeard ?? -1) < since, !(h.room && h.micHeard == nil) {
-            if let notice = remind(.quiet, now, "没听到你的麦克风，你说的话可能没录上。请看看是不是静音了、麦克风选对没有") { return notice }
+            if let notice = remind(.quiet, now, L("没听到你的麦克风，你说的话可能没录上。请看看是不是静音了、麦克风选对没有")) { return notice }
         } else {
             told[.quiet] = nil
         }
 
         if let free = h.free, free < Self.lowSpace {
-            return remind(.space, now, "磁盘只剩 \(free / 1_000_000) MB，大约还能录 \(Self.length(free / Self.bytesPerSecond))。请清理一下")
+            return remind(.space, now, L("磁盘只剩 {0} MB，大约还能录 {1}。请清理一下", free / 1_000_000, Self.length(free / Self.bytesPerSecond)))
         }
         told[.space] = nil
         return nil
@@ -73,7 +75,8 @@ struct RecordingWatch {
 
     static func length(_ seconds: Int64) -> String {
         let minutes = seconds / 60
-        return minutes < 60 ? "\(minutes) 分钟" : "\(minutes / 60) 小时 \(minutes % 60) 分钟"
+        if minutes < 60 { return minutes == 1 ? L("1 分钟") : L("{0} 分钟", minutes) }
+        return L("{0} 小时 {1} 分钟", minutes / 60, minutes % 60)
     }
 
     static func isFull(_ error: Error) -> Bool {

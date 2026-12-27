@@ -33,8 +33,14 @@ class ReviewTests(unittest.TestCase):
     def test_quote_pairs(self):
         for case in json.loads((ROOT / "tests/quote_pairs.json").read_text(encoding="utf8")):
             with self.subTest(case=case["id"]):
-                self.assertFalse(quality.warnings(row(0, 1, case["source"], case["correct"])))
-                self.assertTrue(quality.warnings(row(0, 1, case["source"], case["incorrect"])))
+                src_lang = case.get("source_lang", "")
+                dst_lang = case.get("target_lang", "")
+                self.assertFalse(
+                    quality.warnings(row(0, 1, case["source"], case["correct"]), src_lang, dst_lang)
+                )
+                self.assertTrue(
+                    quality.warnings(row(0, 1, case["source"], case["incorrect"]), src_lang, dst_lang)
+                )
 
     def test_single_language_exports(self):
         data = meeting(

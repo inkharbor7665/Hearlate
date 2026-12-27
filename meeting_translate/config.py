@@ -11,7 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import providers
+from . import i18n, providers
+from .i18n import t
 
 DEFAULT_CONFIG = json.loads(Path(__file__).with_name("defaults.json").read_text(encoding="utf-8"))
 
@@ -29,19 +30,23 @@ def load_config() -> dict:
     path = app_dir() / "config.json"
     values = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not isinstance(values, dict):
-        raise ValueError("config.json 顶层必须是对象")
+        raise UserValueError(t("config.json 顶层必须是对象"))
     cfg = {**DEFAULT_CONFIG, "customer_glossaries": {}, **values}
     for key, default in DEFAULT_CONFIG.items():
+        if key == "ui_language":
+            # 界面语言无效或留空时按 auto 处理，不能因此打不开应用
+            cfg[key] = i18n.normalize_setting(cfg[key])
+            continue
         if not isinstance(cfg[key], type(default)) or (
             isinstance(default, str) and default and not cfg[key].strip()
         ):
-            raise ValueError(f"配置项 {key} 无效")
+            raise UserValueError(t("配置项 {0} 无效", key))
     if not all(isinstance(v, str) for v in cfg["customer_glossaries"].values()):
-        raise ValueError("词库内容必须是字符串")
+        raise UserValueError(t("词库内容必须是字符串"))
     if not all(isinstance(v, str) for v in cfg["replacements"].values()):
-        raise ValueError("改错词的对照表必须是字符串")
+        raise UserValueError(t("改错词的对照表必须是字符串"))
     if not all(isinstance(v, str) for v in cfg["exports"]):
-        raise ValueError("导出格式必须是字符串列表")
+        raise UserValueError(t("导出格式必须是字符串列表"))
     providers.validate(cfg)
     return cfg
 
@@ -51,7 +56,7 @@ def save_setting(key, value):
     path = app_dir() / "config.json"
     values = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not isinstance(values, dict):
-        raise ValueError("config.json 顶层必须是对象")
+        raise UserValueError(t("config.json 顶层必须是对象"))
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_json(path, {**values, key: value})
 
@@ -85,6 +90,20 @@ def report(msg):
 
 class UserError(RuntimeError):
     """错误说明可以直接给用户看，不含会议内容和服务返回的正文。"""
+
+    user_facing = True
+
+
+class UserValueError(ValueError):
+    """面向用户的参数或配置校验错误，继承 ValueError 兼容现有调用方。"""
+
+    user_facing = True
+
+
+class UserFileNotFoundError(FileNotFoundError):
+    """面向用户的缺文件错误，继承 FileNotFoundError 兼容现有调用方。"""
+
+    user_facing = True
 
 
 def describe(exc):

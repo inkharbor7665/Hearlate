@@ -17,6 +17,7 @@ from urllib.parse import quote_plus, urlsplit
 from . import cloud, records, todos
 from .config import UserError, describe
 from .config import report as log
+from .i18n import t
 from .providers import LOCAL_HOSTS
 from .quality import STAMP, fmt_time
 
@@ -56,22 +57,26 @@ def _secret(target, suffix=""):
 
 def ready():
     """哪几处填好了地址。"""
-    return [{"id": k, "name": t.name, "ready": bool(_secret(k))} for k, t in TARGETS.items()]
+    return [
+        {"id": k, "name": t(target.name), "ready": bool(_secret(k))} for k, target in TARGETS.items()
+    ]
 
 
 def _address(target):
     url = _secret(target).strip()
-    name = TARGETS[target].name
+    name = t(TARGETS[target].name)
     if not url:
-        raise UserError(f"还没填{name}的机器人地址" if target != "webhook" else "还没填自定义地址")
+        raise UserError(
+            t("还没填{0}的机器人地址", name) if target != "webhook" else t("还没填自定义地址")
+        )
     parts = urlsplit(url)
     host = parts.hostname or ""
     if host in LOCAL_HOSTS:
         return url
     if parts.scheme != "https" or not host or parts.username is not None:
-        raise UserError("地址要以 https:// 开头")
+        raise UserError(t("地址要以 https:// 开头"))
     if TARGETS[target].hosts and host not in TARGETS[target].hosts:
-        raise UserError(f"这不是{name}的机器人地址")
+        raise UserError(t("这不是{0}的机器人地址", name))
     return url
 
 
@@ -82,7 +87,7 @@ def _text(meeting, target):
         if target == "slack"
         else (lambda s: s.replace("<", "＜"))
     )
-    lines = [f"{meeting['date_text']}，时长 {fmt_time(meeting['duration'])}"]
+    lines = [t("{0}，时长 {1}", meeting["date_text"], fmt_time(meeting["duration"]))]
     for raw in meeting["summary"].splitlines():
         line = STAMP.sub("", raw).replace("〔时间待核实〕", "").rstrip()
         line = safe(re.sub(r"\s{2,}", " ", line))
@@ -93,7 +98,7 @@ def _text(meeting, target):
             lines.append(f"- {'☐' if m[1] == ' ' else '☑'} {m[2]}")
         elif line:
             lines.append(line)
-    return "\n".join([*lines, "", FOOT])
+    return "\n".join([*lines, "", t(FOOT)])
 
 
 def split(text, size):
@@ -145,7 +150,7 @@ def _body(target, url, secret, title, text):
 
 
 def _post(target, url, body):
-    name = TARGETS[target].name
+    name = t(TARGETS[target].name)
     request = urllib.request.Request(
         url,
         json.dumps(body, ensure_ascii=False).encode(),
@@ -156,11 +161,12 @@ def _post(target, url, body):
             raw = r.read(20000)
     except urllib.error.HTTPError as exc:
         log(f"push {target}: HTTP {exc.code}")
-        why = "，请检查地址" if exc.code in (400, 401, 403, 404, 410) else ""
-        raise UserError(f"{name}没有收下（HTTP {exc.code}）{why}") from None  # 原来的报错里有地址
+        if exc.code in (400, 401, 403, 404, 410):
+            raise UserError(t("{0}没有收下（HTTP {1}），请检查地址", name, exc.code)) from None
+        raise UserError(t("{0}没有收下（HTTP {1}）", name, exc.code)) from None  # 原来的报错里有地址
     except (OSError, ValueError) as exc:
         log(f"push {target}: {describe(exc)}")
-        raise UserError(f"连不上{name}，不确定有没有发出去，请先到群里看看") from None
+        raise UserError(t("连不上{0}，不确定有没有发出去，请先到群里看看", name)) from None
     try:
         reply = json.loads(raw)
     except ValueError:
@@ -170,37 +176,44 @@ def _post(target, url, body):
     code = reply.get("code", reply.get("errcode", 0))
     if code:
         log(f"push {target}: code {code}")
-        raise UserError(f"{name}没有收下：{REASONS.get((target, code), f'错误码 {code}')}")
+        reason = t(REASONS[(target, code)]) if (target, code) in REASONS else t("错误码 {0}", code)
+        raise UserError(t("{0}没有收下：{1}", name, reason))
 
 
 def send(folder, target):
     """发一场会议的纪要，返回发了几条。"""
     if target not in TARGETS:
-        raise UserError("不支持发到这里")
+        raise UserError(t("不支持发到这里"))
     folder = records.locate(folder)
     raw = records.load(folder)
     meeting = records.shown(raw)
     if not meeting["summary"].strip():
-        raise UserError("这场会议还没有纪要")
+        raise UserError(t("这场会议还没有纪要"))
     url, name = _address(target), meeting["name"] or folder.name
     if target == "webhook":
         keys = ("started", "duration", "language", "target_language", "summary")
         _post(target, url, {"name": name, **{k: meeting[k] for k in keys}, "todos": todos.of(raw)})
         return 1
-    secret, title = _secret(target, "-secret").strip(), f"{name} 会议纪要"
+    secret = _secret(target, "-secret").strip()
+    title = t("{0} 会议纪要", name)
+    # 钉钉和飞书的机器人可能设了关键词「会议纪要」，标题在任何语言下都必须包含这四个字
+    if target in ("feishu", "dingtalk") and "会议纪要" not in title:
+        title = f"{title} (会议纪要)"
     text = _text(meeting, target)
     if target in ("wecom", "slack"):  # 这两家没有单独的标题
         star = "*" if target == "slack" else "**"
         text = f"{star}{title.replace('<', '＜')}{star}\n{text}"
     parts = split(text, TARGETS[target].size)
     if len(parts) > MOST:
-        parts = [*parts[: MOST - 1], "太长，后面的没有发，请在 Hearlate 里看。"]
+        parts = [*parts[: MOST - 1], t("太长，后面的没有发，请在 Hearlate 里看。")]
     for number, part in enumerate(parts, 1):
-        head = f"{title}（{number}/{len(parts)}）" if len(parts) > 1 else title
+        head = t("{0}（{1}/{2}）", title, number, len(parts)) if len(parts) > 1 else title
         try:
             _post(target, *_body(target, url, secret, head, part))
         except UserError as exc:
             if number == 1:
                 raise
-            raise UserError(f"只发出去前 {number - 1} 条，共 {len(parts)} 条。{exc}") from None
+            raise UserError(
+                t("只发出去前 {0} 条，共 {1} 条。{2}", number - 1, len(parts), exc)
+            ) from None
     return len(parts)

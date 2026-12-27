@@ -8,8 +8,9 @@ const assert = require('node:assert/strict');
 const trade = require('../review/trade.js');
 const store = require('../review-data.cjs');
 for (const pair of require('../../tests/quote_pairs.json')) {
-  assert.equal(trade.warning({ text: pair.source, zh: pair.correct }), '', pair.id);
-  assert.ok(trade.warning({ text: pair.source, zh: pair.incorrect }), pair.id);
+  const langs = { source_lang: pair.source_lang || '', target_lang: pair.target_lang || '' };
+  assert.equal(trade.warning({ text: pair.source, zh: pair.correct, ...langs }), '', pair.id);
+  assert.ok(trade.warning({ text: pair.source, zh: pair.incorrect, ...langs }), pair.id);
 }
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hearlate-review-'));
 const target = pathToFileURL(path.join(__dirname, '../review/index.html')).href;
@@ -269,10 +270,11 @@ const UI_CASES = [
     assert.equal(await p.locator('#columns section').count(), 1);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-    // Embedded real-meeting mode stays strictly in Chinese and behaves identically.
+    // Embedded real-meeting mode without injected language (Windows) stays strictly in Chinese and behaves identically.
     await p.exposeFunction('review', (msg) => store.read(temp, list, msg));
     await p.goto(target);
     assert.equal(await p.locator('html').getAttribute('lang'), 'zh-CN');
+    assert.equal(await p.textContent('#mode'), '商务核对');
     assert.ok(await p.isHidden('#demo'));
     assert.ok(await p.isHidden('#switch-lang'));
     assert.ok(await p.isHidden('#web-links'));
@@ -287,8 +289,44 @@ const UI_CASES = [
     assert.equal(await p.locator('.task input:checked').count(), 1);
     assert.deepEqual(errors, []);
     await ctx.close();
+
+    // Injected language (macOS WKUserScript) works in both demo and embedded real-meeting modes.
+    for (const [injected, expectedHtml, expectedMode, expectedPrices, expectedWarn] of [
+      ['en', 'en', 'Business Review', 'Prices & Qty', 'Check numbers, units, or currency'],
+      ['es', 'es', 'Revisión comercial', 'Precios y cant.', 'Revisar cifras, unidades o moneda'],
+      ['pt-BR', 'pt-BR', 'Revisão comercial', 'Preços e qtd.', 'Conferir números, unidades ou moeda'],
+      ['zh-Hans', 'zh-CN', '商务核对', '报价与数量', '核对数字、单位或币种'],
+    ]) {
+      const mctx = await browser.newContext({ locale: 'fr-FR' });
+      await mctx.addInitScript((lang) => {
+        window.__hearlateUiLang = lang;
+      }, injected);
+      const mp = await mctx.newPage();
+      const merrs = [];
+      mp.on('pageerror', (e) => merrs.push(e.message));
+      mp.on('request', (req) => {
+        if (!req.url().startsWith('file:')) merrs.push(req.url());
+      });
+      // Demo mode follows injected app language over browser locale.
+      await mp.goto(target);
+      assert.equal(await mp.locator('html').getAttribute('lang'), expectedHtml, `demo ${injected}`);
+      assert.ok(await mp.isVisible('#demo'));
+      assert.ok(await mp.isVisible('#switch-lang'));
+      // Embedded real-meeting mode follows injected app language too, keeping switcher hidden.
+      await mp.exposeFunction('review', (msg) => store.read(temp, list, msg));
+      await mp.goto(target);
+      assert.equal(await mp.locator('html').getAttribute('lang'), expectedHtml, `real ${injected}`);
+      assert.equal(await mp.textContent('#mode'), expectedMode, `mode ${injected}`);
+      assert.ok(await mp.isHidden('#demo'));
+      assert.ok(await mp.isHidden('#switch-lang'));
+      await mp.locator('.warning').waitFor();
+      assert.equal(await mp.textContent('.warning'), expectedWarn, `warn ${injected}`);
+      assert.ok((await mp.getByText(expectedPrices, { exact: true }).count()) >= 1, `tab ${injected}`);
+      assert.deepEqual(merrs, []);
+      await mctx.close();
+    }
     console.log(
-      'PASS offline sample (4 UI languages, 3 spoken languages), two-meeting review, quote pairs, glossary, time links and persisted commitments',
+      'PASS offline sample (4 UI languages, 3 spoken languages), two-meeting review, injected language, Windows zh-CN lock, quote pairs, glossary, time links and persisted commitments',
     );
   } finally {
     await browser.close();

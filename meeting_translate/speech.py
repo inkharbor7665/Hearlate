@@ -18,9 +18,10 @@ from urllib.parse import quote, urlencode
 
 import numpy as np
 
-from . import cloud, providers, system, text
+from . import cloud, i18n, providers, system, text
 from .audio import AFCONVERT, SR
-from .config import describe, log
+from .config import UserValueError, describe, log
+from .i18n import t
 
 
 def keyterms(cfg):
@@ -105,21 +106,21 @@ def timed(items, text, *, key="text", who=None):
     out = []
     for item in items or []:
         if not isinstance(item, dict) or not isinstance(value := item.get(key), str):
-            raise ValueError("无效的词条")
+            raise ValueError(t("无效的词条"))
         if not value.strip():
             continue
         try:
             start, end = float(item["start"]), float(item["end"])
         except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("云端缺少逐词时间") from exc
+            raise ValueError(t("云端缺少逐词时间")) from exc
         if not (0 <= start <= end and math.isfinite(end)):
-            raise ValueError("逐词时间无效")
+            raise ValueError(t("逐词时间无效"))
         word = {"text": value, "start": start, "end": end}
         if who and item.get(who) is not None:
             word["who"] = str(item[who])
         out.append(word)
     if not out and (not isinstance(text, str) or text.strip()):
-        raise ValueError("云端返回的内容不完整")
+        raise ValueError(t("云端返回的内容不完整"))
     return out
 
 
@@ -129,7 +130,7 @@ _SENTENCE = re.compile(r".+?(?:[.?!]+[\"')\]]*(?=\s|$)|[。？！]+[”’」』
 def spread(text, seconds):
     """只有文字没有时间时，按字数把句子摊到这一段里。段很短，误差在几秒内。"""
     if not isinstance(text, str):
-        raise ValueError("云端返回的内容不完整")
+        raise ValueError(t("云端返回的内容不完整"))
     sentences = [s.strip() for s in _SENTENCE.findall(text) if s.strip()]
     total, position, out = sum(map(len, sentences)) or 1, 0.0, []
     for sentence in sentences:
@@ -235,7 +236,7 @@ def _wait(url, headers, reply, audio, timeout):
     deadline = time.monotonic() + max(timeout, len(audio) / SR)
     while reply["status"] in ("queued", "processing"):
         if time.monotonic() > deadline:
-            raise TimeoutError("等结果超时")
+            raise TimeoutError(t("等结果超时"))
         time.sleep(POLL)
         reply = cloud.fetch(url, headers, timeout=timeout)
     return reply
@@ -262,7 +263,7 @@ def assemblyai(cfg, endpoint, key, audio, language, timeout):
     if reply["status"] != "completed":
         if "no spoken audio" in str(reply.get("error", "")):
             return []
-        raise ValueError("云端没有完成识别")
+        raise ValueError(t("云端没有完成识别"))
     words = [
         {**w, "start": w["start"] / 1000, "end": w["end"] / 1000} if isinstance(w, dict) else w
         for w in reply.get("words") or []
@@ -288,19 +289,21 @@ def qwen(cfg, endpoint, key, audio, language, timeout):
 def glue(tokens):
     """Soniox 给的是词的碎片：「Hel」「lo」「 world」「.」。带空格开头的才是新词，中文、日文每个字算一个词。"""
     out = []
-    for t in tokens:
-        piece = t["text"]
+    for token in tokens:
+        piece = token["text"]
         if not piece.strip():
             if out:
                 out[-1]["text"] += " "  # 单独来的空格，说明上一个词完了
             continue
-        same = out and out[-1].get("speaker") == t.get("speaker")
+        same = out and out[-1].get("speaker") == token.get("speaker")
         first = piece[0]
         if same and not (first.isspace() or out[-1]["text"][-1].isspace() or text.starts_alone(first)):
-            out[-1] = {**out[-1], "text": out[-1]["text"] + piece, "end": t["end_ms"] / 1000}
+            out[-1] = {**out[-1], "text": out[-1]["text"] + piece, "end": token["end_ms"] / 1000}
         else:
-            who = {"speaker": t["speaker"]} if "speaker" in t else {}
-            out.append({"text": piece, "start": t["start_ms"] / 1000, "end": t["end_ms"] / 1000, **who})
+            who = {"speaker": token["speaker"]} if "speaker" in token else {}
+            out.append(
+                {"text": piece, "start": token["start_ms"] / 1000, "end": token["end_ms"] / 1000, **who}
+            )
     return [{**w, "text": w["text"].strip()} for w in out]
 
 
@@ -326,7 +329,7 @@ def soniox(cfg, endpoint, key, audio, language, timeout):
         url = f"{url}/{quote(reply['id'], safe='')}"
         leftovers.insert(0, url)
         if _wait(url, headers, reply, audio, timeout)["status"] != "completed":
-            raise ValueError("云端没有完成识别")
+            raise ValueError(t("云端没有完成识别"))
         result = cloud.fetch(url + "/transcript", headers, timeout=timeout)
         return timed(glue(result["tokens"]), result["text"], who="speaker")
     finally:
@@ -398,7 +401,7 @@ def gemini(cfg, endpoint, key, audio, language, timeout):
     url = endpoint.base_url + "/interactions"
     reply = cloud.fetch(url, headers, json.dumps(body).encode(), timeout=timeout)
     if reply["status"] != "completed":
-        raise ValueError("云端没有完成识别")
+        raise ValueError(t("云端没有完成识别"))
     parts = [
         part
         for step in reply.get("steps") or []
@@ -435,11 +438,13 @@ def transcribe(cfg, audio, language, timeout=120, retries=1, stage="final"):
     """把一段 16kHz 单声道音频（float32）交给配置里选的那一家。"""
     endpoint = providers.speech(cfg, stage)
     if endpoint.api not in ADAPTERS:
-        raise ValueError(f"{endpoint.name} 不是云端识别")
+        raise UserValueError(t("{0} 不是云端识别", i18n.provider_name(endpoint.name)))
     if endpoint.id in providers.ON_DEVICE:
         key = ""
     elif not endpoint.base_url or not endpoint.model:
-        raise cloud.PermanentError(f"请先填写 {endpoint.name} 的服务地址和模型")
+        raise cloud.PermanentError(
+            t("请先填写 {0} 的服务地址和模型", i18n.provider_name(endpoint.name)), user_facing=True
+        )
     else:
         key = cloud.read_key(endpoint)
     adapter = ADAPTERS[endpoint.api]
@@ -450,6 +455,6 @@ def transcribe(cfg, audio, language, timeout=120, retries=1, stage="final"):
             cloud.USAGE.add_audio(endpoint, len(audio) / SR)
             return words
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
-            raise ValueError("云端返回的内容不完整") from exc
+            raise ValueError(t("云端返回的内容不完整")) from exc
 
     return cloud._with_retries(call, retries)

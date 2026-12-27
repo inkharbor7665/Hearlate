@@ -40,8 +40,11 @@ func fileSize(_ bytes: Any?) -> String { ByteCountFormatter.string(fromByteCount
 
 func spokenDuration(_ seconds: Double) -> String {
     let minutes = Int((seconds / 60).rounded())
-    if minutes < 1 { return "不到 1 分钟" }
-    return minutes < 60 ? "\(minutes) 分钟" : "\(minutes / 60) 小时" + (minutes % 60 == 0 ? "" : " \(minutes % 60) 分")
+    if minutes < 1 { return L("不到 1 分钟") }
+    if minutes < 60 { return minutes == 1 ? L("1 分钟") : L("{0} 分钟", minutes) }
+    let h = minutes / 60, m = minutes % 60
+    if m == 0 { return h == 1 ? L("1 小时") : L("{0} 小时", h) }
+    return L("{0} 小时 {1} 分", h, m)
 }
 
 // MARK: - 数字高亮
@@ -105,8 +108,8 @@ struct LevelMeter: View {
         .frame(height: 18)
         .animation(.easeOut(duration: 0.15), value: level)
         .accessibilityElement()
-        .accessibilityLabel("音量")
-        .accessibilityValue("\(level) 格，共 5 格")
+        .accessibilityLabel(L("音量"))
+        .accessibilityValue(L("{0} 格，共 5 格", level))
     }
 }
 
@@ -203,6 +206,17 @@ struct BottomAnchored<Content: View>: View {
 }
 
 
+/// 跟随 AppLanguage 变化，切界面语言后立刻重新渲染整个窗口。
+struct Localized<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        let lang = AppLanguage.shared
+        content()
+            .environment(\.locale, lang.current.locale)
+            .id(lang.version)
+    }
+}
+
 // MARK: - 窗口
 
 /// 普通窗口。开着的时候应用出现在程序坞里，全部关掉后退回只有菜单栏。
@@ -213,7 +227,7 @@ final class AppWindow: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
 
     init(title: String, size: NSSize, minimum: NSSize, autosave: String, content: some View) {
-        let host = NSHostingController(rootView: content.tint(Theme.accent))
+        let host = NSHostingController(rootView: Localized { content.tint(Theme.accent) })
         host.sceneBridgingOptions = [.toolbars, .title]
         host.sizingOptions = []
         window = NSWindow(contentViewController: host)

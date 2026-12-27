@@ -196,6 +196,8 @@ const samples = [
     name: names.zh,
     names,
     date,
+    language: 'en',
+    target_language: 'zh-Hans',
     rows,
     summary: summaryByLang.zh,
     summaryByLang,

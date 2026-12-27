@@ -56,7 +56,9 @@ final class StartModel {
         microphone = AVCaptureDevice.authorizationStatus(for: .audio)
         let system = SystemSpeech.ready(config.language)
         canRecognize = SettingsWindow.canRecognize(config, system: system)
-        recognizerMissing = config.liveASR == "system" ? "还没下载\(config.language == "auto" ? "" : Services.languageName(config.language))语音包" : "填一个识别服务的密钥，或者改用 Mac 自带的识别"
+        recognizerMissing = config.liveASR == "system"
+            ? (config.language == "auto" ? L("还没下载语音包") : L("还没下载{0}语音包", Services.languageName(config.language)))
+            : L("填一个识别服务的密钥，或者改用 Mac 自带的识别")
         needsTranslation = !Services.sameLanguage(config.language, config.string("target_language"))
         canTranslate = Services.canTranslate(config)
         recognizer = Services.recognitionName(config, system: system)
@@ -124,7 +126,7 @@ final class StartModel {
         tap.onSamples = { [weak self] samples, _ in self?.measure(samples, theirs: true, id) }
         mic.onSamples = { [weak self] samples, _ in self?.measure(samples, theirs: false, id) }
         if !room { do { try tap.start(); self.tap = tap } catch { testError = error.localizedDescription } }
-        do { try mic.start(); self.mic = mic } catch { testError = "麦克风打不开：\(error.localizedDescription)" }
+        do { try mic.start(); self.mic = mic } catch { testError = L("麦克风打不开：{0}", error.localizedDescription) }
         // 放一声系统提示音，这样不用另外找视频来播
         if !room { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self.testID == id { NSSound(named: "Glass")?.play() } } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { if self.testID == id { self.stopTest() } }
@@ -168,42 +170,43 @@ struct StartForm: View {
         VStack(spacing: 0) {
             GeometryReader { space in Form {
                 Section {
-                    TextField("会议名称", text: $model.name, prompt: Text("例如 项目周会，可以不填")).focused($nameFocused).onSubmit(start)
+                    TextField(L("会议名称"), text: $model.name, prompt: Text(L("例如 项目周会，可以不填"))).focused($nameFocused).onSubmit(start)
                     Picker(selection: $model.room) {
-                        Text("线上会议").tag(false)
-                        Text("线下会议").tag(true)
+                        Text(L("线上会议")).tag(false)
+                        Text(L("线下会议")).tag(true)
                     } label: {
-                        Text("会议方式")
+                        Text(L("会议方式"))
                         if model.room {
-                            Text("几个人围着这台 Mac，用麦克风出字幕。" + (model.tellsApart ? "会后区分发言人。" : "现在的识别服务分不清谁在说，会都记成「发言人」。"))
+                            Text(model.tellsApart ? L("几个人围着这台 Mac，用麦克风出字幕。会后区分发言人。")
+                                : L("几个人围着这台 Mac，用麦克风出字幕。现在的识别服务分不清谁在说，会都记成「发言人」。"))
                         }
                     }
                     .pickerStyle(.segmented)
-                    Picker("会议语言", selection: Binding(get: { model.language }, set: model.setLanguage)) {
+                    Picker(L("会议语言"), selection: Binding(get: { model.language }, set: model.setLanguage)) {
                         ForEach(Services.meetingLanguages, id: \.code) { Text($0.name).tag($0.code) }
                     }
-                    Picker("词库", selection: $model.words) {
-                        Text("按会议名称自动选").tag(StartModel.Words.automatic)
-                        Text("只用通用词").tag(StartModel.Words.common)
+                    Picker(L("词库"), selection: $model.words) {
+                        Text(L("按会议名称自动选")).tag(StartModel.Words.automatic)
+                        Text(L("只用通用词")).tag(StartModel.Words.common)
                         if !model.glossaries.isEmpty { Divider() }
                         ForEach(model.glossaries, id: \.self) { Text($0).tag(StartModel.Words.named($0)) }
                     }
-                    TextField("这场的专有名词", text: $model.extra, prompt: Text("人名、产品名，用逗号隔开"))
+                    TextField(L("这场的专有名词"), text: $model.extra, prompt: Text(L("人名、产品名，用逗号隔开")))
                     if let prepare, model.canTranslate {
                         LabeledContent {
-                            Button("看一看") { prepare(model.name) }.disabled(model.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                            Button(L("看一看")) { prepare(model.name) }.disabled(model.name.trimmingCharacters(in: .whitespaces).isEmpty)
                         } label: {
-                            Text("以前谈到哪了")
-                            Text("按会议名称找以前的会，列出谈到哪、还欠着什么。以前的纪要会发给翻译服务。")
+                            Text(L("以前谈到哪了"))
+                            Text(L("按会议名称找以前的会，列出谈到哪、还欠着什么。以前的纪要会发给翻译服务。"))
                         }
                     }
                 } footer: {
                     if let meeting = model.filled {
-                        Text(meeting.attendees.isEmpty ? "会议名称是从日历填的，可以改。" : "会议名称和参会人是从日历填的，可以改。").font(.callout).foregroundStyle(.secondary)
+                        Text(meeting.attendees.isEmpty ? L("会议名称是从日历填的，可以改。") : L("会议名称和参会人是从日历填的，可以改。")).font(.callout).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                Section("开会前检查") {
+                Section(L("开会前检查")) {
                     microphone
                     recognition
                     if model.needsTranslation { translation }
@@ -219,8 +222,8 @@ struct StartForm: View {
                 // 滚动区以外的长文字不能用 fixedSize 撑高：系统试算最窄宽度时会变成一字一行，整个窗口跟着变高，按钮就掉到窗口外面
                 Text(model.privacy).font(.callout).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                if let cancel { Button("取消", action: cancel).keyboardShortcut(.cancelAction) }
-                Button("开始录音", action: start).buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
+                if let cancel { Button(L("取消"), action: cancel).keyboardShortcut(.cancelAction) }
+                Button(L("开始录音"), action: start).buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
                     .disabled(!model.ready)
             }
             .padding(.horizontal, 20).padding(.vertical, 14).frame(maxWidth: 640)
@@ -241,31 +244,31 @@ struct StartForm: View {
 
     @ViewBuilder private var microphone: some View {
         switch model.microphone {
-        case .authorized: StatusRow(mark: .good, title: "麦克风", detail: "可以录你说的话") {}
+        case .authorized: StatusRow(mark: .good, title: L("麦克风"), detail: L("可以录你说的话")) {}
         case .notDetermined:
-            StatusRow(mark: .unknown, title: "麦克风", detail: "点「允许」后，系统会弹窗询问") { Button("允许", action: model.requestMicrophone) }
+            StatusRow(mark: .unknown, title: L("麦克风"), detail: L("点「允许」后，系统会弹窗询问")) { Button(L("允许"), action: model.requestMicrophone) }
         default:
-            StatusRow(mark: .attention, title: "没有麦克风权限", detail: "在系统设置的「麦克风」里打开 Hearlate") { Button("打开系统设置", action: model.requestMicrophone) }
+            StatusRow(mark: .attention, title: L("没有麦克风权限"), detail: L("在系统设置的「麦克风」里打开 Hearlate")) { Button(L("打开系统设置"), action: model.requestMicrophone) }
         }
     }
 
     @ViewBuilder private var recognition: some View {
         if !model.configValid {
-            StatusRow(mark: .attention, title: "配置文件有误", detail: "config.json 里有无效的内容，改好之前不能开始") {
-                Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: Paths.config)]) }
+            StatusRow(mark: .attention, title: L("配置文件有误"), detail: L("config.json 里有无效的内容，改好之前不能开始")) {
+                Button(L("在访达中显示")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: Paths.config)]) }
             }
         } else if model.canRecognize {
-            StatusRow(mark: .good, title: "语音识别", detail: model.recognizer) {}
+            StatusRow(mark: .good, title: L("语音识别"), detail: model.recognizer) {}
         } else {
-            StatusRow(mark: .attention, title: "还不能识别语音", detail: model.recognizerMissing) { Button("去设置", action: settings) }
+            StatusRow(mark: .attention, title: L("还不能识别语音"), detail: model.recognizerMissing) { Button(L("去设置"), action: settings) }
         }
     }
 
     @ViewBuilder private var translation: some View {
         if model.canTranslate {
-            StatusRow(mark: .good, title: "翻译和纪要", detail: model.translator) {}
+            StatusRow(mark: .good, title: L("翻译和纪要"), detail: model.translator) {}
         } else {
-            StatusRow(mark: .attention, title: "还不能翻译", detail: "可以开会，但只显示原文，会后也写不了纪要") { Button("去设置", action: settings) }
+            StatusRow(mark: .attention, title: L("还不能翻译"), detail: L("可以开会，但只显示原文，会后也写不了纪要")) { Button(L("去设置"), action: settings) }
         }
     }
 
@@ -275,36 +278,36 @@ struct StartForm: View {
 
     @ViewBuilder private var roomSound: some View {
         if let error = model.testError {
-            StatusRow(mark: .attention, title: "试音没成功", detail: error) { Button("再试一次", action: model.startTest) }
+            StatusRow(mark: .attention, title: L("试音没成功"), detail: error) { Button(L("再试一次"), action: model.startTest) }
         } else if model.testing {
-            StatusRow(mark: model.heardMine ? .good : .busy, title: "屋里的声音", detail: model.heardMine ? "听到了" : "请坐得最远的人说句话") {
+            StatusRow(mark: model.heardMine ? .good : .busy, title: L("屋里的声音"), detail: model.heardMine ? L("听到了") : L("请坐得最远的人说句话")) {
                 LevelMeter(level: model.mine, tint: Theme.accent)
-                Button("停止试音", action: model.stopTest)
+                Button(L("停止试音"), action: model.stopTest)
             }
         } else if model.heardMine {
-            StatusRow(mark: .good, title: "屋里的声音", detail: "听到了") { Button("再试一次", action: model.startTest) }
+            StatusRow(mark: .good, title: L("屋里的声音"), detail: L("听到了")) { Button(L("再试一次"), action: model.startTest) }
         } else {
-            StatusRow(mark: .unknown, title: "屋里的声音", detail: "可以先试一下坐得远的人听不听得到，试音内容不会保存") { Button("试音", action: model.startTest) }
+            StatusRow(mark: .unknown, title: L("屋里的声音"), detail: L("可以先试一下坐得远的人听不听得到，试音内容不会保存")) { Button(L("试音"), action: model.startTest) }
         }
     }
 
     @ViewBuilder private var bothSounds: some View {
         if model.testing {
             VStack(alignment: .leading, spacing: 10) {
-                StatusRow(mark: model.heardTheirs ? .good : .busy, title: "电脑里的声音",
-                          detail: model.heardTheirs ? "听到了" : "正在听，会响一声提示音") { LevelMeter(level: model.theirs, tint: Theme.accent) }
-                StatusRow(mark: model.heardMine ? .good : .busy, title: "你的声音",
-                          detail: model.heardMine ? "听到了" : "说句话试试") { LevelMeter(level: model.mine, tint: Theme.accent) }
-                Button("停止试音", action: model.stopTest)
+                StatusRow(mark: model.heardTheirs ? .good : .busy, title: L("电脑里的声音"),
+                          detail: model.heardTheirs ? L("听到了") : L("正在听，会响一声提示音")) { LevelMeter(level: model.theirs, tint: Theme.accent) }
+                StatusRow(mark: model.heardMine ? .good : .busy, title: L("你的声音"),
+                          detail: model.heardMine ? L("听到了") : L("说句话试试")) { LevelMeter(level: model.mine, tint: Theme.accent) }
+                Button(L("停止试音"), action: model.stopTest)
             }
         } else if let error = model.testError {
-            StatusRow(mark: .attention, title: "试音没成功", detail: error) { Button("再试一次", action: model.startTest) }
+            StatusRow(mark: .attention, title: L("试音没成功"), detail: error) { Button(L("再试一次"), action: model.startTest) }
         } else if model.heardTheirs {
-            StatusRow(mark: .good, title: "电脑里的声音",
-                      detail: model.heardMine ? "两路声音都听到了" : "对方的声音听到了，但没听到你的麦克风") { Button("再试一次", action: model.startTest) }
+            StatusRow(mark: .good, title: L("电脑里的声音"),
+                      detail: model.heardMine ? L("两路声音都听到了") : L("对方的声音听到了，但没听到你的麦克风")) { Button(L("再试一次"), action: model.startTest) }
         } else {
-            StatusRow(mark: .unknown, title: "电脑里的声音", detail: "第一次录音时，系统会询问是否允许。可以先试一下，试音内容不会保存") {
-                Button("试音", action: model.startTest)
+            StatusRow(mark: .unknown, title: L("电脑里的声音"), detail: L("第一次录音时，系统会询问是否允许。可以先试一下，试音内容不会保存")) {
+                Button(L("试音"), action: model.startTest)
             }
         }
     }

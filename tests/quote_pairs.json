@@ -112,5 +112,131 @@
     "source": "It is USD 1.125 per kg.",
     "correct": "每公斤 1.125 美元。",
     "incorrect": "每公斤 1,125 美元。"
+  },
+  {
+    "id": "es-en-01", "topic": "西译英千位符转换与漏零",
+    "source_lang": "es", "target_lang": "en",
+    "source": "El precio es de 48.500 USD.",
+    "correct": "The price is USD 48,500.",
+    "incorrect": "The price is USD 4,850."
+  },
+  {
+    "id": "en-es-01", "topic": "英译西千位点与币种错误",
+    "source_lang": "en", "target_lang": "es",
+    "source": "The total is USD 48,500.",
+    "correct": "El total es de 48.500 USD.",
+    "incorrect": "El total es de 48.500 euros."
+  },
+  {
+    "id": "en-es-02", "topic": "英译西墨西哥逗号千位与多零",
+    "source_lang": "en", "target_lang": "es",
+    "source": "The total is USD 48,500.",
+    "correct": "El total es de 48,500 USD.",
+    "incorrect": "El total es de 485,000 USD."
+  },
+  {
+    "id": "en-pt-01", "topic": "英译葡美元符号与千位点",
+    "source_lang": "en", "target_lang": "pt",
+    "source": "The price is $48,500.",
+    "correct": "O preço é US$ 48.500.",
+    "incorrect": "O preço é R$ 48.500."
+  },
+  {
+    "id": "pt-en-01", "topic": "葡译英雷亚尔千位符与币种错误",
+    "source_lang": "pt", "target_lang": "en",
+    "source": "O total é R$ 48.500.",
+    "correct": "The total is R$48,500.",
+    "incorrect": "The total is USD 48,500."
+  },
+  {
+    "id": "en-pt-02", "topic": "英译葡三位小数改逗号与误留小数点",
+    "source_lang": "en", "target_lang": "pt",
+    "source": "USD 1.125 per kg.",
+    "correct": "USD 1,125 por kg.",
+    "incorrect": "USD 1.125 por kg."
+  },
+  {
+    "id": "pt-en-02", "topic": "葡译英三位小数逗号改点与漏零",
+    "source_lang": "pt", "target_lang": "en",
+    "source": "USD 1,125 por kg.",
+    "correct": "USD 1.125 per kg.",
+    "incorrect": "USD 11.25 per kg."
+  },
+  {
+    "id": "es-pt-01", "topic": "西译葡美元符号与漏零",
+    "source_lang": "es", "target_lang": "pt",
+    "source": "El total es de $48.500.",
+    "correct": "O total é US$ 48.500.",
+    "incorrect": "O total é US$ 4.850."
+  },
+  {
+    "id": "es-pt-02", "topic": "西译葡墨西哥逗号千位与多零",
+    "source_lang": "es", "target_lang": "pt",
+    "source": "El total es de 48,500 USD.",
+    "correct": "O total é 48.500 USD.",
+    "incorrect": "O total é 485.000 USD."
+  },
+  {
+    "id": "en-pt-03", "topic": "单独美元符号互相匹配与欧元冲突",
+    "source_lang": "en", "target_lang": "pt",
+    "source": "Deposit is $12,000.",
+    "correct": "A entrada é $12.000.",
+    "incorrect": "A entrada é €12.000."
+  },
+  {
+    "id": "mixed-01", "topic": "葡语会议里用英语报价",
+    "source_lang": "pt", "target_lang": "zh-Hans",
+    "source": "The budget is USD 48,500.",
+    "correct": "预算是 48,500 美元。",
+    "incorrect": "预算是 4,850 美元。"
+  },
+  {
+    "id": "mixed-02", "topic": "葡语会议里用英语报价，译成西语",
+    "source_lang": "pt", "target_lang": "es",
+    "source": "The budget is USD 48,500.",
+    "correct": "El presupuesto es de 48.500 USD.",
+    "incorrect": "El presupuesto es de 4.850 USD."
+  },
+  {
+    "id": "mixed-03", "topic": "英语会议里用葡语报价",
+    "source_lang": "en", "target_lang": "zh-Hans",
+    "source": "O preço é R$ 48.500.",
+    "correct": "价格是 48,500 雷亚尔。",
+    "incorrect": "价格是 48,500 美元。"
+  },
+  {
+    "id": "mixed-04", "topic": "中文译文照抄葡语写法",
+    "source_lang": "pt", "target_lang": "zh-Hans",
+    "source": "O preço é R$ 48.500.",
+    "correct": "价格是 R$ 48.500。",
+    "incorrect": "价格是 R$ 4.850。"
+  },
+  {
+    "id": "mixed-05", "topic": "中文报价译成英语",
+    "source_lang": "pt", "target_lang": "en",
+    "source": "预算是 48,500 美元。",
+    "correct": "The budget is USD 48,500.",
+    "incorrect": "The budget is USD 485,000."
+  },
+  {
+    "id": "auto-01", "topic": "自动识别语言，西译英",
+    "source_lang": "auto", "target_lang": "en",
+    "source": "El presupuesto es de 48.500 USD.",
+    "correct": "The budget is USD 48,500.",
+    "incorrect": "The budget is USD 4,850."
+  },
+  {
+    "id": "auto-02", "topic": "自动识别语言，只有数字",
+    "source_lang": "auto", "target_lang": "en",
+    "source": "48.500 USD",
+    "correct": "USD 48,500",
+    "incorrect": "USD 4,850"
+  },
+  {
+    "id": "de-en-01", "topic": "德译英千位点",
+    "source_lang": "de", "target_lang": "en",
+    "source": "Der Preis beträgt 48.500 EUR.",
+    "correct": "The price is EUR 48,500.",
+    "incorrect": "The price is EUR 4,850."
   }
 ]

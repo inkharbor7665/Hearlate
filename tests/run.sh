@@ -5,7 +5,7 @@ TEMP="$(mktemp -d "${TMPDIR:-/tmp}/meeting-tests.XXXXXXXX")"
 trap 'rm -r "$TEMP"' EXIT
 
 unset MEETING_SPEECH_TOOL XAI_API_KEY DEEPSEEK_API_KEY MEETING_OUTPUT_DIR MEETING_LOG_DIR MEETING_VOCAB
-export MEETING_HOME="$TEMP/home" MEETING_KEEP_RAW=1 HF_HUB_OFFLINE=1
+export MEETING_HOME="$TEMP/home" MEETING_KEEP_RAW=1 HF_HUB_OFFLINE=1 MEETING_UI_LANG=zh-Hans
 # 临时钥匙串，不碰个人钥匙串，也不会加进系统的搜索列表
 export MEETING_KEYCHAIN="$TEMP/test.keychain-db"
 security create-keychain -p test "$MEETING_KEYCHAIN"

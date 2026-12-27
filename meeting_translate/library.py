@@ -18,6 +18,7 @@ from . import (
     config,
     exports,
     fixes,
+    i18n,
     notes,
     pipeline,
     providers,
@@ -30,6 +31,7 @@ from . import (
 )
 from .audio import AFCONVERT, SR
 from .config import UserError
+from .i18n import t
 
 AVCONVERT = "/usr/bin/avconvert"
 AUDIO = "录音.m4a"
@@ -37,31 +39,32 @@ AUDIO = "录音.m4a"
 
 def explain(exc, name):
     """把服务报的错说成人话。"""
+    name = i18n.provider_name(name)
     status = getattr(exc, "status", None)
     if isinstance(exc, cloud.MissingKeyError):
-        return UserError(f"还没填 {name} 的密钥")
+        return UserError(t("还没填 {0} 的密钥", name))
     if status in (401, 403):
-        return UserError(f"{name} 不认这个密钥，请检查有没有填错、有没有权限")
+        return UserError(t("{0} 不认这个密钥，请检查有没有填错、有没有权限", name))
     if status == 402:
-        return UserError(f"{name} 账户余额不足")
+        return UserError(t("{0} 账户余额不足", name))
     if status == 404:
-        return UserError(f"{name} 找不到这个模型或地址，请检查模型名称和服务地址")
+        return UserError(t("{0} 找不到这个模型或地址，请检查模型名称和服务地址", name))
     if status == 429:
-        return UserError(f"{name} 请求太频繁或额度用完，请稍后再试")
+        return UserError(t("{0} 请求太频繁或额度用完，请稍后再试", name))
     if status:
-        return UserError(f"{name} 返回错误（HTTP {status}）")
+        return UserError(t("{0} 返回错误（HTTP {1}）", name, status))
     if isinstance(exc, cloud.PermanentError):
         return UserError(str(exc))
     if isinstance(exc, OSError):
-        return UserError(f"连不上 {name}，请检查网络和服务地址")
-    return UserError(f"{name} 返回的内容不完整，请重试或换一个模型")
+        return UserError(t("连不上 {0}，请检查网络和服务地址", name))
+    return UserError(t("{0} 返回的内容不完整，请重试或换一个模型", name))
 
 
 def endpoint_for(kind, provider, base_url="", model=""):
     """检查设置窗口里还没保存的选择，不读用户配置里的地址和模型。"""
     known = providers.CHAT if kind == "chat" else providers.SPEECH
     if provider not in known:
-        raise UserError("没有这个服务商")
+        raise UserError(t("没有这个服务商"))
     if base_url:
         providers.check_url(base_url)
     if kind == "chat":
@@ -76,7 +79,7 @@ def models(kind, provider, base_url=""):
     if kind == "speech" and endpoint.api != "openai":
         return [endpoint.model] if endpoint.model else []  # 这几家没有统一的模型列表接口
     if not endpoint.base_url:
-        raise UserError("请先填服务地址")
+        raise UserError(t("请先填服务地址"))
     try:
         return cloud.list_models(endpoint)
     except (cloud.ServiceError, OSError, ValueError, KeyError, TypeError) as exc:
@@ -100,11 +103,11 @@ def check(kind, provider, base_url="", model=""):
                 max_tokens=512,
             )
         elif endpoint.api == "local":
-            raise UserError("本机识别不需要检查连接")
+            raise UserError(t("本机识别不需要检查连接"))
         elif endpoint.api == "system" and system.tool() is None:
-            raise UserError("Mac 自带识别要 macOS 26 或更新的系统")
+            raise UserError(t("Mac 自带识别要 macOS 26 或更新的系统"))
         elif endpoint.api == "system":
-            return {"message": "可以用。每种语言第一次用之前要下载语音包", "ms": 0}
+            return {"message": t("可以用。每种语言第一次用之前要下载语音包"), "ms": 0}
         else:
             speech.transcribe(cfg, np.zeros(SR, dtype=np.float32), "en", timeout=30)
     except UserError:
@@ -114,7 +117,7 @@ def check(kind, provider, base_url="", model=""):
         if kind != "speech" or isinstance(exc, (cloud.ServiceError, OSError)):
             raise explain(exc, endpoint.name) from exc
     return {
-        "message": f"{endpoint.name} 可以用（{endpoint.model}）",
+        "message": t("{0} 可以用（{1}）", i18n.provider_name(endpoint.name), endpoint.model),
         "ms": round((time.monotonic() - started) * 1000),
     }
 
@@ -133,7 +136,7 @@ def show(folder):
     meeting = records.load(folder)
     detail = {k: meeting[k] for k in ("engine_note", "template", "speakers")}
     detail["usage"] = meeting.get("usage", {})
-    detail["summary"] = records.shown(meeting)["summary"]
+    detail["summary"] = i18n.summary_display(records.shown(meeting)["summary"])
     detail["todos"] = todos.of(meeting)
     detail["notes"] = notes.shown(meeting)
     detail["talk"] = records.talk(meeting)
@@ -147,7 +150,9 @@ def show(folder):
             "text": p["text"],
             "zh": p.get("zh", ""),
             "unclear": bool(p.get("unclear")),
-            "warnings": quality.warnings(p),
+            "warnings": i18n.warnings_text(
+                quality.warnings(p, meeting.get("language", ""), meeting.get("target_language", ""))
+            ),
         }
         for p in meeting["paragraphs"]
     ]
@@ -168,7 +173,7 @@ def rename(folder, speakers=None, name=None):
     if speakers is not None and (
         not isinstance(speakers, dict) or not all(isinstance(v, str) for v in speakers.values())
     ):
-        raise UserError("发言人名字格式不对")
+        raise UserError(t("发言人名字格式不对"))
     with records.editing(folder):
         meeting = records.load(folder)
         if speakers is not None:
@@ -188,7 +193,7 @@ def correct(folder, wrong, right, remember=False):
     """把认错的词在这场会议里全部改掉。remember 表示以后的会议也这么改。返回改了几段。"""
     folder = records.locate(folder)
     if not wrong.strip():
-        raise UserError("请填要改的词")
+        raise UserError(t("请填要改的词"))
     fix = fixes.compile_table({wrong: right})
     count = 0
     with records.editing(folder):
@@ -220,9 +225,9 @@ def redo(folder, language="", listen=None):
     folder = records.locate(folder)
     meeting = records.load(folder)
     if language and language != "auto" and language not in providers.LANGUAGE_NAMES:
-        raise UserError("会议语言无效")
+        raise UserError(t("会议语言无效"))
     if not (folder / "录音.m4a").is_file():
-        raise UserError("这场会议没有留下录音")
+        raise UserError(t("这场会议没有留下录音"))
     cfg = config.load_config()
     source = meeting.get("source", "")
     if "source" not in meeting and any(p["speaker"].startswith("发言人") for p in meeting["paragraphs"]):
@@ -230,14 +235,14 @@ def redo(folder, language="", listen=None):
     imported = source == "import"
     with config.workspace(config.app_dir(), "redo") as stage:
         if listen:
-            listen("running", "读取录音")
+            listen("running", t("读取录音"))
         raw, ready = Path(stage, "raw.wav"), Path(stage, "meeting")
         ready.mkdir(mode=0o700)
         command = [AFCONVERT, "-f", "WAVE", "-d", f"LEI16@{SR}", str(folder / "录音.m4a"), str(raw)]
         try:
             subprocess.run(command, check=True, capture_output=True, timeout=3600)
         except (OSError, subprocess.SubprocessError) as exc:
-            raise UserError("录音打不开，可能已经损坏") from exc
+            raise UserError(t("录音打不开，可能已经损坏")) from exc
         # 左声道是麦克风，右声道是电脑里的声音，见 archive.export_audio
         _split_stereo(raw, None if imported else ready / "mic.wav", ready / "system.wav")
         meta = {
@@ -261,7 +266,7 @@ def redo(folder, language="", listen=None):
         directory = _place(ready, "重新识别", folder)
     code, status = _organize(directory, listen)
     if code != 0:
-        raise UserError(status["message"] + "。原来的记录没有改动")
+        raise UserError(t("{0}。原来的记录没有改动", status["message"]))
     return folder
 
 
@@ -269,7 +274,7 @@ def _organize(directory, listen):
     try:
         code = pipeline.main(str(directory), listen)
     except Exception as exc:  # 不能让状态一直停在「整理中」
-        reason = str(exc) if isinstance(exc, UserError) else f"整理程序出错（{type(exc).__name__}）"
+        reason = str(exc) if isinstance(exc, UserError) else t("整理程序出错（{0}）", type(exc).__name__)
         pipeline.Status(directory).set("failed", reason)
         raise
     return code, json.loads(pipeline.status_path(directory).read_text(encoding="utf-8"))
@@ -278,7 +283,7 @@ def _organize(directory, listen):
 def _split_stereo(source, left, right):
     with wave.open(str(source), "rb") as r:
         if (r.getnchannels(), r.getsampwidth(), r.getframerate()) != (2, 2, SR):
-            raise UserError("录音格式不对，不能重新识别")
+            raise UserError(t("录音格式不对，不能重新识别"))
         with contextlib.ExitStack() as files:
             out = []
             for path in (left, right):
@@ -305,7 +310,7 @@ def _place(ready, label, folder=None):
     if folder:  # 要先写。放好录音才写的话，正好断在中间，再整理时会多出一场一样的会议
         status = pipeline.Status(directory)
         status.folder = str(folder)
-        status.set("running", "准备中")
+        status.set("running", t("准备中"))
     ready.rename(directory)
     return directory
 
@@ -337,14 +342,14 @@ def summarize(folder, template="", instructions=""):
         meeting["template"] = cfg["summary_template"]
         meeting["note"] = _settled(meeting["note"], "纪要")
         archive.rewrite(folder, meeting, cfg["exports"])
-    return records.shown(meeting)["summary"]
+    return i18n.summary_display(records.shown(meeting)["summary"])
 
 
 def translate(folder, target, listen=None):
     folder = records.locate(folder)
     meeting = records.load(folder)
     if target not in providers.TARGETS:
-        raise UserError("不支持这种译文语言")
+        raise UserError(t("不支持这种译文语言"))
     same = target == meeting["target_language"]
     meeting["target_language"] = target
     cfg = _settings(meeting)
@@ -365,11 +370,11 @@ def translate(folder, target, listen=None):
         translation.translate_all(cfg, paras, Progress, known)
     except Exception as exc:
         # 半途而废的译文不写进存档，原来的保持不动
-        raise UserError("有几句没翻成，存档没有改动，请稍后再试") from exc
+        raise UserError(t("有几句没翻成，存档没有改动，请稍后再试")) from exc
     with records.editing(folder):
         now = records.load(folder)
         if now["paragraphs"] != meeting["paragraphs"]:
-            raise UserError("翻译的时候这场会议的文字改过了，请再翻一次")
+            raise UserError(t("翻译的时候这场会议的文字改过了，请再翻一次"))
         now["paragraphs"], now["target_language"] = paras, target
         now["note"] = _settled(now["note"], "翻译")
         archive.rewrite(folder, now, cfg["exports"])
@@ -380,7 +385,7 @@ def ask(folder, question):
     folder = records.locate(folder)
     meeting = records.shown(records.load(folder))
     if not question.strip():
-        raise UserError("请输入问题")
+        raise UserError(t("请输入问题"))
     cfg = _settings(meeting)
     try:
         return translation.answer(cfg, meeting, meeting["paragraphs"], question.strip())
@@ -415,16 +420,16 @@ def _to_wav(source, target):
                 return
             except (OSError, subprocess.SubprocessError):
                 Path(target).unlink(missing_ok=True)
-    raise UserError("读不了这个文件。支持常见的音频和 MP4、MOV 视频，MKV、WebM 需要先装 FFmpeg")
+    raise UserError(t("读不了这个文件。支持常见的音频和 MP4、MOV 视频，MKV、WebM 需要先装 FFmpeg"))
 
 
 def _plain_header(source, target):
     """afconvert 写的 WAV 头比录音程序写的长，换成统一的 44 字节头。"""
     with wave.open(str(source), "rb") as r, wave.open(str(target), "wb") as w:
         if (r.getnchannels(), r.getsampwidth(), r.getframerate()) != (1, 2, SR):
-            raise UserError("转换后的音频格式不对")
+            raise UserError(t("转换后的音频格式不对"))
         if not r.getnframes():
-            raise UserError("文件里没有声音")
+            raise UserError(t("文件里没有声音"))
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(SR)
@@ -436,16 +441,16 @@ def import_file(source, name="", language="", listen=None):
     """把已有的录音或视频当成一场会议整理。只读原文件，不会移动或修改它。"""
     source = Path(source).expanduser().absolute()
     if not source.is_file():
-        raise UserError("找不到这个文件")
+        raise UserError(t("找不到这个文件"))
     if language and language != "auto" and language not in providers.LANGUAGE_NAMES:
-        raise UserError("会议语言无效")
+        raise UserError(t("会议语言无效"))
     cfg = config.load_config()
     started = dt.datetime.fromtimestamp(source.stat().st_mtime).astimezone()
     config.app_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
     # 先在旁边转换，成功后才放进录音目录，免得留下打不开的半成品
     with config.workspace(config.app_dir(), "import") as stage:
         if listen:
-            listen("running", "读取文件")
+            listen("running", t("读取文件"))
         _to_wav(source, Path(stage, "raw.wav"))
         ready = Path(stage, "meeting")
         ready.mkdir(mode=0o700)
@@ -495,11 +500,11 @@ def import_many(paths, language="", listen=None):
         else:
             files.append(path)
     if not files:
-        raise UserError("这里面没有录音或视频")
+        raise UserError(t("这里面没有录音或视频"))
     done = {(m["original"], records.when(m["started"])) for _, m in records.every() if m.get("original")}
     results, files = [], list(dict.fromkeys(files))
     for number, file in enumerate(files, 1):
-        prefix = f"第 {number} 个，共 {len(files)} 个："
+        prefix = t("第 {0} 个，共 {1} 个：", number, len(files))
 
         def tell(state, message, at=prefix):
             if listen:
@@ -510,14 +515,14 @@ def import_many(paths, language="", listen=None):
         try:
             if file.is_file():
                 if (file.name, float(int(file.stat().st_mtime))) in done:
-                    entry["note"] = "以前导入过，跳过了"
+                    entry["note"] = t("以前导入过，跳过了")
                     continue
             entry["folder"], entry["note"] = import_file(file, "", language, tell)
         except UserError as exc:
             entry["error"] = str(exc)
         except Exception as exc:
             config.log("app", f"import failed: {config.describe(exc)}")
-            entry["error"] = f"没有整理成（{type(exc).__name__}）"
+            entry["error"] = t("没有整理成（{0}）", type(exc).__name__)
     return results
 
 
@@ -543,7 +548,7 @@ def drop_audio(folders=(), days=0):
     清空废纸篓之前都能放回来。放回来要用原来的文件名。
     """
     if bool(folders) == bool(days):
-        raise UserError("请选要清理的会议，或者写明清理多少天以前的")
+        raise UserError(t("请选要清理的会议，或者写明清理多少天以前的"))
     if days:
         before = records.days_ago(days)  # 没有时间的不算旧的，不动
         chosen = [folder for folder, m in records.every() if 0 < records.when(m["started"]) < before]

@@ -5,6 +5,9 @@ import struct
 
 import numpy as np
 
+from .config import UserValueError
+from .i18n import t
+
 SR = 16000
 FRAME = 480  # 30 ms
 # macOS 自带的音频工具，不需要用户另装 FFmpeg
@@ -23,7 +26,7 @@ def wav_samples(path):
             or header[16:36] != struct.pack("<IHHIIHH", 16, 1, 1, SR, SR * 2, 2, 16)
             or header[36:40] != b"data"
         ):
-            raise ValueError("录音格式不匹配，已保留原文件")
+            raise UserValueError(t("录音格式不匹配，已保留原文件"))
         return (os.fstat(f.fileno()).st_size - 44) // 2
 
 

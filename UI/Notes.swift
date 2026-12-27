@@ -66,14 +66,14 @@ struct JotBar: View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
             HStack(spacing: 8) {
-                Button(action: model.star) { Label("标重点", systemImage: "star") }.help("标出刚才那句话，纪要里会写得更细")
-                TextField("记一句", text: $model.text, prompt: Text("随手记一句，会后写进纪要")).labelsHidden()
+                Button(action: model.star) { Label(L("标重点"), systemImage: "star") }.help(L("标出刚才那句话，纪要里会写得更细"))
+                TextField(L("记一句"), text: $model.text, prompt: Text(L("随手记一句，会后写进纪要"))).labelsHidden()
                     .textFieldStyle(.roundedBorder).onSubmit(model.write)
-                Button("记下", action: model.write).disabled(model.text.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(L("记下"), action: model.write).disabled(model.text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(.horizontal, 12).padding(.top, 6)
             if model.failed {
-                Label("没记上，请检查磁盘空间", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Theme.caution).padding(.horizontal, 12)
+                Label(L("没记上，请检查磁盘空间"), systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Theme.caution).padding(.horizontal, 12)
             }
         }
         .padding(.bottom, 10)
@@ -85,7 +85,7 @@ struct JotLines: View {
     let jots: [JotModel.Jot]
     var body: some View {
         ForEach(jots) { jot in
-            Label(jot.text.isEmpty ? "标了重点" : jot.text, systemImage: jot.text.isEmpty ? "star.fill" : "pencil")
+            Label(jot.text.isEmpty ? L("标了重点") : jot.text, systemImage: jot.text.isEmpty ? "star.fill" : "pencil")
                 .font(.callout).foregroundStyle(Theme.accent)
         }
     }
@@ -134,11 +134,11 @@ struct ChaptersSection: View {
     let play: (Double) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("话题").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(L("话题")).font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(chapters) { chapter in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Button(clock(Int(chapter.start))) { play(chapter.start) }.buttonStyle(.plain)
-                        .font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent).help("跳到这里")
+                        .font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent).help(L("跳到这里"))
                     Text(chapter.title)
                 }
             }
@@ -152,13 +152,13 @@ struct NotesSection: View {
     let play: (Double) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("我的笔记").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(L("我的笔记")).font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(notes) { note in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Button(note.time) { play(note.start) }.buttonStyle(.plain)
-                        .font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent).help("从这里播放")
+                        .font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent).help(L("从这里播放"))
                     if note.text.isEmpty {
-                        Label { Text(note.quote.isEmpty ? "标了重点" : "「\(note.quote)」") } icon: { Image(systemName: "star.fill").foregroundStyle(Theme.accent) }
+                        Label { Text(note.quote.isEmpty ? L("标了重点") : L("「{0}」", note.quote)) } icon: { Image(systemName: "star.fill").foregroundStyle(Theme.accent) }
                     } else { Text(note.text) }
                 }
             }
@@ -172,11 +172,11 @@ struct TalkSection: View {
     let names: [String]
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("各人说了多久").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(L("各人说了多久")).font(.headline).accessibilityAddTraits(.isHeader)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
                 ForEach(talk) { item in
                     GridRow {
-                        Text(item.speaker).lineLimit(1)
+                        Text(DisplayText.speaker(item.speaker)).lineLimit(1)
                         ProgressView(value: min(1, max(0, item.share))).tint(Theme.speaker(item.speaker, among: names)).frame(maxWidth: 260).accessibilityHidden(true)
                         Text("\(Int((item.share * 100).rounded()))%").monospacedDigit().gridColumnAlignment(.trailing)
                         Text(spokenDuration(item.seconds)).foregroundStyle(.secondary).monospacedDigit().gridColumnAlignment(.trailing)
@@ -257,29 +257,29 @@ struct TermsSheet: View {
         VStack(spacing: 0) {
             Group {
                 if model.busy {
-                    VStack(spacing: 10) { ProgressView(); Text("正在从全文里挑…").foregroundStyle(.secondary) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 10) { ProgressView(); Text(L("正在从全文里挑…")).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let error = model.error {
                     ContentUnavailableView {
-                        Label("没有挑出来", systemImage: "exclamationmark.triangle")
-                    } description: { Text(error) } actions: { Button("再试一次", action: model.load) }
+                        Label(L("没有挑出来"), systemImage: "exclamationmark.triangle")
+                    } description: { Text(error) } actions: { Button(L("再试一次"), action: model.load) }
                 } else if model.terms.isEmpty {
-                    ContentUnavailableView("没有新的词", systemImage: "character.book.closed", description: Text("会上说到的专有名词，词库里都有了。"))
+                    ContentUnavailableView(L("没有新的词"), systemImage: "character.book.closed", description: Text(L("会上说到的专有名词，词库里都有了。")))
                 } else { list }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack(spacing: 10) {
                 if !model.terms.isEmpty {
-                    Picker("加到", selection: $model.target) {
-                        Text("通用词").tag("")
+                    Picker(L("加到"), selection: $model.target) {
+                        Text(L("通用词")).tag("")
                         ForEach(model.glossaries, id: \.self) { Text($0).tag($0) }
                     }
                     .fixedSize()
                 }
                 Spacer()
-                Button(model.terms.isEmpty ? "关闭" : "取消", action: close).keyboardShortcut(.cancelAction)
+                Button(model.terms.isEmpty ? L("关闭") : L("取消"), action: close).keyboardShortcut(.cancelAction)
                 if !model.terms.isEmpty {
-                    Button("加进词库（\(model.chosen.count) 个）", action: save).keyboardShortcut(.defaultAction).disabled(model.chosen.isEmpty)
+                    Button(model.chosen.count == 1 ? L("加进词库（1 个）") : L("加进词库（{0} 个）", model.chosen.count), action: save).keyboardShortcut(.defaultAction).disabled(model.chosen.isEmpty)
                 }
             }
             .padding(16)
@@ -294,17 +294,17 @@ struct TermsSheet: View {
                     HStack(alignment: .firstTextBaseline) {
                         Toggle(isOn: $term.on) {
                             Text(term.id)
-                            Text("「\(term.sentence)」").lineLimit(2)
+                            Text(L("「{0}」", term.sentence)).lineLimit(2)
                         }
                         .toggleStyle(.checkbox)
                         Spacer()
-                        Text("\(term.count) 次").foregroundStyle(.secondary).monospacedDigit()
+                        Text(term.count == 1 ? L("1 次") : L("{0} 次", term.count)).foregroundStyle(.secondary).monospacedDigit()
                         Button(clock(Int(term.start))) { play(term.start) }.buttonStyle(.plain)
-                            .font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent).help("听听是不是这个词")
+                            .font(.callout.monospacedDigit().weight(.medium)).foregroundStyle(Theme.accent).help(L("听听是不是这个词"))
                     }
                 }
-            } header: { Text("会上说到的专有名词") } footer: {
-                Text("认错的词先别加，可以用「改错词」改好再来。").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            } header: { Text(L("会上说到的专有名词")) } footer: {
+                Text(L("认错的词先别加，可以用「改错词」改好再来。")).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .formStyle(.grouped)

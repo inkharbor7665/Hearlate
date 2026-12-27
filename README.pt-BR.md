@@ -9,11 +9,11 @@ O Hearlate exibe legendas traduzidas em tempo real para reuniões reproduzidas n
 
 **Baixar 1.3.0** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
 
-> **Nota sobre a interface:** A interface do aplicativo desktop (e as capturas de tela abaixo) está atualmente em chinês. No macOS, você pode configurar tanto o idioma da reunião quanto o idioma de tradução para inglês, espanhol, português, chinês ou outros idiomas suportados. Cada seção traz o rótulo em chinês ao lado da descrição em português.
+> **Nota sobre a interface:** A interface do macOS está disponível em inglês, espanhol, português do Brasil e chinês simplificado. Ela segue o idioma do sistema e pode ser trocada em **Ajustes → Geral**. A versão 1.3.0 e o cliente Windows ainda estão só em chinês, assim como as capturas abaixo.
 
 ## Teste uma negociação em um minuto
 
-Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR)** (interface em inglês, espanhol, português do Brasil e chinês simplificado; idioma falado selecionável entre inglês, espanhol e português), clique em 「体验示例会议」 (Testar reunião de exemplo) dentro do app ou extraia o pacote offline e abra `index.html`. Não exige instalação, chave de API, microfone nem permissão de gravação. O diálogo é fictício e a ata e as tarefas são extraídas localmente por regras determinísticas. A reprodução usa uma voz local instalada no sistema quando disponível, ou apenas legendas cronometradas. Tudo volta ao estado inicial ao fechar.
+Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR)** (interface em inglês, espanhol, português do Brasil e chinês simplificado; idioma falado selecionável entre inglês, espanhol e português), clique em **Testar reunião de exemplo** dentro do app ou extraia o pacote offline e abra `index.html`. Não exige instalação, chave de API, microfone nem permissão de gravação. O diálogo é fictício e a ata e as tarefas são extraídas localmente por regras determinísticas. A reprodução usa uma voz local instalada no sistema quando disponível, ou apenas legendas cronometradas. Tudo volta ao estado inicial ao fechar.
 
 1. Clique em **Reproduzir** para ouvir Elena informar se a cotação de USD 48.500,00 inclui frete. Clique em qualquer horário para ouvir novamente a partir daquela fala, ou troque o idioma falado na barra do player.
 2. Busque por `frete` nas duas reuniões para comparar com a oferta inicial de USD 51.000,00. Limpe a busca e confira **Pagamento** e **Entrega e tarefas**.
@@ -23,9 +23,9 @@ Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.i
 
 ### Revisar suas próprias reuniões
 
-Abra 「商务核对」 (Revisão comercial) para conferir uma reunião processada ou compará-la lado a lado com uma reunião anterior. Filtre por preços e quantidades, condições de pagamento ou entrega e compromissos, e marque 「只看待核对」 (Só a conferir) para encontrar possíveis divergências de números, moeda, unidades ou datas. Os horários válidos na ata levam direto àquele ponto da gravação. As verificações rodam localmente por regras e podem deixar passar casos — confirme sempre no áudio original.
+Abra **Revisão comercial** para conferir uma reunião processada ou compará-la lado a lado com uma reunião anterior. Filtre por preços e quantidades, condições de pagamento ou entrega e compromissos, e marque **Só a conferir** para encontrar possíveis divergências de números, moeda, unidades ou datas. Os horários válidos na ata levam direto àquele ponto da gravação. As verificações rodam localmente por regras e podem deixar passar casos — confirme sempre no áudio original.
 
-Antes de uma reunião, você pode selecionar um glossário de cliente: gerencie em 「设置 → 词库」 (Ajustes → Glossários) no macOS, ou salve os termos com 「另存词库」 no Windows. Ao usar serviços em nuvem, os termos selecionados podem ser enviados ao provedor. As tarefas marcadas em reuniões reais ficam salvas localmente (em `跟进.json` dentro da pasta da reunião no Windows).
+Antes de uma reunião, você pode selecionar um glossário de cliente: gerencie em **Ajustes → Glossários** no macOS, ou salve os termos com 「另存词库」 no Windows. Ao usar serviços em nuvem, os termos selecionados podem ser enviados ao provedor. As tarefas marcadas em reuniões reais ficam salvas localmente (em `跟进.json` dentro da pasta da reunião no Windows).
 
 ## Legendas em tempo real e biblioteca de reuniões
 
@@ -58,27 +58,27 @@ Requer um Mac com Apple Silicon e macOS 14.4 ou superior. Não precisa instalar 
 1. Baixe o arquivo `macOS-arm64.dmg` na [última versão](https://github.com/inkharbor7665/Hearlate/releases/latest), abra e arraste o Hearlate para **Aplicativos**.
 2. Dê um duplo clique no Hearlate. Como o app ainda não é notarizado pela Apple, o macOS avisará que não consegue verificá-lo — clique em **OK / Concluído**.
 3. Abra **Ajustes do Sistema → Privacidade e Segurança**, role até o final e clique em **Abrir Mesmo Assim** ao lado do Hearlate. Isso só é necessário na primeira vez.
-4. A janela principal se abre e 「开会前检查」 (Verificação pré-reunião) mostra o que falta. Clique em 「去设置」 (Ajustes) para configurar seus provedores e chaves, e depois clique em 「保存并测试」 (Salvar e testar). Ao fechar a janela, reabra pelo ícone 「译」 na barra de menus.
+4. A janela principal se abre e **Verificação pré-reunião** mostra o que falta. Clique em **Ajustes** para configurar seus provedores e chaves, e depois clique em **Salvar e testar**. Ao fechar a janela, reabra pelo ícone do Hearlate na barra de menus.
 
 ### Escolher serviços de reconhecimento de voz e tradução
 
 O Hearlate separa o **reconhecimento de voz** (áudio para texto) da **tradução e ata** (texto para legendas traduzidas e resumos). No macOS, você pode escolher qualquer provedor em nuvem para cada etapa, ou rodar ambos localmente no seu Mac usando o reconhecimento nativo da Apple / Whisper local e Ollama / LM Studio. Veja o comparativo completo em [Choosing Speech Recognition and Translation Services](docs/services.en.md) (em inglês).
 
-Sem alterar as configurações, o app vem configurado por padrão com **xAI** para reconhecimento de voz, **DeepSeek** para tradução e ata, e `zh-Hans` como idioma de destino da tradução. Você pode trocar os provedores e ajustar `target_language` (por exemplo `pt`, `en` ou `es`) em 「译 → 设置… → 服务」 (Barra de menus → Ajustes → Serviços) ou em `config.json`.
+Sem alterar as configurações, o app vem configurado por padrão com **xAI** para reconhecimento de voz, **DeepSeek** para tradução e ata, e traduz para o idioma da interface. Você pode trocar os provedores e ajustar `target_language` (por exemplo `pt`, `en` ou `es`) em **Ajustes → Serviços** ou em `config.json`.
 
 | Função | O que faz | Se não estiver configurado |
 | --- | --- | --- |
 | Reconhecimento de voz (nuvem ou local) | Transforma o áudio da reunião em texto | Não inicia reuniões, a menos que use reconhecimento local |
 | Tradução e ata (nuvem ou modelo local) | Traduz legendas e gera a ata | Exibe apenas o texto original; o processamento pós-reunião aguarda configuração |
 
-Provedores em nuvem exigem conta própria e cobram por uso; o botão 「获取密钥」 (Obter chave) abre a página de chaves de cada serviço. As chaves ficam salvas nas Chaves (Keychain) do macOS e nunca são gravadas em arquivos de configuração ou logs.
+Provedores em nuvem exigem conta própria e cobram por uso; o botão **Obter chave** abre a página de chaves de cada serviço. As chaves ficam salvas nas Chaves (Keychain) do macOS e nunca são gravadas em arquivos de configuração ou logs.
 
 ### Reconhecimento no dispositivo (opcional)
 
 Quando tanto o reconhecimento ao vivo quanto o pós-reunião estão em modo local, o áudio nunca sai do seu Mac. A tradução e a ata ainda usam internet, salvo se você também configurar **Ollama** ou **LM Studio**.
 
-- **Reconhecimento nativo da Apple** — exige macOS 26 ou superior. Baixe os pacotes de idioma necessários em 「设置… → 服务」 (Ajustes → Serviços).
-- **Whisper local** — clique em 「安装」 (Instalar) na mesma aba para baixar ~2 GB de componentes e modelo (requer 6 GB livres em disco).
+- **Reconhecimento nativo da Apple** — exige macOS 26 ou superior. Baixe os pacotes de idioma necessários em **Ajustes → Serviços**.
+- **Whisper local** — clique em **Instalar** na mesma aba para baixar ~2 GB de componentes e modelo (requer 6 GB livres em disco).
 
 Depois de pronto, o reconhecimento local assume automaticamente as legendas se a conexão cair.
 
@@ -101,24 +101,24 @@ O script baixa uma versão fixa do Python para dentro do app e instala em `~/App
 
 ### Durante a reunião
 
-1. Clique em 「开始会议」 (Iniciar reunião) na janela principal ou em 「译 → 开始会议…」 na barra de menus. Título e termos extras são opcionais. Para várias pessoas em volta de um único Mac, mude 「会议方式」 para 「线下会议」 (Presencial) para acompanhar o microfone.
-2. Confira 「开会前检查」 (Verificação pré-reunião). No primeiro uso, permita acesso ao microfone e ao áudio do sistema quando o macOS solicitar; você também pode usar 「试音」 (Teste de som).
-3. Clique em 「开始录音」 (Iniciar gravação). A janela de legendas mostra apenas o outro lado. Passe o mouse sobre ela para ajustar o tamanho da fonte, ativar o modo compacto, marcar momentos importantes, voltar no texto ou encerrar.
+1. Clique em **Iniciar reunião** na janela principal ou em **Iniciar reunião…** no ícone da barra de menus. Título e termos extras são opcionais. Para várias pessoas em volta de um único Mac, mude **Modo da reunião** para **Presencial** para acompanhar o microfone.
+2. Confira **Verificação pré-reunião**. No primeiro uso, permita acesso ao microfone e ao áudio do sistema quando o macOS solicitar; você também pode usar **Teste de som**.
+3. Clique em **Iniciar gravação**. A janela de legendas mostra apenas o outro lado. Passe o mouse sobre ela para ajustar o tamanho da fonte, ativar o modo compacto, marcar momentos importantes, voltar no texto ou encerrar.
 4. Clique nas legendas para rolar de volta. Na parte inferior, anote observações, pergunte o que acabou de ser dito, peça ajuda para responder ou traduza o que você quer dizer para o idioma da outra parte.
-5. Se o idioma selecionado estiver errado e nenhum texto aparecer, a janela avisa. Você pode trocar o idioma durante a reunião em 「译 → 会议语言」 e transcrever novamente o último minuto.
-6. Clique em 「结束」 (Encerrar) e aguarde o processamento em segundo plano. Ao concluir, abra a reunião pela janela de legendas ou pelo menu.
+5. Se o idioma selecionado estiver errado e nenhum texto aparecer, a janela avisa. Você pode trocar o idioma durante a reunião em **Idioma da reunião**, no ícone da barra de menus, e transcrever novamente o último minuto.
+6. Clique em **Encerrar** e aguarde o processamento em segundo plano. Ao concluir, abra a reunião pela janela de legendas ou pelo menu.
 
-Quando Zoom, Teams ou outros apps de reunião ativam o microfone, o Hearlate pergunta se você quer gravar — nunca inicia sozinho. Desative esse aviso em 「设置… → 通用」 (Ajustes → Geral), onde também é possível definir atalhos globais para gravar e marcar pontos importantes (desativados por padrão).
+Quando Zoom, Teams ou outros apps de reunião ativam o microfone, o Hearlate pergunta se você quer gravar — nunca inicia sozinho. Desative esse aviso em **Ajustes → Geral**, onde também é possível definir atalhos globais para gravar e marcar pontos importantes (desativados por padrão).
 
 ### Depois da reunião
 
 - **Ler e ouvir:** A ata destaca números, valores e datas. Suas notas, marcações e o tempo de fala de cada pessoa ficam na mesma página. Reuniões longas podem ser divididas em tópicos para navegar por capítulo.
 - **Tarefas:** As pendências de todas as reuniões ficam reunidas em uma única lista; marque o que concluiu ou envie para o Lembretes da Apple.
-- **Buscar e perguntar:** Pesquise em todas as reuniões ou faça perguntas sobre uma ou várias reuniões, com citações de horário. Confira 「以前谈到哪了」 (Resumo pré-reunião) antes de uma nova conversa.
+- **Buscar e perguntar:** Pesquise em todas as reuniões ou faça perguntas sobre uma ou várias reuniões, com citações de horário. Confira **Resumo pré-reunião** antes de uma nova conversa.
 - **Editar:** Renomeie reuniões e falantes, corrija palavras mal reconhecidas, gere a ata com outro modelo, retraduza para outro idioma, retranscreva a partir do áudio salvo ou adicione termos ao glossário.
 - **Exportar e compartilhar:** Exporte em 6 formatos (SRT, VTT, Markdown, CSV, JSON, texto), rascunhe um e-mail de acompanhamento ou envie a ata para Feishu, DingTalk, WeCom, Slack ou webhook próprio (sempre com confirmação). Clique com o botão direito em qualquer trecho para salvar o recorte de áudio.
 - **Importar:** Processe gravações de áudio ou vídeo já existentes (vários arquivos ou pastas inteiras; os originais são apenas lidos).
-- **Limpeza:** Veja quanto espaço os áudios ocupam em 「设置… → 通用」 e mova gravações antigas para o Lixo mantendo textos e atas.
+- **Limpeza:** Veja quanto espaço os áudios ocupam em **Ajustes → Geral** e mova gravações antigas para o Lixo mantendo textos e atas.
 
 Cada reunião é salva em uma pasta contendo `会议回听.html`, `会议纪要.docx`, `全文_原文与中文.docx`, `全文.txt` e `录音.m4a`. Ao mover a pasta, mantenha o áudio e o HTML juntos. No M4A estéreo, o canal esquerdo é o seu microfone e o direito é o áudio do sistema.
 
@@ -130,7 +130,7 @@ Todo esse fluxo também funciona por linha de comando, além de incluir um servi
 
 - Com reconhecimento em nuvem, as legendas ao vivo enviam o áudio do sistema e o glossário; o processamento pós-reunião envia trechos de ambas as trilhas e o glossário. Os serviços podem cobrar por uso.
 - **Trocar o reconhecimento para local continua enviando texto para a tradução online**, salvo se você também escolher Ollama ou LM Studio (sem provedor reserva em nuvem). O serviço de tradução recebe falas, contexto recente e glossário; na ata recebe também título, horário, transcrição completa e suas notas. Se houver provedor reserva, ele recebe os mesmos dados quando o principal falhar. Detalhes em [What each service receives](docs/services.en.md#what-each-service-receives).
-- Ativar 「遮住号码」 (Ocultar números) em 「设置… → 服务」 substitui telefones, e-mails, documentos de identidade chineses e números de cartão por marcadores antes de enviar texto à tradução em nuvem. Nomes e endereços não são ocultados, e o reconhecimento em nuvem continua ouvindo o áudio original.
+- Ativar **Ocultar números** em **Ajustes → Serviços** substitui telefones, e-mails, documentos de identidade chineses e números de cartão por marcadores antes de enviar texto à tradução em nuvem. Nomes e endereços não são ocultados, e o reconhecimento em nuvem continua ouvindo o áudio original.
 - Enviar tarefas para o Lembretes apenas cria novos lembretes; nunca altera nem apaga os existentes.
 - A integração com o Calendário vem desligada por padrão. Quando ativada, é somente leitura; nomes dos participantes entram no glossário de reconhecimento.
 - O envio para grupos de chat compartilha apenas a ata e as tarefas, sempre após confirmação manual. As URLs de webhook ficam no Keychain.
@@ -143,7 +143,7 @@ O diretório de dados padrão é `~/Library/Application Support/Hearlate`. A mai
 
 | Chave | Descrição |
 | --- | --- |
-| `language`, `target_language` | Idioma da reunião (`auto` ou código em [languages.json](meeting_translate/languages.json)) e idioma de tradução (padrão `zh-Hans`) |
+| `language`, `target_language` | Idioma da reunião (`auto` ou código em [languages.json](meeting_translate/languages.json)) e idioma de tradução (definido pelo idioma da interface na primeira abertura) |
 | `live_asr`, `final_asr` | Provedor de reconhecimento ao vivo e pós-reunião (padrão `xai`). Veja [Choosing Services](docs/services.en.md) |
 | `chat_provider` | Provedor de tradução e ata; vazio usa DeepSeek |
 | `live_model`, `final_model`, `summary_model` | Modelos para legendas ao vivo, tradução completa e ata; vazio usa o padrão |
@@ -194,13 +194,13 @@ Se você já tiver um modelo MLX Whisper em disco, aponte `whisper_model` para o
 ### Solução de problemas
 
 - **Não abre / desenvolvedor não verificado:** Siga o passo 3 de [Instalar no macOS](#instalar-no-macos). Se «Abrir Mesmo Assim» não aparecer, dê um duplo clique no app uma vez e volte em Privacidade e Segurança.
-- **Nenhuma legenda aparece:** Abra 「开会前检查」 na tela de iniciar reunião, use 「试音」 (Teste de som) para confirmar que o áudio do sistema está chegando e confira o idioma da reunião. Se trocou de provedor, clique em 「测试」 em 「设置… → 服务」.
+- **Nenhuma legenda aparece:** Abra **Verificação pré-reunião** na tela de iniciar reunião, use **Teste de som** para confirmar que o áudio do sistema está chegando e confira o idioma da reunião. Se trocou de provedor, clique em **Testar** em **Ajustes → Serviços**.
 - **Aviso de que o áudio não está sendo salvo:** O disco está cheio ou não aceita gravação. A gravação continua sozinha quando você libera espaço; o trecho que não foi salvo fica em silêncio e não pode ser recuperado.
 - **Aviso de que o microfone não está conectado:** O Hearlate reconecta automaticamente. Se não conseguir, escolha outro microfone em **Ajustes do Sistema → Som → Entrada**.
-- **Falha ao instalar reconhecimento local:** Verifique internet e espaço livre e clique em 「安装」 novamente (o download parcial é reaproveitado). Veja detalhes em `Logs/local-install.log`.
+- **Falha ao instalar reconhecimento local:** Verifique internet e espaço livre e clique em **Instalar** novamente (o download parcial é reaproveitado). Veja detalhes em `Logs/local-install.log`.
 - **Falha no processamento pós-reunião:** Confira `Logs/finalize.log`, `status/` e `录制中/` sem apagar a gravação. Respostas explicitamente vazias permanecem em branco; timeouts ou tempos ausentes são tentados novamente (com fallback local se instalado). Erros de rede ou chave pausam o processo para que a nova tentativa complete apenas o que faltou.
 - **Consultar códigos de erro:** Erros pós-reunião ficam em `Logs/finalize.log`; erros ao vivo ficam em `Logs/app.log`. Os logs registram apenas tipo e código do erro, nunca o corpo das respostas.
-- **Reprocessar uma reunião pelo terminal:** Normalmente use 「重新整理没整理完的会议」 no menu. Para rodar manualmente em uma pasta com `meta.json` e ao menos uma trilha WAV:
+- **Reprocessar uma reunião pelo terminal:** Normalmente use **Reprocessar reuniões pendentes** no menu. Para rodar manualmente em uma pasta com `meta.json` e ao menos uma trilha WAV:
 
 ```bash
 RES="/Applications/Hearlate.app/Contents/Resources"

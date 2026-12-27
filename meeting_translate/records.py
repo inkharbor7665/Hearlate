@@ -13,8 +13,9 @@ import re
 import time
 from pathlib import Path
 
-from . import notes, quality
-from .config import atomic_json, load_config, output_dir
+from . import i18n, notes, quality
+from .config import UserFileNotFoundError, UserValueError, atomic_json, load_config, output_dir
+from .i18n import t
 
 DATA = "会议数据.json"
 VERSION = 1
@@ -71,29 +72,43 @@ def seconds(stamp):
     return float(sum(int(x) * 60**i for i, x in enumerate(reversed(stamp.split(":")))))
 
 
-_LINE = re.compile(r"^\[(\d{1,3}:\d{2}(?::\d{2})?)\] ([^：]{1,40})：(.*)$")
+_LINE = re.compile(r"^\[(\d{1,3}:\d{2}(?::\d{2})?)\] ([^：:]{1,40})(?:：|: )(.*)$")
+_DATE_TEXT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+_TRAILING_TIME = re.compile(r"(\d{1,3}:\d{2}(?::\d{2})?)\s*$")
 
 
 def _from_text(folder):
-    """旧存档：全文.txt 第一行是「名称　日期　时长」，之后每段一行原文、一行缩进的译文。"""
+    """旧存档：全文.txt 第一行是「名称　日期　时长」（或「名称 | 日期 | Duration」），之后每段一行原文、一行缩进的译文。"""
     lines = (folder / "全文.txt").read_text(encoding="utf-8").splitlines()
-    head = lines[0].split("　") if lines else [folder.name]
+    first = lines[0] if lines else ""
+    zh_head = first.split("　") if first else []
+    alt_head = first.rsplit(" | ", 2) if first else []
+    if len(zh_head) >= 3 and _DATE_TEXT.fullmatch(zh_head[-2]):
+        name, date, dur_field = "　".join(zh_head[:-2]), zh_head[-2], zh_head[-1]
+    elif len(alt_head) == 3 and _DATE_TEXT.fullmatch(alt_head[1]):
+        name, date, dur_field = alt_head[0], alt_head[1], alt_head[2]
+    elif len(zh_head) >= 3:
+        name, date, dur_field = "　".join(zh_head[:-2]), zh_head[-2], zh_head[-1]
+    else:
+        name, date, dur_field = folder.name, "", ""
     paras = []
     for line in lines[1:]:
         if m := _LINE.match(line):
             paras.append({"start": seconds(m[1]), "end": 0.0, "speaker": m[2], "text": m[3], "zh": ""})
-        elif line.startswith("　　") and paras and not line.startswith("　　【"):
+        elif (line.startswith("　　") or line.startswith("    ")) and paras:
+            if line.startswith("　　【") or (line.startswith("    [") and line.endswith("]")):
+                continue
             paras[-1]["zh"] = line.strip()
     for p, after in zip(paras, [*paras[1:], None], strict=True):
         p["end"] = max(p["start"] + 0.5, after["start"] if after else p["start"] + 5)
         p["zh"] = p["zh"] or p["text"]
-    date = head[-2] if len(head) >= 3 else ""
+    dur_match = _TRAILING_TIME.search(dur_field)
     return {
         "version": 0,
-        "name": "　".join(head[:-2]) if len(head) >= 3 else folder.name,
+        "name": name,
         "started": date.replace(" ", "T") + ":00" if date else "",
         "date_text": date,
-        "duration": seconds(head[-1].removeprefix("时长 ")) if len(head) >= 3 else 0.0,
+        "duration": seconds(dur_match[1]) if dur_match else 0.0,
         "language": "auto",
         "target_language": "zh-Hans",
         "engine_note": "",
@@ -111,13 +126,13 @@ def load(folder):
     if path.is_file():
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not isinstance(data.get("paragraphs"), list):
-            raise ValueError("会议数据损坏")
+            raise UserValueError(t("会议数据损坏"))
         if data.get("version", 0) > VERSION:
-            raise ValueError("这份记录由更新版本的 Hearlate 生成，请先升级")
+            raise UserValueError(t("这份记录由更新版本的 Hearlate 生成，请先升级"))
         return data
     if (folder / "全文.txt").is_file():
         return _from_text(folder)
-    raise FileNotFoundError("这个文件夹里没有会议记录")
+    raise UserFileNotFoundError(t("这个文件夹里没有会议记录"))
 
 
 @contextlib.contextmanager
@@ -136,7 +151,7 @@ def locate(folder):
     path = Path(folder)
     base = output_dir(load_config()).resolve()
     if path.is_symlink() or not path.is_dir() or path.resolve().parent != base:
-        raise ValueError("找不到这场会议的存档")
+        raise UserValueError(t("找不到这场会议的存档"))
     return path.resolve()
 
 
@@ -201,7 +216,7 @@ def search(query, limit=100):
             hits.append({**base, **blank, "text": base["name"], "where": "name"})
         for line in meeting["summary"].splitlines():
             if match(line):
-                text = quality.box(line.lstrip("#- ").strip())
+                text = i18n.summary_display(quality.box(line.lstrip("#- ").strip()))
                 hits.append({**base, **blank, "text": text, "where": "summary"})
         for c in meeting.get("chapters", []):
             if match(c["title"]):
@@ -250,13 +265,13 @@ def legend(meeting):
     """说明各个称呼是谁。"""
     who = " ".join(p["speaker"] for p in meeting["paragraphs"])
     told = {
-        "对方": "「对方」是电脑里播放的声音",
-        "我": "「我」是麦克风",
-        "现场": "「现场」是麦克风听到的几个人",
-        "发言人": "不同编号是不同的人，由语音识别区分，可能分错",
+        "对方": t("「对方」是电脑里播放的声音"),
+        "我": t("「我」是麦克风"),
+        "现场": t("「现场」是麦克风听到的几个人"),
+        "发言人": t("不同编号是不同的人，由语音识别区分，可能分错"),
     }
     found = [text for key, text in told.items() if key in who]
-    return "，".join(found) + "。" if found else ""
+    return t("{0}。", t("，").join(found)) if found else ""
 
 
 def stamps(meeting):

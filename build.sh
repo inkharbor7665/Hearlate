@@ -24,7 +24,14 @@ cat >"$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>es</string>
+        <string>pt-BR</string>
+        <string>zh-Hans</string>
+    </array>
     <key>CFBundleDisplayName</key><string>$APP_NAME</string>
     <key>CFBundleName</key><string>$APP_NAME</string>
     <key>CFBundleExecutable</key><string>$APP_NAME</string>
@@ -39,16 +46,42 @@ cat >"$APP/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Hearlate 要录下你在会议里说的话，用来整理会议全文。</string>
+    <string>Hearlate records your voice during meetings to produce a complete transcript.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>Hearlate 要录下电脑里播放的会议声音（对方说的话），用来实时翻译和整理会议全文。</string>
+    <string>Hearlate records meeting audio playing on your Mac (the other side) for live translated captions and a full transcript.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
-    <string>你点了「放进提醒事项」后，Hearlate 把会议待办加进默认列表。只新增，不改也不删已有的提醒。</string>
+    <string>When you click Send to Reminders, Hearlate adds meeting tasks to your default list. It only adds new reminders and never edits or deletes existing ones.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Hearlate 要看现在是哪场会议，用来自动填会议名称和参会人。只读，不会改日历。</string>
+    <string>Hearlate reads your current meeting to pre-fill its title and attendee names. Read-only — it never modifies your calendar.</string>
 </dict>
 </plist>
 PLIST
+
+mkdir -p "$APP/Contents/Resources"/{en,es,pt-BR,zh-Hans}.lproj
+cat >"$APP/Contents/Resources/en.lproj/InfoPlist.strings" <<'STRINGS'
+"NSMicrophoneUsageDescription" = "Hearlate records your voice during meetings to produce a complete transcript.";
+"NSAudioCaptureUsageDescription" = "Hearlate records meeting audio playing on your Mac (the other side) for live translated captions and a full transcript.";
+"NSRemindersFullAccessUsageDescription" = "When you click Send to Reminders, Hearlate adds meeting tasks to your default list. It only adds new reminders and never edits or deletes existing ones.";
+"NSCalendarsFullAccessUsageDescription" = "Hearlate reads your current meeting to pre-fill its title and attendee names. Read-only — it never modifies your calendar.";
+STRINGS
+cat >"$APP/Contents/Resources/es.lproj/InfoPlist.strings" <<'STRINGS'
+"NSMicrophoneUsageDescription" = "Hearlate graba tu voz durante las reuniones para generar la transcripción completa.";
+"NSAudioCaptureUsageDescription" = "Hearlate graba el audio de la reunión que suena en tu Mac (la otra parte) para los subtítulos en vivo y la transcripción completa.";
+"NSRemindersFullAccessUsageDescription" = "Al pulsar «Enviar a Recordatorios», Hearlate añade las tareas de la reunión a tu lista predeterminada. Solo crea nuevos elementos; nunca modifica ni borra los existentes.";
+"NSCalendarsFullAccessUsageDescription" = "Hearlate consulta la reunión actual para rellenar el título y los asistentes. Es de solo lectura y nunca modifica tu calendario.";
+STRINGS
+cat >"$APP/Contents/Resources/pt-BR.lproj/InfoPlist.strings" <<'STRINGS'
+"NSMicrophoneUsageDescription" = "O Hearlate grava sua voz durante as reuniões para gerar a transcrição completa.";
+"NSAudioCaptureUsageDescription" = "O Hearlate grava o áudio da reunião reproduzido no seu Mac (o outro lado) para legendas traduzidas ao vivo e a transcrição completa.";
+"NSRemindersFullAccessUsageDescription" = "Ao clicar em «Enviar para Lembretes», o Hearlate adiciona as tarefas da reunião à sua lista padrão. Ele só cria novos lembretes e nunca altera nem apaga os existentes.";
+"NSCalendarsFullAccessUsageDescription" = "O Hearlate lê a reunião atual para preencher o título e os participantes. Somente leitura — nunca altera seu calendário.";
+STRINGS
+cat >"$APP/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'STRINGS'
+"NSMicrophoneUsageDescription" = "Hearlate 要录下你在会议里说的话，用来整理会议全文。";
+"NSAudioCaptureUsageDescription" = "Hearlate 要录下电脑里播放的会议声音（对方说的话），用来实时翻译和整理会议全文。";
+"NSRemindersFullAccessUsageDescription" = "你点了「放进提醒事项」后，Hearlate 把会议待办加进默认列表。只新增，不改也不删已有的提醒。";
+"NSCalendarsFullAccessUsageDescription" = "Hearlate 要看现在是哪场会议，用来自动填会议名称和参会人。只读，不会改日历。";
+STRINGS
 
 cp -X LICENSE assets/AppIcon.icns "$APP/Contents/Resources/"
 cp -X hearlate.py live_worker.py finalize.py install_local.py requirements-local.txt "$PY_DIR/"
@@ -61,7 +94,7 @@ system-speech/build.sh "$APP/Contents/MacOS/HearlateSpeech"
 if [[ -f "$APP/Contents/MacOS/HearlateSpeech" ]]; then
   codesign --sign "${MEETING_SIGN_ID:--}" --timestamp=none "$APP/Contents/MacOS/HearlateSpeech" >&2
 fi
-plutil -lint "$APP/Contents/Info.plist" >&2
+plutil -lint "$APP/Contents/Info.plist" "$APP/Contents/Resources"/*.lproj/InfoPlist.strings >&2
 codesign --sign "${MEETING_SIGN_ID:--}" --timestamp=none "$APP" >&2
 codesign --verify --strict "$APP" >&2
 printf '%s\n' "$APP"

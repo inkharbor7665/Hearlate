@@ -30,6 +30,7 @@ final class LiveWorker: CaptionSource {
         var env = ProcessInfo.processInfo.environment
         env["HF_HUB_OFFLINE"] = "1"
         env["MEETING_VOCAB"] = vocabulary
+        env["MEETING_UI_LANG"] = UILanguage.current.rawValue
         if !cloud {   // 本机识别用不到密钥
             for provider in Services.chatProviders + Services.speechProviders { env.removeValue(forKey: provider.text("env")) }
         }

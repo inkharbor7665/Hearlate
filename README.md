@@ -9,11 +9,11 @@ Hearlate displays live translated captions for meetings playing on your computer
 
 **Download 1.3.0** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/Hearlate-1.3.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.3.0/SHA256SUMS.txt)
 
-> **App interface note:** The desktop app interface (and the screenshots below) is currently in Chinese. On macOS you can set both the meeting language and the translation target language to English, Spanish, Portuguese, Chinese, or other supported languages. Each section below includes the Chinese label next to its English description.
+> **App interface note:** The macOS interface comes in English, Spanish, Brazilian Portuguese, and Simplified Chinese. It follows your system language, and you can change it in **Settings → General**. Release 1.3.0 and the Windows client are still in Chinese only, as are the screenshots below.
 
 ## Try a negotiation in one minute
 
-Open the **[interactive browser demo](https://inkharbor7665.github.io/Hearlate/?lang=en)** (supports English, Spanish, Portuguese, and Simplified Chinese interfaces, with English, Spanish, or Portuguese as the spoken meeting language), click 「体验示例会议」 (Try a sample meeting) inside the app, or unzip the offline demo and open `index.html`. No installation, API key, microphone, or recording permission is needed. The dialogue is fictional, and minutes and action items are extracted locally by deterministic rules. Playback uses an installed local system voice when available and timed captions otherwise. Everything resets when closed.
+Open the **[interactive browser demo](https://inkharbor7665.github.io/Hearlate/?lang=en)** (supports English, Spanish, Portuguese, and Simplified Chinese interfaces, with English, Spanish, or Portuguese as the spoken meeting language), click **Try a sample meeting** inside the app, or unzip the offline demo and open `index.html`. No installation, API key, microphone, or recording permission is needed. The dialogue is fictional, and minutes and action items are extracted locally by deterministic rules. Playback uses an installed local system voice when available and timed captions otherwise. Everything resets when closed.
 
 1. Click **Play demo** to hear Elena state whether the USD 48,500.00 quote includes freight. Click any timestamp to replay from that line, or switch the spoken language in the player bar.
 2. Search for `freight` across both meetings to compare against the initial USD 51,000.00 quote. Clear the search and check **Payment terms** and **Delivery & Tasks**.
@@ -23,9 +23,9 @@ Open the **[interactive browser demo](https://inkharbor7665.github.io/Hearlate/?
 
 ### Reviewing your own meetings
 
-Open 「商务核对」 (Business review) to inspect a processed meeting or compare it side by side with an earlier call. Filter by prices & quantities, payment terms, or delivery & commitments, and toggle 「只看待核对」 (Flagged only) to spot potential number, currency, unit, or date mismatches. Valid timestamps in the minutes jump straight to that moment in the recording. All checks run locally via deterministic rules and may miss edge cases—always verify against the original audio.
+Open **Business Review** to inspect a processed meeting or compare it side by side with an earlier call. Filter by prices & quantities, payment terms, or delivery & commitments, and toggle **Flagged only** to spot potential number, currency, unit, or date mismatches. Valid timestamps in the minutes jump straight to that moment in the recording. All checks run locally via deterministic rules and may miss edge cases—always verify against the original audio.
 
-Before a call, you can select a customer glossary: manage glossaries under 「设置 → 词库」 (Settings → Glossaries) on macOS, or save terms with 「另存词库」 on Windows. When using cloud services, selected terms may be sent to your provider. Task checkboxes for real meetings persist locally (in `跟进.json` inside each meeting folder on Windows).
+Before a call, you can select a customer glossary: manage glossaries under **Settings → Glossaries** on macOS, or save terms with 「另存词库」 on Windows. When using cloud services, selected terms may be sent to your provider. Task checkboxes for real meetings persist locally (in `跟进.json` inside each meeting folder on Windows).
 
 ## Live captions and meeting library
 
@@ -58,27 +58,27 @@ Requires an Apple Silicon Mac running macOS 14.4 or later. No Python, FFmpeg, or
 1. Download the `macOS-arm64.dmg` file from the [latest release](https://github.com/inkharbor7665/Hearlate/releases/latest), open it, and drag Hearlate into **Applications**.
 2. Double-click Hearlate. Because the app is not yet notarized by Apple, macOS will report that it cannot verify the developer—click **Done**.
 3. Open **System Settings → Privacy & Security**, scroll to the bottom, and click **Open Anyway** next to Hearlate. You only need to do this once.
-4. The main window opens, and 「开会前检查」 (Pre-meeting check) lists anything still needed. Click 「去设置」 (Settings) to configure your providers and keys, then click 「保存并测试」 (Save and test). After closing the window, reopen it from 「译」 in the menu bar.
+4. The main window opens, and **Pre-meeting check** lists anything still needed. Click **Settings** to configure your providers and keys, then click **Save and test**. After closing the window, reopen it from the Hearlate icon in the menu bar.
 
 ### Choosing speech recognition and translation services
 
 Hearlate separates **speech recognition** (audio to text) from **translation & minutes** (text to translated captions and summaries). On macOS, you can pick any supported cloud provider for each step, or run both locally on your Mac with Apple's built-in recognition / local Whisper and Ollama / LM Studio. See [Choosing Speech Recognition and Translation Services](docs/services.en.md) for a full comparison.
 
-Out of the box (before you change settings), the app defaults to **xAI** for speech recognition, **DeepSeek** for translation and minutes, and `zh-Hans` as the translation target language. You can switch providers and set `target_language` (for example `en`, `es`, or `pt`) in 「译 → 设置… → 服务」 (Menu bar → Settings → Services) or in `config.json`.
+Out of the box (before you change settings), the app defaults to **xAI** for speech recognition, **DeepSeek** for translation and minutes, and your interface language as the translation target. You can switch providers and set `target_language` (for example `en`, `es`, or `pt`) in **Settings → Services** or in `config.json`.
 
 | Role | What it does | If not configured |
 | --- | --- | --- |
 | Speech recognition (cloud or on-device) | Turns meeting audio into text | Cannot start a meeting unless an on-device engine is selected |
 | Translation & minutes (cloud or local model) | Translates captions and writes minutes | Shows original transcript only; post-meeting processing waits until configured |
 
-Cloud providers require your own account and bill by usage; the 「获取密钥」 (Get key) button in Settings opens each provider's key page. API keys are stored in the macOS Keychain and never written to configuration files or logs.
+Cloud providers require your own account and bill by usage; the **Get key** button in Settings opens each provider's key page. API keys are stored in the macOS Keychain and never written to configuration files or logs.
 
 ### On-device recognition (optional)
 
 When both live and post-meeting recognition are set to on-device options, audio never leaves your Mac. Translation and minutes still use an online service unless you also switch translation to **Ollama** or **LM Studio**.
 
-- **Apple built-in recognition** — requires macOS 26 or later. Download the language packs you need in 「设置… → 服务」 (Settings → Services).
-- **Local Whisper** — click 「安装」 (Install) on the same page to download ~2 GB of runtime components and model weights (requires 6 GB of free disk space).
+- **Apple built-in recognition** — requires macOS 26 or later. Download the language packs you need in **Settings → Services**.
+- **Local Whisper** — click **Install** on the same page to download ~2 GB of runtime components and model weights (requires 6 GB of free disk space).
 
 Once ready, on-device recognition automatically takes over for live captions if your internet connection drops.
 
@@ -101,24 +101,24 @@ The script downloads a pinned Python build into the app bundle and installs to `
 
 ### During a meeting
 
-1. Click 「开始会议」 (Start meeting) in the main window, or 「译 → 开始会议…」 from the menu bar. Meeting title and extra terms are optional. For people gathered around one Mac, set 「会议方式」 to 「线下会议」 (In person) so captions follow the microphone.
-2. Check 「开会前检查」 (Pre-meeting check). On first use, grant microphone and system audio recording permissions when macOS prompts, and optionally run 「试音」 (Sound test).
-3. Click 「开始录音」 (Start recording). The caption window shows only the other side's speech. Hover over it to reveal controls for font size, compact mode, marking a key moment, scrolling back, and ending the call.
+1. Click **Start Meeting** in the main window, or **Start Meeting…** from the menu bar icon. Meeting title and extra terms are optional. For people gathered around one Mac, set **Meeting mode** to **In person** so captions follow the microphone.
+2. Check **Pre-meeting check**. On first use, grant microphone and system audio recording permissions when macOS prompts, and optionally run **Sound Test**.
+3. Click **Start Recording**. The caption window shows only the other side's speech. Hover over it to reveal controls for font size, compact mode, marking a key moment, scrolling back, and ending the call.
 4. Click captions to scroll back. From the drawer below, you can jot a note, ask what was just said, get help replying, or translate what you want to say into the other party's language.
-5. If the wrong language is selected and no text appears, the caption window alerts you. You can switch the meeting language mid-call via 「译 → 会议语言」 and re-transcribe the unrecognized last minute.
-6. Click 「结束」 (End) and wait for background processing. When finished, open the meeting from the caption window or menu bar.
+5. If the wrong language is selected and no text appears, the caption window alerts you. You can switch the meeting language mid-call via **Meeting language** in the menu bar icon and re-transcribe the unrecognized last minute.
+6. Click **End** and wait for background processing. When finished, open the meeting from the caption window or menu bar.
 
-When Zoom, Teams, or other meeting apps start using your microphone, Hearlate asks whether you want to record—it never starts automatically. Turn this prompt off in 「设置… → 通用」 (Settings → General). Global hotkeys for starting/stopping recording and marking moments are also available there (unset by default).
+When Zoom, Teams, or other meeting apps start using your microphone, Hearlate asks whether you want to record—it never starts automatically. Turn this prompt off in **Settings → General**. Global hotkeys for starting/stopping recording and marking moments are also available there (unset by default).
 
 ### After the meeting
 
 - **Read and listen:** Minutes highlight numbers, amounts, and dates. Your notes, bookmarks, and speaker talk times appear on the same page. Split long calls into topic chapters to jump by section.
 - **Action items:** Open tasks across all meetings appear in one checklist. Check them off or send them to Apple Reminders.
-- **Search and Q&A:** Search across all meetings or ask questions about one meeting or your whole archive, with timestamped citations. Check 「以前谈到哪了」 (Pre-meeting brief) before a follow-up call.
+- **Search and Q&A:** Search across all meetings or ask questions about one meeting or your whole archive, with timestamped citations. Check **Pre-meeting brief** before a follow-up call.
 - **Edit:** Rename meetings and speakers, fix misheard words, rewrite minutes with another template, re-translate into another language, re-transcribe from the saved audio, or add terms to your glossary.
 - **Export and share:** Export to 6 formats (SRT, VTT, Markdown, CSV, JSON, plain text), draft a follow-up email, or push minutes to Feishu, DingTalk, WeCom, Slack, or a custom webhook (always with a confirmation prompt). Right-click any paragraph in the transcript to save that audio clip.
 - **Import:** Process existing audio or video recordings (multiple files or entire folders; source files are read-only).
-- **Cleanup:** View audio storage usage in 「设置… → 通用」 and move old recordings to the Trash while keeping transcripts and minutes.
+- **Cleanup:** View audio storage usage in **Settings → General** and move old recordings to the Trash while keeping transcripts and minutes.
 
 Each meeting is archived as a folder containing `会议回听.html`, `会议纪要.docx`, `全文_原文与中文.docx`, `全文.txt`, and `录音.m4a`. Keep the recording and HTML playback file together if you move the folder. In the stereo M4A file, the left channel is your microphone and the right channel is system audio.
 
@@ -130,7 +130,7 @@ All post-meeting workflows are also available from the command line, alongside a
 
 - With cloud speech recognition, live captions send system audio and your glossary; post-meeting processing sends speech segments from both tracks and your glossary. Providers may bill by usage.
 - **Switching speech recognition to on-device still sends text to an online translation service** unless you also pick Ollama or LM Studio (with no cloud fallback provider). Translation services receive utterances, recent context, and your glossary; minutes also receive the meeting title, timestamp, full transcript, and your notes. If a fallback provider is configured, it receives the same data when the primary provider fails. See [What each service receives](docs/services.en.md#what-each-service-receives).
-- Enabling 「遮住号码」 (Hide numbers) under 「设置… → 服务」 replaces phone numbers, email addresses, Chinese ID numbers, and bank card numbers with placeholders before sending text to cloud translation. Names and street addresses are not masked, and cloud speech recognition still hears the raw audio.
+- Enabling **Hide numbers** under **Settings → Services** replaces phone numbers, email addresses, Chinese ID numbers, and bank card numbers with placeholders before sending text to cloud translation. Names and street addresses are not masked, and cloud speech recognition still hears the raw audio.
 - Sending tasks to Apple Reminders only adds new reminders; it never edits or deletes existing ones.
 - Calendar integration is off by default. When enabled, it is read-only; attendee names are added to the recognition vocabulary.
 - Pushing to chat groups sends only minutes and action items, always requiring manual confirmation. Webhook URLs are stored in the macOS Keychain.
@@ -143,7 +143,7 @@ The default data directory is `~/Library/Application Support/Hearlate`. Most opt
 
 | Key | Description |
 | --- | --- |
-| `language`, `target_language` | Spoken meeting language (`auto` or a code from [languages.json](meeting_translate/languages.json)) and translation target language (default `zh-Hans`) |
+| `language`, `target_language` | Spoken meeting language (`auto` or a code from [languages.json](meeting_translate/languages.json)) and translation target language (set from the interface language on first launch) |
 | `live_asr`, `final_asr` | Live and post-meeting speech recognition provider (default `xai`). See [Choosing Services](docs/services.en.md) |
 | `chat_provider` | Translation and minutes provider; empty defaults to DeepSeek |
 | `live_model`, `final_model`, `summary_model` | Models for live captions, full-transcript translation, and minutes; empty uses defaults |
@@ -194,13 +194,13 @@ If you already have an MLX Whisper model on disk, set `whisper_model` to its abs
 ### Troubleshooting
 
 - **App cannot be opened / unverified developer:** Follow step 3 of [Install on macOS](#install-on-macos). If "Open Anyway" does not appear, double-click Hearlate once and check Privacy & Security again.
-- **No captions appear:** Open 「开会前检查」 in the Start Meeting view, run 「试音」 (Sound test) to verify system audio is audible, and check the meeting language. After changing providers, click 「测试」 (Test) in 「设置… → 服务」.
+- **No captions appear:** Open **Pre-meeting check** in the Start Meeting view, run **Sound Test** to verify system audio is audible, and check the meeting language. After changing providers, click **Test** in **Settings → Services**.
 - **Warning that audio is not being saved:** The disk is full or cannot be written to. Recording resumes automatically once you free up space; the part that was not saved stays silent and cannot be recovered.
 - **Warning that the microphone is not connected:** Hearlate reconnects automatically. If it keeps failing, choose another microphone in **System Settings → Sound → Input**.
-- **Local recognition fails to install:** Check your internet connection and free disk space, then click 「安装」 again (partially downloaded files are reused). See `Logs/local-install.log` for error details.
+- **Local recognition fails to install:** Check your internet connection and free disk space, then click **Install** again (partially downloaded files are reused). See `Logs/local-install.log` for error details.
 - **Post-meeting processing fails:** Inspect `Logs/finalize.log`, `status/`, and `录制中/` inside the data directory without deleting the recording. Explicit empty responses from cloud STT stay blank; timeouts or missing word timings retry and fall back to local recognition if installed. Network or key errors pause processing so retrying only fills unfinished segments.
 - **Error codes:** Post-meeting errors are logged in `Logs/finalize.log`; live session errors are logged in `Logs/app.log`. Logs record only error types and status codes, never response bodies.
-- **Re-processing a single meeting from the terminal:** Normally use 「重新整理没整理完的会议」 from the menu bar. To run manually on a folder containing `meta.json` and at least one raw WAV track:
+- **Re-processing a single meeting from the terminal:** Normally use **Retry Unfinished Meetings** from the menu bar. To run manually on a folder containing `meta.json` and at least one raw WAV track:
 
 ```bash
 RES="/Applications/Hearlate.app/Contents/Resources"

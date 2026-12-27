@@ -15,13 +15,14 @@ enum Backend {
     static func run(_ arguments: [String], progress: (@MainActor (String, Int?) -> Void)? = nil) async throws -> [String: Any] {
         let script = Paths.scripts + "/hearlate.py"
         guard FileManager.default.isExecutableFile(atPath: Paths.python), FileManager.default.fileExists(atPath: script) else {
-            throw BackendError(message: "应用里缺少 Python 组件，请重新下载安装")
+            throw BackendError(message: L("应用里缺少 Python 组件，请重新下载安装"))
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Paths.python)
         p.arguments = ["-IBu", script] + arguments
         var env = ProcessInfo.processInfo.environment
         env["HF_HUB_OFFLINE"] = "1"
+        env["MEETING_UI_LANG"] = UILanguage.current.rawValue
         p.environment = env
         let pipe = Pipe()
         p.standardInput = FileHandle.nullDevice
@@ -40,8 +41,8 @@ enum Backend {
             try Task.checkCancellation()
             switch last["type"] as? String {
             case "result": return last
-            case "error": throw BackendError(message: last["message"] as? String ?? "操作没有完成")
-            default: throw BackendError(message: "操作中途停止了，请重试")
+            case "error": throw BackendError(message: last["message"] as? String ?? L("操作没有完成"))
+            default: throw BackendError(message: L("操作中途停止了，请重试"))
             }
         } onCancel: { if p.isRunning { p.terminate() } }
     }
@@ -132,9 +133,9 @@ struct Meeting {
         let audio = (j["audio_seconds"] as? [String: NSNumber] ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key) \(spokenDuration($0.value.doubleValue))" }
         let tokens = (j["tokens"] as? [String: [String: NSNumber]] ?? [:]).sorted { $0.key < $1.key }.map { name, n in
             let total = (n["input"]?.intValue ?? 0) + (n["output"]?.intValue ?? 0)
-            return "\(name) " + (total < 10000 ? "\(total) 个词元" : String(format: "%.1f 万个词元", Double(total) / 10000))
+            return "\(name) \(DisplayText.tokens(total))"
         }
-        return (audio + tokens).joined(separator: "，")
+        return (audio + tokens).joined(separator: L("，"))
     }
     /// 存档里的原始称呼，改名时用。
     let original: [String]
@@ -308,9 +309,10 @@ final class LibraryModel {
     }
 
     func saveTerms(_ model: TermsModel) {
-        guard let count = model.save() else { failure = "没能保存，请检查 config.json"; return }
+        guard let count = model.save() else { failure = L("没能保存，请检查 config.json"); return }
         wordsChanged()
-        say("已加 \(count) 个词到\(model.target.isEmpty ? "通用词" : "「\(model.target)」")，下一场会议生效")
+        let dest = model.target.isEmpty ? L("通用词") : L("「{0}」", model.target)
+        say(count == 1 ? L("已加 1 个词到{0}，下一场会议生效", dest) : L("已加 {0} 个词到{1}，下一场会议生效", count, dest))
     }
 
     /// 开会前看以前谈到哪了。答案和「问全部会议」放在一起，出处能点。
@@ -331,16 +333,16 @@ final class LibraryModel {
         let alert = NSAlert()
         alert.messageText = service.question
         alert.informativeText = service.detail(meeting.name)
-        alert.addButton(withTitle: "发送")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L("发送"))
+        alert.addButton(withTitle: L("取消"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         send(meeting.folder, to: service)
     }
 
     func send(_ folder: String, to service: PushService) {
-        perform("正在发到\(service.name)", ["push", folder, "--to", service.id], stoppable: false) { result in
+        perform(L("正在发到{0}", service.displayName), ["push", folder, "--to", service.id], stoppable: false) { result in
             let count = (result["sent"] as? NSNumber)?.intValue ?? 1
-            self.say("已发到\(service.name)" + (count > 1 ? "，分成了 \(count) 条" : ""))
+            self.say(count > 1 ? L("已发到{0}，分成了 {1} 条", service.displayName, count) : L("已发到{0}", service.displayName))
         }
     }
 
@@ -353,7 +355,9 @@ final class LibraryModel {
         Task {
             do {
                 let count = try await addReminders(left)
-                say(count == 0 ? "这些都已经放过了，没有重复放" : "放进了 \(count) 条，打开「提醒事项」就能看到")
+                say(count == 0 ? L("这些都已经放过了，没有重复放")
+                    : count == 1 ? L("放进了 1 条，打开「提醒事项」就能看到")
+                    : L("放进了 {0} 条，打开「提醒事项」就能看到", count))
             } catch { failure = error.localizedDescription }
         }
     }
@@ -365,7 +369,7 @@ final class LibraryModel {
     func importFiles(_ urls: [URL]) {
         if urls.count == 1, !urls[0].hasDirectoryPath { return importFile(urls[0]) }
         guard !urls.isEmpty else { return }
-        perform("正在整理 \(urls.count) 项录音", ["import", "--"] + urls.map(\.path)) { result in
+        perform(urls.count == 1 ? L("正在整理 1 项录音") : L("正在整理 {0} 项录音", urls.count), ["import", "--"] + urls.map(\.path)) { result in
             self.imported(result["results"] as? [[String: Any]] ?? [])
         }
     }
@@ -374,16 +378,17 @@ final class LibraryModel {
     func imported(_ results: [[String: Any]]) {
         func text(_ item: [String: Any], _ key: String) -> String { item[key] as? String ?? "" }
         let bad = results.filter { !text($0, "error").isEmpty }, good = results.filter { text($0, "error").isEmpty }
-        if results.isEmpty { failure = "里面没有能导入的录音或视频" }
+        if results.isEmpty { failure = L("里面没有能导入的录音或视频") }
         else if !bad.isEmpty {
-            failure = "\(good.count) 个整理好了，\(bad.count) 个没成功：\n" + bad.prefix(6).map { "\((text($0, "file") as NSString).lastPathComponent)：\(text($0, "error"))" }.joined(separator: "\n")
-                + (bad.count > 6 ? "\n还有 \(bad.count - 6) 个" : "")
-        } else { say("\(good.count) 个都整理好了") }
+            let lines = bad.prefix(6).map { L("{0}：{1}", (text($0, "file") as NSString).lastPathComponent, text($0, "error")) }.joined(separator: "\n")
+            let extra = bad.count > 6 ? "\n" + (bad.count - 6 == 1 ? L("还有 1 个") : L("还有 {0} 个", bad.count - 6)) : ""
+            failure = L("{0} 个整理好了，{1} 个没成功：\n{2}", good.count, bad.count, lines + extra)
+        } else { say(good.count == 1 ? L("1 个都整理好了") : L("{0} 个都整理好了", good.count)) }
         reload(select: good.count == 1 ? text(good[0], "folder") : nil)
     }
 
     func importFile(_ url: URL) {
-        perform("正在整理「\(url.lastPathComponent)」", ["import", "--", url.path]) { result in
+        perform(L("正在整理「{0}」", url.lastPathComponent), ["import", "--", url.path]) { result in
             if let note = result["note"] as? String, !note.isEmpty { self.failure = note }
             self.reload(select: result["folder"] as? String)
         }
@@ -394,21 +399,21 @@ final class LibraryModel {
         open.allowedContentTypes = [.audio, .movie]
         open.allowsMultipleSelection = true
         open.canChooseDirectories = true
-        open.message = "选录音或视频，也可以选整个文件夹。每个文件整理成一场会议，原文件不会改动。"
-        open.prompt = "导入"
+        open.message = L("选录音或视频，也可以选整个文件夹。每个文件整理成一场会议，原文件不会改动。")
+        open.prompt = L("导入")
         if open.runModal() == .OK { importFiles(open.urls) }
     }
 
     func moveToTrash(_ meeting: MeetingBrief) {
         let alert = NSAlert()
-        alert.messageText = "把「\(meeting.name)」移到废纸篓？"
-        alert.informativeText = "这场会议的录音、全文和纪要会一起移走。清空废纸篓之前都能找回来。"
-        alert.addButton(withTitle: "移到废纸篓")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L("把「{0}」移到废纸篓？", meeting.name)
+        alert.informativeText = L("这场会议的录音、全文和纪要会一起移走。清空废纸篓之前都能找回来。")
+        alert.addButton(withTitle: L("移到废纸篓"))
+        alert.addButton(withTitle: L("取消"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         NSWorkspace.shared.recycle([URL(fileURLWithPath: meeting.folder)]) { _, error in
             DispatchQueue.main.async {
-                if error != nil { self.failure = "没能移到废纸篓，请在访达里处理" }
+                if error != nil { self.failure = L("没能移到废纸篓，请在访达里处理") }
                 if self.page == .meeting(meeting.folder) { self.page = .start }
                 self.reload()
             }
@@ -418,18 +423,18 @@ final class LibraryModel {
     /// 只移走录音，文字都留着。
     func dropAudio(_ meeting: MeetingBrief) {
         let alert = NSAlert()
-        alert.messageText = "只把「\(meeting.name)」的录音移到废纸篓？"
-        alert.informativeText = "全文、译文和纪要都留着，但以后不能回听，也不能重新识别。清空废纸篓之前能找回来。"
-        alert.addButton(withTitle: "移走录音")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = L("只把「{0}」的录音移到废纸篓？", meeting.name)
+        alert.informativeText = L("全文、译文和纪要都留着，但以后不能回听，也不能重新识别。清空废纸篓之前能找回来。")
+        alert.addButton(withTitle: L("移走录音"))
+        alert.addButton(withTitle: L("取消"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         removeAudio(meeting.folder)
     }
 
     func removeAudio(_ folder: String) {
         detail?.player.stop()
-        perform("正在移走录音", ["drop-audio", "--", folder], stoppable: false) { result in
-            self.say("录音（\(fileSize(result["bytes"]))）已移到废纸篓，清空后才腾出空间")
+        perform(L("正在移走录音"), ["drop-audio", "--", folder], stoppable: false) { result in
+            self.say(L("录音（{0}）已移到废纸篓，清空后才腾出空间", fileSize(result["bytes"])))
             self.reload(select: folder)
         }
     }
@@ -442,10 +447,10 @@ final class LibraryModel {
     }
 
     func splitChapters(_ folder: String) {
-        perform("正在分话题", ["chapters", "--", folder]) { result in
+        perform(L("正在分话题"), ["chapters", "--", folder]) { result in
             let found = (result["chapters"] as? [[String: Any]] ?? []).enumerated().map(Chapter.init)
             if self.detail?.folder == folder { self.detail?.meeting?.chapters = found }
-            self.say("分成了 \(found.count) 个话题")
+            self.say(found.count == 1 ? L("分成了 1 个话题") : L("分成了 {0} 个话题", found.count))
         }
     }
 
@@ -460,7 +465,8 @@ final class LibraryModel {
     func clip(_ folder: String, from start: Double, to end: Double, into url: URL) async {
         do {
             let seconds = try await AudioClip.export(from: URL(fileURLWithPath: folder + "/录音.m4a"), start: start, end: end, to: url)
-            say("截出了 \(Int(seconds.rounded())) 秒，存在「\(url.lastPathComponent)」")
+            let n = Int(seconds.rounded())
+            say(n == 1 ? L("截出了 1 秒，存在「{0}」", url.lastPathComponent) : L("截出了 {0} 秒，存在「{1}」", n, url.lastPathComponent))
         } catch { failure = error.localizedDescription }
     }
 
@@ -472,8 +478,8 @@ final class LibraryModel {
         for item in meetings {
             let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: item.started), to: today).day ?? 0
             let part = calendar.dateComponents([.year, .month], from: item.started)
-            let title = item.started == .distantPast ? "日期不明" : days <= 0 ? "今天" : days == 1 ? "昨天" : days < 7 ? "最近 7 天"
-                : "\(part.year ?? 0) 年 \(part.month ?? 0) 月"
+            let title = item.started == .distantPast ? L("日期不明") : days <= 0 ? L("今天") : days == 1 ? L("昨天") : days < 7 ? L("最近 7 天")
+                : DisplayText.monthYear(item.started, part: part)
             if out.last?.0 == title { out[out.count - 1].1.append(item) } else { out.append((title, [item])) }
         }
         return out
@@ -484,7 +490,16 @@ final class LibraryModel {
 
 @MainActor @Observable
 final class DetailModel {
-    enum Tab: String, CaseIterable { case summary = "纪要", transcript = "全文", ask = "提问" }
+    enum Tab: String, CaseIterable {
+        case summary = "纪要", transcript = "全文", ask = "提问"
+        var title: String {
+            switch self {
+            case .summary: L("纪要")
+            case .transcript: L("全文")
+            case .ask: L("提问")
+            }
+        }
+    }
     struct Answer: Identifiable { let id = UUID(); let question: String; var text: String?; var failed = false }
 
     let folder: String
@@ -518,7 +533,7 @@ final class DetailModel {
         Task {
             do {
                 let result = try await Backend.run(["show", folder])
-                guard let meeting = (result["meeting"] as? [String: Any]).flatMap(Meeting.init) else { throw BackendError(message: "读不出这场会议") }
+                guard let meeting = (result["meeting"] as? [String: Any]).flatMap(Meeting.init) else { throw BackendError(message: L("读不出这场会议")) }
                 self.meeting = meeting
                 error = nil
                 if meeting.summary.isEmpty { tab = .transcript }
@@ -549,7 +564,9 @@ final class DetailModel {
                     guesses[speaker] = ((item["start"] as? NSNumber)?.doubleValue ?? 0, item["text"] as? String ?? "")
                     found += 1
                 }
-                guessNote = found == 0 ? "没听出谁报过名字，请自己填" : "填好了 \(found) 个，看过依据没问题再保存"
+                guessNote = found == 0 ? L("没听出谁报过名字，请自己填")
+                    : found == 1 ? L("填好了 1 个，看过依据没问题再保存")
+                    : L("填好了 {0} 个，看过依据没问题再保存", found)
             } catch { guessNote = error.localizedDescription }
             guessing = false
         }
