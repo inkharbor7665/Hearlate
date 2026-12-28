@@ -39,26 +39,34 @@ def model_path(cfg, *, download=False):
     return str(folder)
 
 
-_BAD = [
-    r"^\W*[\w.-]+\.org\W*$",
-    r"legendas? (pela|por|da)\b",
-    r"^legendas?\s+(?-i:[A-ZÀ-Ö][a-zà-ö]+ [A-ZÀ-Ö][a-zà-ö]+)[.!]?$",
-    r"^\W*a cidade no brasil\W*$",
-    r"inscreva-se",
-    r"obrigad[oa] por assistir",
-    r"subt[ií]tulos",
-    r"thanks? (you )?for watching",
-    r"字幕",
-    r"www\.",
-    r"\.com\b",
-    r"^\W*$",
-]
-_BAD_RE = [re.compile(p, re.I) for p in _BAD]
+# 杂音里常编出来的视频片尾话。整句就是这么一句才算，真话里提到字幕、网址照常留下
+_CREDIT = re.compile(
+    r"""\W*(?:
+    (?:legendas?|subt[ií]tulos|subtitles|captions)\W+(?:\w+\W+){0,8}amara\.org(?:\ community)?
+    |(?:www\.)?amara\.org
+    |legendas?\s+(?-i:[A-ZÀ-Ö][a-zà-ö]+\ [A-ZÀ-Ö][a-zà-ö]+)
+    |a\ cidade\ no\ brasil
+    |inscreva-se(?:\ no\ (?:nosso\ )?canal)?
+    |obrigad[oa]\ por\ assistir(?:\ (?:a[o]?\ )?(?:o\ )?v[ií]deo)?
+    |thanks?(?:\ you)?\ (?:so\ much\ )?for\ watching(?:\ (?:this|the)\ video)?
+    |(?:中文)?字幕(?:志愿者.{0,12}|(?:由|by|:|：)?\s*amara\.org\s*(?:社区|社群)?\s*(?:提供|制作)?)?
+    )?\W*""",
+    re.I | re.X,
+)
+# 只有一个网址或一句署名，分不清是编的还是真说了，标成听不清
+_DOUBTFUL = re.compile(
+    r"""\W*(?:
+    (?:https?://)?(?:[\w-]+\.)+(?:com|org|net|tv|br|cn|io)(?:/\S*)?
+    |(?:legendas?|subt[ií]tulos|subtitles|captions)\s+(?:pel[ao]|por|by)(?-i:(?:\s+[A-ZÀ-Ö][\w-]+){2,3})
+    |字幕\s*(?:由|by|:|：).{0,20}(?:社区|社群|字幕组)\s*(?:提供|制作)?
+    )\W*""",
+    re.I | re.X,
+)
 
 
 def is_hallucination(seg):
     text = seg["text"].strip()
-    if any(r.search(text) for r in _BAD_RE):
+    if _CREDIT.fullmatch(text):
         return True
     if seg.get("compression_ratio", 0) > 2.6:  # 一句话反复重复
         return True
@@ -70,6 +78,10 @@ def is_hallucination(seg):
     ):
         return True
     return False
+
+
+def is_doubtful(text):
+    return bool(_DOUBTFUL.fullmatch(text.strip()))
 
 
 UNCLEAR = "（听不清，请听录音）"
@@ -103,7 +115,7 @@ def judge(seg, prompt=""):
         return "drop"
     if sure < -0.6 and _echoes_prompt(text, prompt):
         return "drop"
-    return "unclear" if sure < -1.0 else "keep"
+    return "unclear" if sure < -1.0 or is_doubtful(text) else "keep"
 
 
 def _same_words(a, b):

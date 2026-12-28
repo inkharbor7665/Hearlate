@@ -238,5 +238,310 @@
     "source": "Der Preis beträgt 48.500 EUR.",
     "correct": "The price is EUR 48,500.",
     "incorrect": "The price is EUR 4,850."
+  },
+  {
+    "id": "say-01", "topic": "中文用万", "source_lang": "en", "target_lang": "zh",
+    "source": "The total is 48,500 dollars.",
+    "correct": "总价为 4.85 万美元。",
+    "incorrect": "总价为 48.5 万美元。"
+  },
+  {
+    "id": "say-02", "topic": "英语数词报价", "source_lang": "en", "target_lang": "zh",
+    "source": "We can do forty-eight thousand five hundred dollars.",
+    "correct": "我们可以做到 48500 美元。",
+    "incorrect": "我们可以做到 45800 美元。"
+  },
+  {
+    "id": "say-03", "topic": "百万与万", "source_lang": "en", "target_lang": "zh",
+    "source": "The budget is 2 million dollars.",
+    "correct": "预算是 200 万美元。",
+    "incorrect": "预算是 2000 万美元。"
+  },
+  {
+    "id": "say-04", "topic": "M 缩写", "source_lang": "en", "target_lang": "zh",
+    "source": "The budget is $2.5M.",
+    "correct": "预算是 250 万美元。",
+    "incorrect": "预算是 25 万美元。"
+  },
+  {
+    "id": "say-05", "topic": "k 缩写", "source_lang": "en", "target_lang": "zh",
+    "source": "The price is 48.5k dollars.",
+    "correct": "价格是 48500 美元。",
+    "incorrect": "价格是 4850 美元。"
+  },
+  {
+    "id": "say-06", "topic": "葡语数词折扣", "source_lang": "pt", "target_lang": "zh",
+    "source": "Um desconto de cinco por cento à vista.",
+    "correct": "现款打九五折。",
+    "incorrect": "现款打五折。"
+  },
+  {
+    "id": "say-07", "topic": "百分比与几折", "source_lang": "en", "target_lang": "zh",
+    "source": "We offer a 20% discount.",
+    "correct": "我们打八折。",
+    "incorrect": "我们打二折。"
+  },
+  {
+    "id": "say-08", "topic": "百分之几", "source_lang": "es", "target_lang": "zh",
+    "source": "Un anticipo del treinta por ciento.",
+    "correct": "预付百分之三十。",
+    "incorrect": "预付百分之十三。"
+  },
+  {
+    "id": "say-09", "topic": "西语百万与千", "source_lang": "en", "target_lang": "es",
+    "source": "The budget is 2 million dollars.",
+    "correct": "El presupuesto es de 2 millones de dólares.",
+    "incorrect": "El presupuesto es de 2 mil dólares."
+  },
+  {
+    "id": "say-10", "topic": "fifty 与 fifteen", "source_lang": "en", "target_lang": "es",
+    "source": "It costs fifty dollars.",
+    "correct": "Cuesta 50 dólares.",
+    "incorrect": "Cuesta 15 dólares."
+  },
+  {
+    "id": "say-11", "topic": "西语数词报价", "source_lang": "es", "target_lang": "en",
+    "source": "Son cuarenta y ocho mil quinientos dólares.",
+    "correct": "It is 48,500 dollars.",
+    "incorrect": "It is 40,850 dollars."
+  },
+  {
+    "id": "say-12", "topic": "葡语数词与中文数字", "source_lang": "pt", "target_lang": "zh",
+    "source": "São duzentos e cinquenta mil reais.",
+    "correct": "一共二十五万雷亚尔。",
+    "incorrect": "一共两万五雷亚尔。"
+  },
+  {
+    "id": "say-13", "topic": "数字加 mil", "source_lang": "pt", "target_lang": "en",
+    "source": "O total é 48 mil e 500 reais.",
+    "correct": "The total is 48,500 reais.",
+    "incorrect": "The total is 48,000 reais."
+  },
+  {
+    "id": "say-14", "topic": "两百万零一半", "source_lang": "pt", "target_lang": "zh",
+    "source": "O orçamento é de dois milhões e meio de reais.",
+    "correct": "预算是 250 万雷亚尔。",
+    "incorrect": "预算是 200 万雷亚尔。"
+  },
+  {
+    "id": "say-15", "topic": "mil millones", "source_lang": "es", "target_lang": "en",
+    "source": "La inversión es de 2 mil millones de dólares.",
+    "correct": "The investment is 2 billion dollars.",
+    "incorrect": "The investment is 2 million dollars."
+  },
+  {
+    "id": "say-16", "topic": "一打", "source_lang": "en", "target_lang": "zh",
+    "source": "We need two dozen boxes.",
+    "correct": "我们需要 24 箱。",
+    "incorrect": "我们需要 12 箱。"
+  },
+  {
+    "id": "say-17", "topic": "半价与五折", "source_lang": "en", "target_lang": "zh",
+    "source": "Samples are half price.",
+    "correct": "样品打五折。",
+    "incorrect": "样品打八折。"
+  },
+  {
+    "id": "say-18", "topic": "标价的九成", "source_lang": "en", "target_lang": "zh",
+    "source": "It is 90% of the list price.",
+    "correct": "按标价打九折。",
+    "incorrect": "按标价打一折。"
+  },
+  {
+    "id": "say-19", "topic": "两周与 14 天", "source_lang": "en", "target_lang": "zh",
+    "source": "Payment within two weeks.",
+    "correct": "14 天内付款。",
+    "incorrect": "40 天内付款。"
+  },
+  {
+    "id": "say-20", "topic": "年份读法", "source_lang": "en", "target_lang": "zh",
+    "source": "It arrives in twenty twenty-seven.",
+    "correct": "2027 年到货。",
+    "incorrect": "2026 年到货。"
+  },
+  {
+    "id": "say-21", "topic": "数词日期", "source_lang": "pt", "target_lang": "zh",
+    "source": "Entregamos no dia quinze de julho.",
+    "correct": "我们七月十五日交货。",
+    "incorrect": "我们七月五日交货。"
+  },
+  {
+    "id": "say-22", "topic": "数词重量", "source_lang": "es", "target_lang": "zh",
+    "source": "El lote pesa dos toneladas.",
+    "correct": "这批货重 2000 公斤。",
+    "incorrect": "这批货重 200 公斤。"
+  },
+  {
+    "id": "say-23", "topic": "中文数字报价", "source_lang": "zh", "target_lang": "en",
+    "source": "价格是三万五千美元。",
+    "correct": "The price is 35,000 dollars.",
+    "incorrect": "The price is 3,500 dollars."
+  },
+  {
+    "id": "say-24", "topic": "中文折扣译成英语", "source_lang": "zh", "target_lang": "en",
+    "source": "我们可以打八五折。",
+    "correct": "We can offer 15% off.",
+    "incorrect": "We can offer 85% off."
+  },
+  {
+    "id": "say-25", "topic": "西语里的美元", "source_lang": "es", "target_lang": "en",
+    "source": "El precio es de 500 dólares.",
+    "correct": "The price is 500 dollars.",
+    "incorrect": "The price is 500 euros."
+  },
+  {
+    "id": "say-26", "topic": "小数目不带单位", "source_lang": "en", "target_lang": "zh",
+    "source": "We ship in the 3rd quarter, first batch.",
+    "correct": "我们第三季度发第一批。",
+    "incorrect": "我们第三季度发 50 批。"
+  },
+  {
+    "id": "say-27", "topic": "泛指的几个", "source_lang": "en", "target_lang": "zh",
+    "source": "Give me five or ten minutes.",
+    "correct": "给我 5 到 10 分钟。",
+    "incorrect": "给我 5 到 100 分钟。"
+  },
+  {
+    "id": "say-28", "topic": "中文千瓦不是一千瓦", "source_lang": "en", "target_lang": "zh",
+    "source": "The motor is 5 kW and weighs 40 kg.",
+    "correct": "电机 5 千瓦，重 40 公斤。",
+    "incorrect": "电机 5 千瓦，重 400 公斤。"
+  },
+  {
+    "id": "say-29", "topic": "毫米不是百万", "source_lang": "en", "target_lang": "zh",
+    "source": "The sheet is 5 mm thick, 30 pieces.",
+    "correct": "板厚 5 毫米，共 30 件。",
+    "incorrect": "板厚 5 毫米，共 3 件。"
+  },
+  {
+    "id": "say-30", "topic": "两个数词报价", "source_lang": "en", "target_lang": "es",
+    "source": "Freight is one hundred dollars, the total is nine hundred dollars.",
+    "correct": "El flete es de 100 dólares, el total es de 900 dólares.",
+    "incorrect": "El flete es de 900 dólares, el total es de 100 dólares."
+  },
+  {
+    "id": "same-01", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "We have two options.",
+    "correct": "我们有两个选择。"
+  },
+  {
+    "id": "same-02", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "One thing to confirm.",
+    "correct": "有一件事要确认。"
+  },
+  {
+    "id": "same-03", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "I agree one hundred percent.",
+    "correct": "我完全同意。"
+  },
+  {
+    "id": "same-04", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "I'm 100% sure.",
+    "correct": "我百分之百确定。"
+  },
+  {
+    "id": "same-05", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "The meeting is in September.",
+    "correct": "会议在九月。"
+  },
+  {
+    "id": "same-06", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "Once we sign, we ship.",
+    "correct": "签字后我们就发货。"
+  },
+  {
+    "id": "same-07", "topic": "说法不同，不该提醒", "source_lang": "pt", "target_lang": "zh",
+    "source": "O preço dos dois produtos é igual.",
+    "correct": "两个产品价格一样。"
+  },
+  {
+    "id": "same-08", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "A couple of days, two or three.",
+    "correct": "两三天。"
+  },
+  {
+    "id": "same-09", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "It takes a thousand hours.",
+    "correct": "要一千个小时。"
+  },
+  {
+    "id": "same-10", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "Don't ever do that.",
+    "correct": "千万别这样做。"
+  },
+  {
+    "id": "same-11", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "Just in case.",
+    "correct": "以防万一。"
+  },
+  {
+    "id": "same-12", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "He is in his thirties.",
+    "correct": "他三十多岁。"
+  },
+  {
+    "id": "same-13", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "es",
+    "source": "Two real problems.",
+    "correct": "Dos problemas reales."
+  },
+  {
+    "id": "same-14", "topic": "说法不同，不该提醒", "source_lang": "zh", "target_lang": "en",
+    "source": "给你们打折。",
+    "correct": "We'll give you a discount."
+  },
+  {
+    "id": "same-15", "topic": "说法不同，不该提醒", "source_lang": "zh", "target_lang": "en",
+    "source": "三折页宣传册。",
+    "correct": "Trifold brochure."
+  },
+  {
+    "id": "same-16", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "Between two and three thousand dollars.",
+    "correct": "两千到三千美元。"
+  },
+  {
+    "id": "same-17", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "The deposit is 30 percent and the balance is 70 percent.",
+    "correct": "预付三成，尾款七成。"
+  },
+  {
+    "id": "same-18", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "It is one point two million dollars.",
+    "correct": "是 120 万美元。"
+  },
+  {
+    "id": "same-19", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "Two and a half million dollars.",
+    "correct": "250 万美元。"
+  },
+  {
+    "id": "same-20", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "5 M cable, 4K display.",
+    "correct": "5 米线，4K 显示器。"
+  },
+  {
+    "id": "same-21", "topic": "说法不同，不该提醒", "source_lang": "es", "target_lang": "en",
+    "source": "Entre mil y dos mil dólares.",
+    "correct": "Between 1,000 and 2,000 dollars."
+  },
+  {
+    "id": "same-22", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "zh",
+    "source": "It takes 3 to 4 weeks.",
+    "correct": "需要三到四周。"
+  },
+  {
+    "id": "same-23", "topic": "说法不同，不该提醒", "source_lang": "en", "target_lang": "ja",
+    "source": "The total is 480,000 yen.",
+    "correct": "合計は48万円です。"
+  },
+  {
+    "id": "same-24", "topic": "说法不同，不该提醒", "source_lang": "zh", "target_lang": "en",
+    "source": "库存有 3 万 5 千件。",
+    "correct": "We have 35,000 pieces in stock."
+  },
+  {
+    "id": "same-25", "topic": "说法不同，不该提醒", "source_lang": "zh", "target_lang": "en",
+    "source": "一共一万五千零二十元。",
+    "correct": "15,020 yuan in total."
   }
 ]

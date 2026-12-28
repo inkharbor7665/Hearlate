@@ -10,7 +10,8 @@ const store = require('../review-data.cjs');
 for (const pair of require('../../tests/quote_pairs.json')) {
   const langs = { source_lang: pair.source_lang || '', target_lang: pair.target_lang || '' };
   assert.equal(trade.warning({ text: pair.source, zh: pair.correct, ...langs }), '', pair.id);
-  assert.ok(trade.warning({ text: pair.source, zh: pair.incorrect, ...langs }), pair.id);
+  if (pair.incorrect)
+    assert.ok(trade.warning({ text: pair.source, zh: pair.incorrect, ...langs }), pair.id);
 }
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hearlate-review-'));
 const target = pathToFileURL(path.join(__dirname, '../review/index.html')).href;

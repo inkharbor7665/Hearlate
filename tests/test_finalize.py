@@ -15,6 +15,7 @@ from meeting_translate import archive, cloud, config, local, playback, speech, t
 from meeting_translate import audio as pcm
 from meeting_translate import pipeline as f
 from meeting_translate import quality as q
+from meeting_translate import text as sentences
 from meeting_translate import transcription as stt
 
 
@@ -590,6 +591,44 @@ class TestLocalNoise(unittest.TestCase):
             ("Sim, é isso. É fácil de fazer.", -0.81),
         ]:
             self.assertEqual(self.judge(text, sure), "keep", text)
+
+    def test_credits_and_real_speech(self):
+        """整句是片尾话才删，提到字幕和网址的真话要留下，分不清的标成听不清。"""
+        for said, verdict in [
+            ("Legendas pela comunidade Amara.org", "drop"),
+            ("Subtítulos realizados por la comunidad de Amara.org", "drop"),
+            ("Thanks for watching!", "drop"),
+            ("Obrigado por assistir.", "drop"),
+            ("Inscreva-se no canal", "drop"),
+            ("字幕由 Amara.org 社区提供", "drop"),
+            ("...", "drop"),
+            ("Please email the contract to sales@example.com by Friday.", "keep"),
+            ("Our site is www.example.com and the price is 500 dollars.", "keep"),
+            ("sales@example.com", "keep"),
+            ("这个视频的字幕要在周五前交付。", "keep"),
+            ("字幕由我们提供。", "keep"),
+            ("Los subtítulos cuestan 500 dólares.", "keep"),
+            ("As legendas da apresentação custam 500 reais.", "keep"),
+            ("Subtitles by Friday.", "keep"),
+            ("Thanks for watching the demo, now let's talk price.", "keep"),
+            ("Inscreva-se no evento até sexta.", "keep"),
+            ("www.example.com", "unclear"),
+            ("Subtitles by John Smith", "unclear"),
+        ]:
+            with self.subTest(said):
+                self.assertEqual(self.judge(said, -0.1), verdict)
+                # 云端和 Mac 自带识别走这条路，结果要一样
+                dropped = []
+                words = [dict(text=w, start=3 + i, end=3.5 + i) for i, w in enumerate(said.split())]
+                words[-1]["end"] = 20
+                out = sentences.words_to_segments(words, dropped=dropped)
+                if verdict == "drop":
+                    self.assertEqual((out, dropped), ([], [(3, 20)]))
+                else:
+                    self.assertEqual(
+                        [(s["text"], s["start"], bool(s.get("unclear"))) for s in out],
+                        [(local.UNCLEAR, 3, True) if verdict == "unclear" else (said, 3, False)],
+                    )
 
     def test_long_speech_is_marked_not_lost(self):
         self.assertEqual(self.judge("Barely audible fragments of a long sentence", -1.78), "unclear")

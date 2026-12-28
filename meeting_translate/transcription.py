@@ -274,8 +274,11 @@ def recognize(cfg, path, audio, regions, language, speaker, status, state):
         if i not in results:
             continue
         words = [{**w, "start": a + w["start"], "end": min(b, a + w["end"])} for w in results[i]]
-        for s in text.words_to_segments(words):
+        dropped = []
+        for s in text.words_to_segments(words, dropped=dropped):
             out.append({**s, "speaker": speaker})
+        for x, y in dropped:
+            log(f"stt {speaker}: probably noise, left blank {fmt_time(x)}-{fmt_time(y)}")
     number_speakers(out)
     if results:
         state.engines.add("cloud")
@@ -348,7 +351,7 @@ def local_regions(engine, audio, regions, language, cfg, speaker, status, label)
         dropped = []
         try:
             if engine == "system":
-                parts = text.words_to_segments(system.transcribe(seg, language, vocab))
+                parts = text.words_to_segments(system.transcribe(seg, language, vocab), dropped=dropped)
             else:
                 parts = local.whisper(seg, language, prompt, dropped=dropped, model=model)
         except Exception as e:

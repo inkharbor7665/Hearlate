@@ -48,14 +48,14 @@ TRANSLATION_CJK_WHITELIST = {
 # - exports.py: 磁盘导出文件名、中文版双语全文.txt 分隔符
 # - i18n.py: 语言与发言人/待补内部映射键（实际显示走 t()）
 # - library.py: 磁盘文件名/临时目录名、存档发言人与待补标记解析
-# - local.py: 幻觉过滤正则「字幕」、存档内部未听清标记
+# - local.py: 片尾话过滤正则、存档内部未听清标记
 # - i18n.py 另有存档标记「〔时间待核实〕」，只在 summary_display 里替换
 # - notes.py: 拼入模型提示词的笔记标注
 # - pipeline.py: 存档发言人与待补内部标记
 # - privacy.py: 中文数字脱敏字符集
 # - providers.py: 发给模型的中文目标语言名
 # - push.py: 静态表键（使用时走 t()）、钉钉/飞书必带关键词「会议纪要」、存档标记清理
-# - quality.py / trade.py: 单位/数字/币种/日期匹配正则与内部中文警告标记（给人看出口走 i18n.warnings_text）
+# - quality.py / trade.py: 单位/数字/数词/币种/日期匹配正则与内部中文警告标记（给人看出口走 i18n.warnings_text）
 # - records.py: 磁盘文件名、存档发言人标记
 # - todos.py: 纪要待办小节标题匹配正则、存档标记清理
 # - transcription.py: 存档声道发言人判断
@@ -124,7 +124,24 @@ PY_CJK_WHITELIST = {
         "翻译",
         "导入",
     },
-    "meeting_translate/local.py": {"字幕", "（听不清，请听录音）"},
+    "meeting_translate/local.py": {
+        r"""\W*(?:
+    (?:legendas?|subt[ií]tulos|subtitles|captions)\W+(?:\w+\W+){0,8}amara\.org(?:\ community)?
+    |(?:www\.)?amara\.org
+    |legendas?\s+(?-i:[A-ZÀ-Ö][a-zà-ö]+\ [A-ZÀ-Ö][a-zà-ö]+)
+    |a\ cidade\ no\ brasil
+    |inscreva-se(?:\ no\ (?:nosso\ )?canal)?
+    |obrigad[oa]\ por\ assistir(?:\ (?:a[o]?\ )?(?:o\ )?v[ií]deo)?
+    |thanks?(?:\ you)?\ (?:so\ much\ )?for\ watching(?:\ (?:this|the)\ video)?
+    |(?:中文)?字幕(?:志愿者.{0,12}|(?:由|by|:|：)?\s*amara\.org\s*(?:社区|社群)?\s*(?:提供|制作)?)?
+    )?\W*""",
+        r"""\W*(?:
+    (?:https?://)?(?:[\w-]+\.)+(?:com|org|net|tv|br|cn|io)(?:/\S*)?
+    |(?:legendas?|subt[ií]tulos|subtitles|captions)\s+(?:pel[ao]|por|by)(?-i:(?:\s+[A-ZÀ-Ö][\w-]+){2,3})
+    |字幕\s*(?:由|by|:|：).{0,20}(?:社区|社群|字幕组)\s*(?:提供|制作)?
+    )\W*""",
+        "（听不清，请听录音）",
+    },
     "meeting_translate/notes.py": {"（用户记了：", "（用户标了重点）"},
     "meeting_translate/pipeline.py": {"对方", "我", "现场", "发言人", "翻译", "纪要", "译文", "待补："},
     "meeting_translate/privacy.py": {"零〇一二三四五六七八九幺"},
@@ -184,20 +201,57 @@ PY_CJK_WHITELIST = {
     "meeting_translate/trade.py": {
         r"(?<!\d)(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?(?!\d)",
         r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]",
-        r"US\$|(?<![A-Za-z])\$|USD|dollars?|美元|美金",
+        r"US\$|(?<![A-Za-z])\$|USD|dollars?|d[óo]lar(?:es)?|美元|美金",
         r"R\$|BRL|reais|real|雷亚尔|巴西币|巴币",
-        r"€|EUR|euros?|欧元",
-        r"CNY|RMB|人民币|元人民币|元|￥",
-        r"£|GBP|英镑",
-        r"t|tons?|tonnes?|toneladas?|吨",
-        r"kg|kilograms?|quilos?|kilos?|公斤|千克",
-        r"mg|毫克",
-        r"g|grams?|gramas?|克",
-        r"boxes|box|caixas?|cajas?|cartons?|箱",
-        r"pieces?|pcs|units?|unidades?|件",
-        r"%|％|percent|por cento|por ciento|百分之",
+        "€|EUR|euros?|欧元",
+        "CNY|RMB|yuan|人民币|元人民币|元|￥",
+        "£|GBP|英镑",
+        "t|tons?|tonnes?|toneladas?|吨",
+        "kg|kilograms?|quilos?|kilos?|公斤|千克",
+        "mg|毫克",
+        "g|grams?|gramas?|克",
+        "boxes|box|caixas?|cajas?|cartons?|箱",
+        "pieces?|pcs|units?|unidades?|件",
+        "%|％|percent|por cento|por ciento|百分之",
         r"(US\$|R\$|USD|BRL|EUR|CNY|RMB|GBP|€|￥|£|人民币|百分之|(?<![A-Za-z])\$)\s*$",
-        r"[一-鿿]",
+        "[一-鿿]",
+        "百",
+        "千",
+        "万",
+        "萬",
+        "百万",
+        "千万",
+        "亿",
+        "億",
+        r")\s*(百万|千万|[万萬亿億]|[百千](?![分克瓦米卡伏赫焦帕字]))",
+        "[一二两兩三四五六七八九十](?:[零〇一二两兩三四五六七八九十百万萬亿億]|千(?![克瓦米卡伏赫焦帕字]))*(?:[点點][零〇一二三四五六七八九]+[万萬亿億]?)?",
+        "零一二三四五六七八九",
+        "两",
+        "兩",
+        "([一二三四五六七八九十]{1,2})月([一二三四五六七八九十]{1,3})[日号]",
+        r"(\d+(?:\.\d+)?|[一二三四五六七八九]+|对|對)\s*折(?![扣叠疊页頁])",
+        r"(\d+(?:\.\d+)?|[一二两兩三四五六七八九])\s*成(?![本为為立功熟交员員果都不品长長分])",
+        r"\bhalf(?:\s+the)?\s+price\b|\bhalf\s+off\b|\bmetade\s+do\s+preço\b|\bmitad\s+de(?:l|\s+su)?\s+precio\b|半价|半價|价格的一半|一半的?价格",
+        r"\s*(?:weeks?\b|semanas?\b|周(?!年)|週(?!年)|个?星期|个?礼拜)",
+        r"(?:\bdays?|\bd[ií]as?)\b|天",
+        "點",
+        "点",
+        "[十百千万萬亿億]",
+        "十百千",
+        "十",
+        "多",
+        "几",
+        "幾",
+        "来",
+        "來",
+        "对對",
+        "百分之",
+        "年",
+        "百分之百",
+        "月",
+        "日",
+        r"(\d+)\s*([万萬])\s*(\d)\s*千(?!克)",
+        "[%％折]",
         r"运费|运输费|\b(?:frete|freight|shipping|flete)\b",
         r"总额|总价|合计|\btotal\b",
         r"样品|样本|\b(?:samples?|amostras?|muestras?)\b",

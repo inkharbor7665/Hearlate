@@ -2,7 +2,7 @@
 
 import re
 
-from .local import is_hallucination
+from .local import UNCLEAR, is_doubtful, is_hallucination
 
 _NO_SPACE_BEFORE = set(",.;:!?…%)]}»”’。，、；：！？）")
 
@@ -36,8 +36,11 @@ def _ends_sentence(t):
     return t.endswith((".", "?", "!", "。", "？", "！")) and not t.endswith(("...", "…"))
 
 
-def words_to_segments(words, max_gap=1.0, max_len=25.0):
-    """把逐词结果拼成一句一段：句号、问号处断开；停顿超过 1 秒、一段超过 25 秒、换人说话也断开。"""
+def words_to_segments(words, max_gap=1.0, max_len=25.0, dropped=None):
+    """把逐词结果拼成一句一段：句号、问号处断开；停顿超过 1 秒、一段超过 25 秒、换人说话也断开。
+
+    dropped 传一个列表进来，会记下被当成片尾话扔掉的时间段。
+    """
     segs, cur = [], []
     for w in words:
         if cur and (
@@ -56,9 +59,17 @@ def words_to_segments(words, max_gap=1.0, max_len=25.0):
     out = []
     for s in segs:
         text = join_words(s)
-        if text and not is_hallucination({"text": text}):
-            item = {"start": s[0]["start"], "end": max(s[-1]["end"], s[0]["start"] + 0.1), "text": text}
-            if s[0].get("who") is not None:
-                item["who"] = s[0]["who"]
-            out.append(item)
+        if not text:
+            continue
+        start, end = s[0]["start"], max(s[-1]["end"], s[0]["start"] + 0.1)
+        if is_hallucination({"text": text}):
+            if dropped is not None:
+                dropped.append((start, end))
+            continue
+        item = {"start": start, "end": end, "text": text}
+        if is_doubtful(text):
+            item.update(text=UNCLEAR, unclear=True)
+        if s[0].get("who") is not None:
+            item["who"] = s[0]["who"]
+        out.append(item)
     return out
