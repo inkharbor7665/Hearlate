@@ -7,7 +7,7 @@
 
 Hearlate displays live translated captions for meetings playing on your computer and turns each call into a timestamped bilingual transcript, minutes, and interactive review page afterwards. It is built for anyone who needs to follow and verify meetings held in another language. Both the macOS menu bar app and the standalone [Windows client](windows/) record system audio directly, so no bot joins the call.
 
-**Download 1.5.0** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/Hearlate-1.5.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/Hearlate-1.5.0-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/Hearlate-1.5.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/SHA256SUMS.txt)
+**Download 1.0.5** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/SHA256SUMS.txt)
 
 > **App interface note:** The macOS interface comes in English, Spanish, Brazilian Portuguese, and Simplified Chinese. It follows your system language, and you can change it in **Settings → General**. The Windows app interface is available in Chinese only.
 
@@ -226,7 +226,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Windows client main screen (Chinese interface)">
 
-Download and run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/Hearlate-1.5.0-Windows-x64.exe). It installs to your user directory and bundles Electron, so Node.js is not needed. Because the installer is unsigned, Windows may display an unknown publisher prompt—verify the download source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/SHA256SUMS.txt).
+Download and run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Windows-x64.exe). It installs to your user directory and bundles Electron, so Node.js is not needed. Because the installer is unsigned, Windows may display an unknown publisher prompt—verify the download source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/SHA256SUMS.txt).
 
 To run from source, you need Node.js 22 and npm. From the project root in PowerShell:
 

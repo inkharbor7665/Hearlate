@@ -7,7 +7,7 @@
 
 O Hearlate exibe legendas traduzidas em tempo real para reuniões reproduzidas no computador e gera, ao final, uma transcrição bilíngue com horários, ata e página interativa de revisão. Foi feito para quem precisa acompanhar e conferir reuniões em outro idioma. Tanto o aplicativo de barra de menus do macOS quanto o [cliente independente para Windows](windows/) capturam o áudio do sistema diretamente, sem colocar nenhum bot na chamada.
 
-**Baixar 1.5.0** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/Hearlate-1.5.0-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/Hearlate-1.5.0-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/Hearlate-1.5.0-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/SHA256SUMS.txt)
+**Baixar 1.0.5** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/SHA256SUMS.txt)
 
 > **Nota sobre a interface:** A interface do macOS está disponível em inglês, espanhol, português do Brasil e chinês simplificado. Ela segue o idioma do sistema e pode ser trocada em **Ajustes → Geral**. A interface do aplicativo para Windows continua disponível apenas em chinês.
 
@@ -226,7 +226,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Tela principal no Windows (interface em chinês)">
 
-Baixe e execute o [instalador Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/Hearlate-1.5.0-Windows-x64.exe). Ele instala no diretório do usuário e já inclui Electron, dispensando Node.js. Como o instalador não é assinado, o Windows pode avisar sobre editor desconhecido — confira a origem e o [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.5.0/SHA256SUMS.txt).
+Baixe e execute o [instalador Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Windows-x64.exe). Ele instala no diretório do usuário e já inclui Electron, dispensando Node.js. Como o instalador não é assinado, o Windows pode avisar sobre editor desconhecido — confira a origem e o [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/SHA256SUMS.txt).
 
 Para rodar a partir do código-fonte, você precisa de Node.js 22 e npm. No PowerShell, a partir da raiz do projeto:
 

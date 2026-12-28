@@ -4,27 +4,31 @@
 
 ## 未发布
 
-## 1.5.0（2026-12-28）
+## 1.0.5（2026-12-28）
 
 ### English
+
+Version 1.0.5 is newer than 1.4.0, despite the lower number.
 
 Hearlate for Mac now tells you when a new version is out, keeps speech that post-meeting processing used to drop, and names meeting files in your interface language. [Try the interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) without an account, API key or recording permissions.
 
 - Post-meeting processing no longer drops real speech. Any sentence that mentioned a web address, an email address, "subtítulos" or "thanks for watching" used to be removed as noise. Now a line is removed only when all of it is a stock video credit. A lone web address or credit is marked as unclear so you can listen to it. If the recording is still there, transcribing an older meeting again may recover missing lines.
 - Number checks understand more ways of saying a figure: `48.5k`, `2 million`, `mil millones`, `4.85 万`, number words in English, Spanish, Portuguese and Chinese, Chinese discounts, half price, a dozen, and two weeks versus 14 days. Correct translations raise fewer false warnings, and "cinco por cento" translated as half price is flagged. `dólares` is recognized too. Small numbers written as words on both sides without a unit, such as "three signatures", are still not checked.
 - Hearlate for Mac checks GitHub once a day and shows a notice in the main window and menu when a new version is out. It never downloads or installs anything itself. You can dismiss a version or turn the check off under **Settings → General**.
-- File names in Mac meeting folders follow the interface language, for example `Minutes.docx`, `Transcript.txt` and `Recording.m4a`. Existing meetings keep their current names. Versions 1.4.0 and earlier cannot read meetings saved with the new non-Chinese names.
+- File names in Mac meeting folders follow the interface language, for example `Minutes.docx`, `Transcript.txt` and `Recording.m4a`. Existing meetings keep their current names. Releases published before this one, including 1.4.0, cannot read meetings saved with the new non-Chinese names.
 
-**Installation** — Download the DMG for Apple Silicon (macOS 14.4+) or the Windows x64 installer. The Windows desktop interface remains in Chinese. The Mac app is not notarized and the Windows installer is unsigned. See the [installation guide](https://github.com/inkharbor7665/Hearlate/blob/v1.5.0/README.md#install-on-macos) and verify downloads against `SHA256SUMS.txt`.
+**Installation** — Download the DMG for Apple Silicon (macOS 14.4+) or the Windows x64 installer. The Windows desktop interface remains in Chinese. The Mac app is not notarized and the Windows installer is unsigned. See the [installation guide](https://github.com/inkharbor7665/Hearlate/blob/v1.0.5/README.md#install-on-macos) and verify downloads against `SHA256SUMS.txt`.
 
-[Español](https://github.com/inkharbor7665/Hearlate/blob/v1.5.0/README.es.md) · [Português (BR)](https://github.com/inkharbor7665/Hearlate/blob/v1.5.0/README.pt-BR.md) · [简体中文](https://github.com/inkharbor7665/Hearlate/blob/v1.5.0/README.zh-CN.md)
+[Español](https://github.com/inkharbor7665/Hearlate/blob/v1.0.5/README.es.md) · [Português (BR)](https://github.com/inkharbor7665/Hearlate/blob/v1.0.5/README.pt-BR.md) · [简体中文](https://github.com/inkharbor7665/Hearlate/blob/v1.0.5/README.zh-CN.md)
 
 ### 简体中文
+
+1.0.5 是 1.4.0 之后的新版本，只是版本号比它小。
 
 Mac 版适用于 Apple 芯片和 macOS 14.4 以上版本，尚未做 Apple 公证。Windows x64 安装包未签名，客户端界面仍为中文。请核对 `SHA256SUMS.txt` 后安装。
 
 - Mac 每天向 GitHub 查一次有没有新版，有的话在主窗口和菜单里提醒，不会自动下载或安装。可以不再提醒某个版本，也可以在「设置… → 通用」里关掉检查。
-- 会议文件夹里的文件名跟随界面语言，比如英文界面是 `Minutes.docx`、`Transcript.txt`、`Recording.m4a`。已有的会议保留原来的文件名。用非中文文件名存的会议，1.4.0 和更早的版本读不了。
+- 会议文件夹里的文件名跟随界面语言，比如英文界面是 `Minutes.docx`、`Transcript.txt`、`Recording.m4a`。已有的会议保留原来的文件名。用非中文文件名存的会议，在这一版之前发布的版本（包括 1.4.0）读不了。
 - 修复会后整理丢句：句子里提到网址、邮箱、「字幕」或 `thanks for watching`，整句会被当成杂音删掉。现在只有整句都是片尾话才删，只有一个网址或一句署名的标成「听不清」，可以点时间回听。以前的会议只要录音还在，重新识别就有机会找回。
 - 数字核对认得更多说法：`4.85 万`、`48.5k`、`2 million`、`mil millones`，英语、西语、葡语和中文的数词，几折和几成，半价，一打，以及两周和 14 天。译对的少误报，`cinco por cento` 译成「打五折」会提醒。
 - 数字核对认得西语和葡语的 `dólares`。两边都用文字写、又不带单位的小数目（比如 `three signatures` 和「六个签名」）仍然不核对。

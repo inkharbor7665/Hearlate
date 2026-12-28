@@ -19,7 +19,7 @@ body:
     id: version
     attributes:
       label: Hearlate 版本或提交号，以及系统版本 / Hearlate version or commit, and OS version
-      placeholder: "1.5.0, macOS 15.5"
+      placeholder: "1.0.5, macOS 15.5"
     validations:
       required: true
   - type: dropdown
