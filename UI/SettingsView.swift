@@ -54,6 +54,11 @@ final class SettingsModel {
     /// 还没填对的服务地址。填对了才写进配置，免得半截地址让配置失效。
     private(set) var addresses: [String: String] = [:]
 
+    // 服务页的排版：打开页面或换服务商时定下来，填的过程中不跟着跳。里面放的是 "speech"、"chat"
+    var advanced: Set<String> = []                     // 哪几块「高级」是展开的
+    private(set) var pinned: Set<String> = []          // 哪几块改过服务地址，要在「高级」里露出来
+    var splitModels = false                            // 没有默认模型的翻译服务：三个模型分开填
+
     // 本机识别
     let installer = LocalInstaller()
     var installText = ""
@@ -90,6 +95,8 @@ final class SettingsModel {
         replacements = config.raw["replacements"] as? [String: String] ?? [:]
         if let selected, glossaries[selected] == nil { self.selected = nil }
         refreshKeys()
+        arrange("speech")
+        arrange("chat")
         refreshPacks()
         refreshPush()
         refreshRecordings()
@@ -243,74 +250,172 @@ final class SettingsModel {
 
     // MARK: 服务商
 
+    static let chatModelKeys = ["live_model", "final_model", "summary_model"]
+
+    /// 已经选了免费时即使语音组件暂时不可用也不自动切换到云端。
+    var route: ServiceRoute { ServiceRoute.written(config) }
+
+    func chooseRoute(_ route: ServiceRoute) {
+        guard route != .free || ServiceRoute.supportsFree else { return }
+        guard route != self.route, checking == nil else { return }
+        cancelCheck()
+        set("service_route", route.rawValue)
+        customize = false
+        refreshKeys()
+        arrange("speech")
+        arrange("chat")
+    }
+
     var chat: Endpoint? { Services.chat(config, role: .live) }
     var speech: Endpoint? { Services.speech(config, stage: .live) }
+    /// 会后识别另外选了一家时（只能在 config.json 里这样设），页面上要单独列出来。
+    var finalSpeech: Endpoint? {
+        config.string("final_asr") == config.liveASR ? nil : Services.speech(config, stage: .final)
+    }
+
+    /// 翻译和识别用同一个密钥时，上面填过就不再要第二遍。
+    func sharesKey(_ endpoint: Endpoint) -> Bool {
+        [speech, finalSpeech].compactMap { $0 }.contains { !$0.onDevice && $0.keyService == endpoint.keyService }
+    }
 
     /// 旧的地址和模型名属于上一家，要一起清掉。
     func chooseChat(_ id: String) {
-        for key in ["chat_base_url", "chat_key_service", "live_model", "final_model", "summary_model"] { set(key, "") }
+        guard id != Services.chatProvider(config)?.id else { return }
+        for key in ["chat_base_url", "chat_key_service"] + Self.chatModelKeys { set(key, "") }
         addresses["chat_base_url"] = nil
         set("chat_provider", id)
         refreshKeys()
+        arrange("chat")
     }
 
     func chooseSpeech(_ id: String) {
+        guard id != config.liveASR else { return }
         for key in ["stt_model", "stt_live_model", "stt_base_url"] { set(key, "") }
         addresses["stt_base_url"] = nil
         set("live_asr", id)
         set("final_asr", id)
         refreshKeys()
+        arrange("speech")
+    }
+
+    /// 用户改过模型或地址的，「高级」先展开，免得以为设置丢了。
+    private func arrange(_ kind: String) {
+        let chat = kind == "chat"
+        let provider = chat ? Services.chatProvider(config) : Services.speechProvider(config, stage: .live)
+        let address = !config.string(chat ? "chat_base_url" : "stt_base_url").isEmpty
+        if address { pinned.insert(kind) } else { pinned.remove(kind) }
+        let hasDefaults = !(provider?.needsModel(chat ? "live_model" : "model") ?? false)
+        let models = chat ? (hasDefaults ? Self.chatModelKeys : []) : (hasDefaults ? ["stt_model", "stt_live_model"] : ["stt_live_model"])
+        let changed = models.contains { !config.string($0).isEmpty }
+        // 要自己填地址的服务，地址本来就显示在外面
+        let hidden = address && !(provider.map { $0.text("base_url").isEmpty || $0.keyOptional } ?? true)
+        if changed || hidden { advanced.insert(kind) } else { advanced.remove(kind) }
+        if chat { splitModels = Set(Self.chatModelKeys.map(config.string)).count > 1 }
     }
 
     func refreshKeys() {
-        let endpoints = [chat, speech].compactMap { $0 }.filter { !$0.keyService.isEmpty }
+        let endpoints = [chat, speech, finalSpeech].compactMap { $0 }.filter { !$0.keyService.isEmpty }
         saved = Set(endpoints.filter { Keychain.has(service: $0.keyService, env: $0.env) }.map(\.keyService))
     }
 
-    /// 存好密钥，再真的连一次服务。
+    /// 密钥换了，用这个密钥的几处旧测试结果都不作数。
+    private func forgetChecks(_ keyService: String) {
+        checks["standardxai"] = nil
+        for e in [speech, finalSpeech].compactMap({ $0 }) where e.keyService == keyService { checks["speech" + e.id] = Check.none }
+        if let chat, chat.keyService == keyService { checks["chat" + chat.id] = Check.none }
+    }
+
+    /// 只在用户改过地址时带给后端。按这次调用实际用的地址带，免得把密钥发到另一家的自定义地址。
+    func addressArgument(_ endpoint: Endpoint, kind: String) -> [String] {
+        let preset = (kind == "chat" ? Services.chatProviders : Services.speechProviders)
+            .first { $0.id == endpoint.id }?.text("base_url")
+        return endpoint.baseURL.isEmpty || endpoint.baseURL == preset ? [] : ["--base-url=" + endpoint.baseURL]
+    }
+
+    private(set) var checking: Task<Void, Never>?
+    var customize = false
+
+    func cancelCheck() {
+        checking?.cancel()
+        checking = nil
+        checks = checks.filter { if case .busy = $0.value { return false }; return true }
+        for service in Services.chatProviders + Services.speechProviders { typed[service.text("key_service")] = nil }
+        for endpoint in [speech, chat].compactMap({ $0 }) { typed[endpoint.keyService] = nil }
+    }
+
+    /// 候选密钥只用于本次验证。用户取消或验证失败时保留原密钥。
     func saveAndCheck(_ endpoint: Endpoint, kind: String) {
-        let id = kind + endpoint.id
+        guard checking == nil else { return }
+        let id = Services.standard(config) ? "standardxai" : kind + endpoint.id
         let text = typed[endpoint.keyService] ?? ""
-        if !text.isEmpty {
-            guard let key = Keychain.clean(text) else {
-                checks[id] = .bad(L("这不像密钥，里面有空格或中文，请重新复制"))
-                return
-            }
-            guard Keychain.save(key, service: endpoint.keyService) else {
-                checks[id] = .bad(L("没能存进钥匙串，请解锁钥匙串后重试"))
-                return
-            }
-            typed[endpoint.keyService] = ""
-            refreshKeys()
+        let candidate = Keychain.clean(text)
+        if !text.isEmpty && candidate == nil {
+            checks[id] = .bad(L("这不像密钥，里面有空格或中文，请重新复制"))
+            return
         }
-        guard endpoint.keyOptional || saved.contains(endpoint.keyService) else { checks[id] = .bad(L("请先粘贴密钥")); return }
+        if candidate != nil && Paths.env(endpoint.env) != nil {
+            checks[id] = .bad(L("正在使用环境变量 {0}，请先移除它再更换密钥", endpoint.env))
+            return
+        }
+        let key = candidate ?? Services.key(endpoint)
+        guard endpoint.keyOptional || key != nil else { checks[id] = .bad(L("请先粘贴密钥")); return }
         guard addresses[kind == "chat" ? "chat_base_url" : "stt_base_url"] == nil else { checks[id] = .bad(L("服务地址还没填对")); return }
         guard !endpoint.baseURL.isEmpty else { checks[id] = .bad(L("请先填服务地址")); return }
-        guard !endpoint.model.isEmpty else { checks[id] = .bad(L("请先选一个模型")); return }
+        // 翻译这一家还要写纪要，三个模型缺一个都不算可以用
+        let complete = kind == "chat"
+            ? [Services.Role.live, .final, .summary].allSatisfy { Services.chat(config, role: $0)?.model.isEmpty == false }
+            : !endpoint.model.isEmpty
+        guard complete else { checks[id] = .bad(L("请先选一个模型")); return }
         checks[id] = .busy(L("正在连接…"))
         var arguments = ["check", "--kind", kind, "--provider", endpoint.id, "--model=" + endpoint.model]
-        let own = config.string(kind == "chat" ? "chat_base_url" : "stt_base_url")
-        if !own.isEmpty { arguments.append("--base-url=" + own) }
-        Task {
+        if key != nil { arguments.append("--key-stdin") }
+        arguments += addressArgument(endpoint, kind: kind)
+        checking = Task {
+            defer { if !Task.isCancelled { checking = nil } }
             do {
-                let result = try await Backend.run(arguments)
-                checks[id] = .good(result["message"] as? String ?? L("可以用"))
-            } catch { checks[id] = .bad(error.localizedDescription) }
+                let message: String
+                if Services.standard(config), let key, let endpoint = speech {
+                    message = try await verifyStandard(endpoint, key)
+                } else {
+                    let result = try await Backend.run(arguments, checkKey: key)
+                    message = result["message"] as? String ?? L("可以用")
+                }
+                try Task.checkCancellation()
+                if let candidate, !Keychain.save(candidate, service: endpoint.keyService) {
+                    checks[id] = .bad(L("没能存进钥匙串，请解锁钥匙串后重试"))
+                    return
+                }
+                typed[endpoint.keyService] = nil
+                if candidate != nil { forgetChecks(endpoint.keyService) }
+                refreshKeys()
+                checks[id] = .good(message)
+                onChange?("credentials")
+            } catch {
+                if !Task.isCancelled { checks[id] = .bad(error.localizedDescription) }
+            }
         }
+    }
+
+    var verifyStandard: (Endpoint, String) async throws -> String = { endpoint, key in
+        let result = try await Backend.run(["check-standard"], checkKey: key)
+        guard result["ok"] as? Bool == true else { throw BackendError(message: L("操作没有完成")) }
+        try await XaiSpeech.checkConnection(endpoint, key: key)
+        let sample = result["sample"] as? String ?? ""
+        return L("实时识别、会后转写、翻译和纪要均已通过测试") + "\n" + sample
     }
 
     func removeKey(_ endpoint: Endpoint, kind: String) {
         Keychain.remove(service: endpoint.keyService)
-        checks[kind + endpoint.id] = Check.none
+        typed[endpoint.keyService] = nil
+        forgetChecks(endpoint.keyService)
+        onChange?("credentials")
         refreshKeys()
     }
 
     func loadModels(_ endpoint: Endpoint, kind: String) {
         let id = kind + endpoint.id
         guard models[id] == nil else { return }
-        var arguments = ["models", "--kind", kind, "--provider", endpoint.id]
-        let own = config.string(kind == "chat" ? "chat_base_url" : "stt_base_url")
-        if !own.isEmpty { arguments.append("--base-url=" + own) }
+        let arguments = ["models", "--kind", kind, "--provider", endpoint.id] + addressArgument(endpoint, kind: kind)
         checks[id] = .busy(L("正在读取模型列表…"))
         Task {
             do {
@@ -449,6 +554,7 @@ final class SettingsWindow {
     /// 有办法把声音变成文字，才能开会：识别服务的密钥、Whisper、Mac 自带识别，有一样就行。
     /// 选了 Whisper 却没装时不行，会后整理只认它。
     static func canRecognize(_ config: Config, system: Bool? = nil) -> Bool {
+        if FreeRoute.on(config) { return system ?? SystemSpeech.ready(config.language) }
         if Paths.localReady { return true }
         guard let e = Services.speech(config, stage: .live), e.api != "local" else { return false }
         if system ?? SystemSpeech.ready(config.language) { return true }
@@ -463,7 +569,7 @@ final class SettingsWindow {
         if window == nil {
             window = AppWindow(title: model.pane.title, size: NSSize(width: 740, height: 600), minimum: NSSize(width: 660, height: 480),
                                autosave: "HearlateSettings", content: SettingsView(model: model, prefs: prefs))
-            window?.onClose = { [weak self] in self?.model.stopCapture(); self?.onClose?() }
+            window?.onClose = { [weak self] in self?.model.stopCapture(); self?.model.cancelCheck(); self?.model.customize = false; self?.onClose?() }
         }
         window?.show()
     }
@@ -516,33 +622,163 @@ private struct ServicesPane: View {
 
     var body: some View {
         Form {
-            Section {
-                Picker(L("服务商"), selection: Binding(get: { model.config.liveASR }, set: model.chooseSpeech)) {
-                    ForEach(Services.speechProviders.filter { $0.id != "system" || !model.packs.isEmpty || model.config.liveASR == "system" }) { Text($0.name).tag($0.id) }
+            if ServiceRoute.supportsFree || model.route == .free {
+                Picker(L("服务方式"), selection: Binding(get: { model.route }, set: model.chooseRoute)) {
+                    ForEach(ServiceRoute.allCases) { route in Text(route.title).tag(route) }
+                }.pickerStyle(.segmented)
+            }
+            if model.route == .free {
+                FreeRouteSections(model: model)
+            } else if Services.standard(model.config), !model.customize, let endpoint = model.speech {
+                Section {
+                    KeyRow(model: model, endpoint: endpoint, kind: "standard")
+                    Picker(L("译成"), selection: model.text("target_language")) {
+                        ForEach(Services.targets, id: \.code) { Text($0.name).tag($0.code) }
+                    }
+                } header: { Text(L("快速连接") + " · xAI Grok") } footer: {
+                    Text(L("一把密钥即可使用。音频和文字发给 xAI，按用量收费。测试只用静音和示例文字，可能产生少量费用。通过后密钥存入本机钥匙串。"))
+                        .font(.callout).foregroundStyle(.secondary)
                 }
-                if let e = model.speech, !e.onDevice { ServiceFields(model: model, endpoint: e, kind: "speech") }
-                if !model.packs.isEmpty { system } else if model.config.liveASR == "system" {
-                    LabeledContent(L("Mac 自带识别")) { Text(L("要 macOS 26 或更新的系统，请换一个服务商")).foregroundStyle(Theme.caution) }
+                Button(L("自定义服务组合")) { model.customize = true }
+            } else {
+                if Services.standard(model.config) {
+                    Button(L("快速连接")) { model.customize = false }
                 }
-                local
-            } header: { Text(L("语音识别")) } footer: { note(L("把对方说的话变成文字。")) }
-            Section {
-                Picker(L("服务商"), selection: Binding(get: { Services.chatProvider(model.config)?.id ?? "" }, set: model.chooseChat)) {
-                    ForEach(Services.chatProviders) { Text($0.name).tag($0.id) }
-                }
-                if let e = model.chat { ServiceFields(model: model, endpoint: e, kind: "chat") }
-                Picker(L("译成"), selection: model.text("target_language")) {
-                    ForEach(Services.targets, id: \.code) { Text($0.name).tag($0.code) }
-                }
-                Toggle(isOn: model.flag("hide_numbers")) {
-                    Text(L("遮住号码"))
-                    Text(L("手机号、邮箱、身份证号和银行卡号先换成代号再发出去，译文和纪要里照常显示。姓名和地址遮不住，云端识别也会听到原声。"))
-                }
-            } header: { Text(L("翻译和纪要")) } footer: {
-                note(L("密钥只存在这台 Mac 的钥匙串里，只发给对应的服务。用你自己的账号，费用由服务商按用量收取。"))
+                OwnKeys(model: model)
             }
         }
         .formStyle(.grouped)
+        .modifier(FreeRouteLoading(model: model))
+        .disabled(model.checking != nil)
+        .overlay(alignment: .bottomTrailing) {
+            if model.checking != nil { Button(L("取消")) { model.cancelCheck() }.padding() }
+        }
+    }
+}
+
+/// 自带 API：选识别服务和翻译服务，各填一个密钥。纪要跟着翻译那一家。
+private struct OwnKeys: View {
+    @Bindable var model: SettingsModel
+
+    var body: some View {
+        Section {
+            Picker(L("服务商"), selection: Binding(get: { model.config.liveASR }, set: model.chooseSpeech)) {
+                ForEach(Services.speechProviders.filter { $0.id != "system" || !model.packs.isEmpty || model.config.liveASR == "system" }) { Text($0.name).tag($0.id) }
+            }
+            if let e = model.speech, !e.onDevice { speechRows(e, main: model.finalSpeech == nil ? "stt_model" : "stt_live_model") }
+            if let e = model.finalSpeech {
+                LabeledContent(L("会后识别"), value: L("在 config.json 里另外设成了 {0}", e.name))
+                if !e.onDevice { speechRows(e, main: "stt_model") }
+            }
+            if uses("system") { if !model.packs.isEmpty { system } else {
+                LabeledContent(L("Mac 自带识别")) { Text(L("要 macOS 26 或更新的系统，请换一个服务商")).foregroundStyle(Theme.caution) }
+            } }
+            if uses("whisper") { local }
+            speechAdvanced
+        } header: { Text(L("语音识别")) } footer: { note(L("把对方说的话变成文字。")) }
+        Section {
+            Picker(selection: Binding(get: { Services.chatProvider(model.config)?.id ?? "" }, set: model.chooseChat)) {
+                ForEach(Services.chatProviders) { Text($0.name).tag($0.id) }
+            } label: {
+                Text(L("服务商"))
+                Text(L("会议纪要也由它完成，不用另外设置。"))
+            }
+            if let e = model.chat { chatRows(e) }
+            Picker(L("译成"), selection: model.text("target_language")) {
+                ForEach(Services.targets, id: \.code) { Text($0.name).tag($0.code) }
+            }
+            Toggle(isOn: model.flag("hide_numbers")) {
+                Text(L("遮住号码"))
+                Text(L("手机号、邮箱、身份证号和银行卡号先换成代号再发出去，译文和纪要里照常显示。姓名和地址遮不住，云端识别也会听到原声。"))
+            }
+            if let e = model.chat { chatAdvanced(e) }
+        } header: { Text(L("翻译和纪要")) } footer: {
+            note(L("密钥只存在这台 Mac 的钥匙串里，只发给对应的服务。用你自己的账号，费用由服务商按用量收取。"))
+        }
+    }
+
+    private func uses(_ id: String) -> Bool { model.config.liveASR == id || model.config.string("final_asr") == id }
+    private func speechProvider(_ id: String) -> Provider? { Services.speechProviders.first { $0.id == id } }
+    private func chatProvider(_ id: String) -> Provider? { Services.chatProviders.first { $0.id == id } }
+
+    /// 默认就要看到的：必要时的地址、密钥，没有默认模型的再加一个模型。
+    @ViewBuilder private func speechRows(_ e: Endpoint, main key: String) -> some View {
+        let provider = speechProvider(e.id)
+        if provider?.text("base_url").isEmpty ?? true { AddressRow(model: model, provider: provider, key: "stt_base_url") }
+        KeyRow(model: model, endpoint: e, kind: "speech")
+        if provider?.needsModel("model") == true {
+            ModelRow(model: model, endpoint: e, kind: "speech", title: L("模型"), keys: [key], standard: "")
+        }
+    }
+
+    @ViewBuilder private func chatRows(_ e: Endpoint) -> some View {
+        let provider = chatProvider(e.id)
+        if provider.map({ $0.text("base_url").isEmpty || $0.keyOptional }) ?? true {
+            AddressRow(model: model, provider: provider, key: "chat_base_url")
+        }
+        KeyRow(model: model, endpoint: e, kind: "chat", shared: model.sharesKey(e))
+        if provider?.needsModel("live_model") == true {
+            if model.splitModels { chatModels(e) } else {
+                ModelRow(model: model, endpoint: e, kind: "chat", title: L("模型"), keys: SettingsModel.chatModelKeys, standard: "")
+            }
+        }
+    }
+
+    @ViewBuilder private func chatModels(_ e: Endpoint) -> some View {
+        let provider = chatProvider(e.id)
+        ForEach(Array(zip([L("实时翻译模型"), L("会后翻译模型"), L("纪要模型")], SettingsModel.chatModelKeys)), id: \.1) { title, key in
+            ModelRow(model: model, endpoint: e, kind: "chat", title: title, keys: [key], standard: provider?.text(key) ?? "")
+        }
+    }
+
+    @ViewBuilder private func chatAdvanced(_ e: Endpoint) -> some View {
+        let provider = chatProvider(e.id)
+        let needsModel = provider?.needsModel("live_model") == true
+        let address = model.pinned.contains("chat") && !(provider.map { $0.text("base_url").isEmpty || $0.keyOptional } ?? true)
+        if !needsModel || !model.splitModels || address {
+            advanced("chat") {
+                if address { AddressRow(model: model, provider: provider, key: "chat_base_url") }
+                if !needsModel { chatModels(e) } else if !model.splitModels {
+                    Button(L("翻译和纪要分开选模型")) { model.splitModels = true }.buttonStyle(.link)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var speechAdvanced: some View {
+        let live = model.speech, final = model.finalSpeech ?? live
+        let provider = live.flatMap { speechProvider($0.id) }
+        let address = model.pinned.contains("speech") && !(provider?.text("base_url").isEmpty ?? true)
+        let cloud = [live, final].contains { $0?.onDevice == false }
+        let packs = !uses("system") && !model.packs.isEmpty
+        if cloud || packs || !uses("whisper") {
+            advanced("speech") {
+                if address { AddressRow(model: model, provider: provider, key: "stt_base_url") }
+                if let e = live, !e.onDevice {
+                    let needsModel = speechProvider(e.id)?.needsModel("model") == true
+                    // 没有默认模型、又只有一个阶段用它时，外面那个「模型」已经是实时识别用的
+                    if !needsModel || model.finalSpeech == nil {
+                        ModelRow(model: model, endpoint: e, kind: "speech", title: L("实时识别模型"), keys: ["stt_live_model"],
+                                 standard: speechProvider(e.id)?.text("live_model") ?? "",
+                                 empty: needsModel ? L("和上面一样") : nil)
+                    }
+                }
+                if let e = final, !e.onDevice, speechProvider(e.id)?.needsModel("model") != true {
+                    ModelRow(model: model, endpoint: e, kind: "speech", title: L("会后识别模型"), keys: ["stt_model"],
+                             standard: speechProvider(e.id)?.text("model") ?? "")
+                }
+                if packs { system }
+                if !uses("whisper") { local }
+            }
+        }
+    }
+
+    private func advanced<Content: View>(_ kind: String, @ViewBuilder content: @escaping () -> Content) -> some View {
+        DisclosureGroup(isExpanded: Binding(get: { model.advanced.contains(kind) }, set: { open in
+            if open { model.advanced.insert(kind) } else { model.advanced.remove(kind) }
+        }), content: content) {
+            Text(L("高级"))
+        }
     }
 
     private var system: some View {
@@ -563,7 +799,7 @@ private struct ServicesPane: View {
 
     /// 选了自带识别，但还不能认这种会议语言。
     private var packMissing: Bool {
-        guard model.config.liveASR == "system" else { return false }
+        guard uses("system") else { return false }
         return model.config.language == "auto" ? model.packNames("installed").isEmpty : model.packs[model.config.language] != "installed"
     }
 
@@ -599,48 +835,85 @@ private struct ServicesPane: View {
     }
 }
 
-/// 一家服务要填的：密钥、必要时的地址和模型，加上「保存并测试」。
-private struct ServiceFields: View {
+/// 服务地址。自定义和本机服务默认显示，别的服务只有改过地址才在「高级」里出现。
+private struct AddressRow: View {
+    @Bindable var model: SettingsModel
+    let provider: Provider?
+    let key: String
+
+    var body: some View {
+        let preset = provider?.text("base_url") ?? ""
+        LabeledContent {
+            VStack(alignment: .trailing, spacing: 6) {
+                TextField(L("服务地址"), text: model.address(key), prompt: Text(preset.isEmpty ? "https://…/v1" : preset))
+                    .labelsHidden().textFieldStyle(.roundedBorder)
+                if model.addresses[key] != nil {
+                    Text(L("还没保存。要以 https:// 开头，本机的服务可以用 http://")).font(.callout).foregroundStyle(Theme.caution)
+                }
+            }
+        } label: { Text(L("服务地址")) }
+    }
+}
+
+/// 密钥和「保存并测试」。shared 时密钥在语音识别那边填，这里只测试。
+private struct KeyRow: View {
     @Bindable var model: SettingsModel
     let endpoint: Endpoint
     let kind: String
+    var shared = false
 
     private var provider: Provider? { (kind == "chat" ? Services.chatProviders : Services.speechProviders).first { $0.id == endpoint.id } }
-    private var id: String { kind + endpoint.id }
+    private var id: String { Services.standard(model.config) ? "standardxai" : kind + endpoint.id }
     private var hasKey: Bool { model.saved.contains(endpoint.keyService) }
-    private var addressKey: String { kind == "chat" ? "chat_base_url" : "stt_base_url" }
+    private var empty: Bool { model.typed[endpoint.keyService]?.isEmpty ?? true }
+    private var paste: Bool { kind == "standard" && empty && !hasKey }
+    private var actionTitle: String { paste ? L("粘贴并连接") : empty ? L("测试") : L("验证并保存") }
+    private var checked: Bool { (model.checks[id] ?? .none) != .none }
 
     var body: some View {
-        if provider?.text("base_url").isEmpty ?? true || endpoint.keyOptional {
-            LabeledContent {
-                VStack(alignment: .trailing, spacing: 6) {
-                    TextField(L("服务地址"), text: model.address(addressKey), prompt: Text(provider?.text("base_url").isEmpty ?? true ? "https://…/v1" : provider!.text("base_url")))
-                        .labelsHidden().textFieldStyle(.roundedBorder)
-                    if model.addresses[addressKey] != nil {
-                        Text(L("还没保存。要以 https:// 开头，本机的服务可以用 http://")).font(.callout).foregroundStyle(Theme.caution)
-                    }
-                }
-            } label: { Text(L("服务地址")) }
-        }
         LabeledContent {
             VStack(alignment: .trailing, spacing: 8) {
                 HStack {
-                    SecureField(L("密钥"), text: Binding(get: { model.typed[endpoint.keyService] ?? "" }, set: { model.typed[endpoint.keyService] = $0 }),
-                                prompt: Text(hasKey ? L("已保存，不改就留空") : endpoint.keyOptional ? L("可以不填") : L("粘贴密钥")))
-                        .labelsHidden().textFieldStyle(.roundedBorder).frame(minWidth: 230).onSubmit { model.saveAndCheck(endpoint, kind: kind) }
-                    Button(model.typed[endpoint.keyService]?.isEmpty ?? true ? L("测试") : L("保存并测试")) { model.saveAndCheck(endpoint, kind: kind) }
-                        .help(L("真的连一次服务，会产生极少的费用"))
+                    if shared {
+                        if hasKey {
+                            Label(L("和语音识别共用，已填好"), systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text(endpoint.keyOptional ? L("和语音识别共用，可以不填") : L("和语音识别共用，在上面填一次就行")).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        SecureField(L("密钥"), text: Binding(get: { model.typed[endpoint.keyService] ?? "" }, set: { model.typed[endpoint.keyService] = $0; model.checks[id] = nil }),
+                                    prompt: Text(hasKey ? L("已保存，不改就留空") : endpoint.keyOptional ? L("可以不填") : L("粘贴密钥")))
+                            .labelsHidden().textFieldStyle(.roundedBorder).frame(minWidth: 230).onSubmit { model.saveAndCheck(endpoint, kind: kind) }
+                    }
+                    Button(actionTitle) {
+                        if paste {
+                            guard let text = NSPasteboard.general.string(forType: .string), let key = Keychain.clean(text), key.hasPrefix("xai-"), key.count >= 16 else {
+                                model.checks[id] = .bad(L("未识别到 xAI 密钥，请手动粘贴"))
+                                return
+                            }
+                            model.typed[endpoint.keyService] = key
+                        }
+                        model.saveAndCheck(endpoint, kind: kind)
+                    }
+                    .help(L("真的连一次服务，会产生极少的费用"))
                 }
-                HStack(spacing: 10) {
-                    status
-                    Spacer(minLength: 8)
-                    if hasKey { Button(L("移除密钥")) { model.removeKey(endpoint, kind: kind) }.buttonStyle(.link).lineLimit(1).fixedSize() }
-                    if let page = provider?.keyPage { Link(L("获取密钥"), destination: page).lineLimit(1).fixedSize() }
+                // 可以不填的本机服务，没填时这一行什么也没有，不占地方
+                if !shared, hasKey || provider?.keyPage != nil || !endpoint.keyOptional || checked {
+                    HStack(spacing: 10) {
+                        if !checked { status }
+                        Spacer(minLength: 8)
+                        if hasKey && Paths.env(endpoint.env) == nil { Button(L("移除密钥")) { model.removeKey(endpoint, kind: kind) }.buttonStyle(.link).lineLimit(1).fixedSize() }
+                        if let page = provider?.keyPage { Link(L("获取密钥"), destination: page).lineLimit(1).fixedSize() }
+                    }
+                    .font(.callout)
                 }
-                .font(.callout)
+                if checked {
+                    status.font(.callout).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         } label: { Text(L("密钥")) }
-        modelFields
     }
 
     @ViewBuilder private var status: some View {
@@ -652,33 +925,35 @@ private struct ServiceFields: View {
         case .bad(let text): Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
         }
     }
+}
 
-    @ViewBuilder private var modelFields: some View {
-        if kind == "chat" {
-            modelField(L("实时翻译模型"), "live_model")
-            modelField(L("会后翻译模型"), "final_model")
-            modelField(L("纪要模型"), "summary_model")
-        } else {
-            modelField(L("实时识别模型"), "stt_live_model", preset: "live_model")
-            modelField(L("会后识别模型"), "stt_model", preset: "model")
-        }
-    }
+/// 模型名。keys 多于一个时一次填好几项（翻译和纪要用同一个模型）。
+private struct ModelRow: View {
+    @Bindable var model: SettingsModel
+    let endpoint: Endpoint
+    let kind: String
+    let title: String
+    let keys: [String]
+    let standard: String
+    var empty: String?
 
-    private func modelField(_ title: String, _ key: String, preset: String? = nil) -> some View {
-        let standard = provider?.text(preset ?? key) ?? ""
-        return LabeledContent(title) {
+    var body: some View {
+        LabeledContent(title) {
             HStack(spacing: 4) {
-                TextField(title, text: model.text(key), prompt: Text(standard.isEmpty ? L("填模型名") : standard)).labelsHidden().multilineTextAlignment(.trailing)
+                TextField(title, text: Binding(get: { model.config.string(keys[0]) }, set: set),
+                          prompt: Text(empty ?? (standard.isEmpty ? L("填模型名") : standard))).labelsHidden().multilineTextAlignment(.trailing)
                 Menu {
-                    if !standard.isEmpty { Button(L("用默认的（{0}）", standard)) { model.set(key, "") }; Divider() }
-                    if let list = model.models[id] {
-                        ForEach(list, id: \.self) { name in Button(name) { model.set(key, name) } }
+                    if !standard.isEmpty { Button(L("用默认的（{0}）", standard)) { set("") }; Divider() }
+                    if let list = model.models[kind + endpoint.id] {
+                        ForEach(list, id: \.self) { name in Button(name) { set(name) } }
                     } else { Button(L("读取可用的模型")) { model.loadModels(endpoint, kind: kind) } }
                 } label: { Label(L("选择{0}", title), systemImage: "chevron.up.chevron.down").labelStyle(.iconOnly) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
         }
     }
+
+    private func set(_ value: String) { for key in keys { model.set(key, value) } }
 }
 
 // MARK: - 字幕

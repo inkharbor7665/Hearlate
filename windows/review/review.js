@@ -24,21 +24,12 @@ function parseLang(raw) {
   return null;
 }
 
+// 默认简体中文，不按浏览器语言猜。Mac 应用传进来的界面语言优先；在线示例还认网址里的 ?lang。
 function detectUiLang() {
   const injected = parseLang(window.__hearlateUiLang);
   if (injected) return injected;
   if (!demo) return 'zh';
-  const query = parseLang(new URLSearchParams(location.search).get('lang'));
-  if (query) return query;
-  const browserLangs =
-    Array.isArray(navigator.languages) && navigator.languages.length
-      ? navigator.languages
-      : [navigator.language || ''];
-  for (const candidate of browserLangs) {
-    const matched = parseLang(candidate);
-    if (matched) return matched;
-  }
-  return 'en';
+  return parseLang(new URLSearchParams(location.search).get('lang')) || 'zh';
 }
 
 const defaultSourceLang = (ui) => (ui === 'en' ? 'es' : 'en');

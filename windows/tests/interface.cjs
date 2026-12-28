@@ -30,7 +30,8 @@ const { chromium } = require('playwright-core'),
           }
           if (cmd === 'demo') window.demoOpened = true;
           if (cmd === 'saveKeys') {
-            authorised = !!(opt.x && opt.d);
+            if (opt.paste) return { error: '剪贴板中没有可识别的 xAI 密钥，请手动粘贴。' };
+            authorised = opt.x === 'sample' && opt.provider === 'xai' && !opt.d;
             return { ok: authorised };
           }
           if (cmd === 'begin' || cmd === 'end') return { ok: true };
@@ -54,16 +55,17 @@ const { chromium } = require('playwright-core'),
     await p.click('#demo');
     assert.ok(await p.evaluate(() => window.demoOpened));
     await p.click('#saveKeys');
-    assert.match(await p.textContent('#message'), /请填写/);
+    assert.match(await p.textContent('#message'), /剪贴板/);
     await p.click('#siteX');
-    await p.click('#siteD');
-    assert.deepEqual(await p.evaluate(() => window.sites), ['x', 'd']);
+    assert.equal(await p.isVisible('#dKey'), false);
+    assert.deepEqual(await p.evaluate(() => window.sites), ['x']);
     await p.fill('#xKey', 'sample');
-    await p.fill('#dKey', 'demo');
+    assert.equal(await p.textContent('#saveKeys'), '验证并保存');
     await p.click('#saveKeys');
     assert.equal(await p.inputValue('#xKey'), '');
     assert.equal(await p.inputValue('#dKey'), '');
     await p.locator('#start').waitFor();
+    assert.equal(await p.textContent('#route'), '音频和文字发往 xAI。');
     await p.fill('#terms', 'Oceano, Blue Bay');
     await p.click('#saveTerms');
     await p.fill('#profileName', '青湾');
@@ -100,6 +102,7 @@ const { chromium } = require('playwright-core'),
     assert.equal(await p.locator('#log div').count(), 2);
     await p.click('#end');
     await p.locator('#start').waitFor();
+    assert.equal(await p.textContent('#route'), '音频和文字发往 xAI。');
     console.log('PASS renderer with synthetic streams, audio worklet, history, stop');
   } finally {
     await b.close();

@@ -434,7 +434,7 @@ ADAPTERS = {
 }
 
 
-def transcribe(cfg, audio, language, timeout=120, retries=1, stage="final"):
+def transcribe(cfg, audio, language, timeout=120, retries=1, stage="final", *, key=None):
     """把一段 16kHz 单声道音频（float32）交给配置里选的那一家。"""
     endpoint = providers.speech(cfg, stage)
     if endpoint.api not in ADAPTERS:
@@ -445,7 +445,7 @@ def transcribe(cfg, audio, language, timeout=120, retries=1, stage="final"):
         raise cloud.PermanentError(
             t("请先填写 {0} 的服务地址和模型", i18n.provider_name(endpoint.name)), user_facing=True
         )
-    else:
+    elif key is None:
         key = cloud.read_key(endpoint)
     adapter = ADAPTERS[endpoint.api]
 

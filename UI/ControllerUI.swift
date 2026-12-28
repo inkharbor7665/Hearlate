@@ -94,7 +94,8 @@ extension Controller {
         if mainWindow == nil {
             let actions = MainActions(begin: { [weak self] in self?.begin() }, stop: { [weak self] in self?.stopMeeting() },
                                       retry: { [weak self] in self?.retryUnfinished() }, settings: { [weak self] in self?.settings.show(pane: .services) },
-                                      addPush: { [weak self] in self?.settings.show(pane: .push) })
+                                      addPush: { [weak self] in self?.settings.show(pane: .push) },
+                                      chooseLanguage: { [weak self] in self?.chooseFirstLanguage($0) })
             mainWindow = AppWindow(title: "Hearlate", size: NSSize(width: 1040, height: 700), minimum: NSSize(width: 780, height: 500), autosave: "HearlateMain",
                                    content: MainView(library: library, live: live, start: start, transcript: transcript, actions: actions))
             mainWindow?.onClose = { [weak self] in self?.library.detail?.player.pause() }
@@ -151,10 +152,16 @@ extension Controller {
 
     func watchForMeetings() {
         detector.onChange = { [weak self] in self?.meetingSeen($0) }
+        start.showRoute = { [weak self] route in
+            self?.settings.show(pane: .services)
+            self?.settings.model.chooseRoute(route)
+        }
         settings.model.onChange = { [weak self] key in
+            if ["credentials", "service_route", "free_translator", "target_language"].contains(key) { self?.start.refresh() }
             if key == "detect_meetings" { self?.switchDetector() }
             if key == "push" { self?.library.refreshPush() }
             if key == "audio" { self?.library.audioDropped() }
+            if key == "ui_language" || key == "target_language" { self?.endLanguagePrompt() }   // 在设置里选过，就不用再问
             if key == "ui_language" { self?.applyLanguageChange() }
             if key == "check_updates" { Updates.shared.start() }
         }
@@ -175,6 +182,20 @@ extension Controller {
         if recording { stopMeeting(); return }
         start.refresh()
         if start.ready { begin() } else { showStart() }
+    }
+
+    /// 第一次打开时在主窗口选了语言：界面和译文一起换。空着是关掉入口，保持简体中文。
+    func chooseFirstLanguage(_ language: UILanguage?) {
+        endLanguagePrompt()
+        guard let language else { return }
+        settings.model.set("target_language", language.targetLanguage)
+        settings.model.set("ui_language", language.rawValue)
+    }
+
+    private func endLanguagePrompt() {
+        guard AppLanguage.shared.askLanguage else { return }
+        AppLanguage.shared.askLanguage = false
+        Config.set("choose_language", false)
     }
 
     /// 切换界面语言后立刻更新菜单、窗口标题和缓存文案。
@@ -310,8 +331,11 @@ extension Controller {
             notice = .init(text: text, language: true)
         }
         else if seconds >= 20, !heard { notice = .init(text: room ? L("还没收到麦克风的声音。请检查麦克风有没有选对、是不是静音了") : L("还没收到电脑里的声音。请确认会议软件在出声，并允许 Hearlate 录制系统音频")) }
+        else if let text = (translator as? CheckedTranslator)?.problem { notice = .init(text: text, settings: true) }
         else if translator == nil, !Services.sameLanguage(language, Config.load().string("target_language")) {
-            notice = .init(text: L("没有翻译密钥，只显示原文"), settings: true)
+            let config = Config.load()
+            let why = FreeRoute.on(config) ? FreeTranslator.chosen(config).problem(language: language, target: config.string("target_language")) : nil
+            notice = .init(text: why ?? L("没有翻译密钥，只显示原文"), settings: true)
         }
         if live.notice != notice { live.notice = notice }
     }
@@ -323,7 +347,11 @@ extension Controller {
         var rows: [LiveState.Row] = []
         for i in finals.indices.suffix(max(4, finals.count - nextCommit + 2)).suffix(8) {
             let line = finals[i]
-            func row(_ text: String, _ kind: LiveState.Row.Kind) { rows.append(.init(id: i, text: text, kind: kind)) }
+            func row(_ text: String, _ kind: LiveState.Row.Kind) {
+                var made = LiveState.Row(id: i, text: text, kind: kind)
+                if kind == .done, translated, !line.check.isEmpty { (made.check, made.source) = (line.check, line.source) }
+                rows.append(made)
+            }
             let ready = i < nextCommit ? line.zh ?? "" : pendingResults[i] ?? ""
             if !translated { row(line.source, .done) }
             else if !ready.isEmpty { row(ready, .done) }
@@ -334,8 +362,9 @@ extension Controller {
         }
         if !partialText.isEmpty {
             // 编号接着往下排，这句定稿后还是同一行，不会闪
-            rows.append(.init(id: finals.count, text: translated ? partialZh : partialText,
-                              kind: translated && partialZh.isEmpty ? .waiting : .draft))
+            let drafts = translated && translator?.translatesDrafts != false   // 不翻半句的服务，先显示原文
+            rows.append(.init(id: finals.count, text: drafts ? partialZh : partialText,
+                              kind: drafts && partialZh.isEmpty ? .waiting : .draft))
         }
         if live.rows != rows { live.rows = rows }
         let source = partialText.isEmpty ? finals.last?.source ?? "" : partialText

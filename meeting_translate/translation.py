@@ -4,7 +4,7 @@ import concurrent.futures
 import json
 import threading
 
-from . import cloud, notes, providers, quality, templates
+from . import apple, cloud, i18n, machine, notes, privacy, providers, quality, templates
 from .config import describe
 from .config import report as log
 from .i18n import t
@@ -53,18 +53,29 @@ def line_key(p):
 
 def translate_all(cfg, paras, status, known=None, save=None):
     """known 是上次已经翻好的 {line_key: 译文}。每翻好一批就调一次 save，中途断了也不用从头再来。"""
+    for p in paras:
+        p.pop("untranslatable", None)
     if providers.same_language(cfg.get("language"), cfg.get("target_language", "zh-Hans")):
         for p in paras:
             p["zh"] = p["text"]
+            p.pop("mt", None)
         return
     known = dict(known or {})
+    engine = providers.free_translator(cfg)  # 别的路线是空的
     for p in paras:
         if p.get("unclear"):
             p["zh"] = p["text"]
         elif known.get(line_key(p)):
+            if engine and not p.get("zh"):  # 上次没整理完时机器翻好的
+                p["mt"] = engine
             p["zh"] = known[line_key(p)]
     clear = [p for p in paras if not p.get("unclear")]
     todo = [i for i, p in enumerate(clear) if not p.get("zh")]
+    if engine:
+        translate_free(cfg, engine, clear, todo, status, known, save)
+        return
+    for i in todo:
+        clear[i].pop("mt", None)
     groups = [todo[i : i + BATCH] for i in range(0, len(todo), BATCH)]
     offline, done = threading.Event(), 0
 
@@ -89,6 +100,62 @@ def translate_all(cfg, paras, status, known=None, save=None):
             if save:
                 save(known)
             status.set("running", t("翻译 {0}%", int(done / len(groups) * 100)))
+    if any(p.get("translation_failed") for p in clear):
+        raise RuntimeError(t("有未完成的译文"))
+
+
+def translate_free(cfg, engine, clear, todo, status, known, save):
+    """免费路线：用用户选的那一种机器翻译，一批一批地翻，中途断了下次接着来。
+
+    不支持的语言只留原文，不算没翻完：再试多少次都一样。
+    """
+    source = cfg.get("language") or "auto"
+    target = cfg.get("target_language", "zh-Hans")
+    groups = [todo[i : i + BATCH] for i in range(0, len(todo), BATCH)]
+    missing = []  # 缺语言包的原文语言
+    status.set("running", t("翻译 {0}%", 0))
+    for done, group in enumerate(groups, 1):
+        try:
+            results = machine.translate(cfg, [clear[i]["text"] for i in group])
+        except apple.NotReady:
+            raise
+        except cloud.PermanentError as exc:  # 模型没装、起不来：要用户去处理
+            if exc.user_facing:
+                raise apple.NotReady(str(exc)) from exc
+            raise
+        except Exception as exc:  # 连不上、被限流：后面的不再试，重新整理时接着翻
+            log(f"translate {engine} failed: {describe(exc)}")
+            for rest in groups[done - 1 :]:
+                for i in rest:
+                    clear[i]["zh"], clear[i]["translation_failed"] = FAILED, True
+            break
+        for i, item in zip(group, results, strict=True):
+            p, text = clear[i], str(item.get("text") or "").strip()
+            p.pop("translation_failed", None)
+            p.pop("mt", None)
+            if text:
+                p["zh"] = known[line_key(p)] = text
+                p["mt"] = engine
+            elif item.get("error") == "unsupported":
+                p["zh"] = p["text"]
+                p["untranslatable"] = True
+            else:
+                p["zh"] = FAILED
+                p["translation_failed"] = True
+                if item.get("error") == "not_installed":
+                    missing.append(item.get("source", source))
+        if save:
+            save(known)
+        status.set("running", t("翻译 {0}%", int(done / len(groups) * 100)))
+    if missing:
+        names = [i18n.language_name(code) for code in dict.fromkeys(missing)]
+        raise apple.NotReady(
+            t(
+                "还没下载{0}到{1}的翻译语言包，请在菜单「设置」里下载，再重新整理",
+                i18n.join_list(names),
+                i18n.language_name(target),
+            )
+        )
     if any(p.get("translation_failed") for p in clear):
         raise RuntimeError(t("有未完成的译文"))
 
@@ -201,7 +268,9 @@ def split_lines(lines, limit):
     return ["\n".join(p) for p in parts]
 
 
-def summarize(cfg, meta, paras, duration):
+def summary_request(cfg, meta, paras, duration):
+    """写纪要要给模型看的东西：要求（按用户选的模板）、会议信息、带时间的逐字记录和笔记。
+    返回 (填进提示词的内容, 系统提示词, 开头几行, 记录的各行)。"""
     template = templates.pick(cfg.get("summary_template", "general"))
     fill = {
         "context": cfg.get("meeting_context", "")
@@ -223,16 +292,32 @@ def summarize(cfg, meta, paras, duration):
         f"会议名称：{meta.get('name') or '（没填）'}\n日期：{meta.get('date_text')}\n"
         f"时长：{fmt_time(duration)}\n"
     )
-    limit = LOCAL_CHARS if is_local(cfg, "summary") else CLOUD_CHARS
-    parts = split_lines(
-        transcript_lines(
-            paras,
-            jotted,
-            meta.get("language", cfg.get("language", "")),
-            meta.get("target_language", cfg.get("target_language", "")),
-        ),
-        limit,
+    lines = transcript_lines(
+        paras,
+        jotted,
+        meta.get("language", cfg.get("language", "")),
+        meta.get("target_language", cfg.get("target_language", "")),
     )
+    return fill, prompt, head, lines
+
+
+def clipboard_text(cfg, meta, paras, duration):
+    """复制给用户自己的 AI 写纪要用的文字。设置了遮住号码时照样遮，复制出去就换不回来了。"""
+    _, prompt, head, lines = summary_request(cfg, meta, paras, duration)
+    if any(p.get("mt") for p in paras):
+        prompt += "\n译文是机器自动翻译的，常有错。金额、折扣、付款条件一律以原文为准，对不上的写明。"
+    intro = t(
+        "请按下面的要求，用{0}写这场会议的纪要。",
+        i18n.language_name(cfg.get("target_language", "zh-Hans")),
+    )
+    text = f"{intro}\n\n{prompt.strip()}\n\n{head}\n逐字记录：\n" + "\n".join(lines) + "\n"
+    return privacy.Mask().hide(text) if cfg.get("hide_numbers") else text
+
+
+def summarize(cfg, meta, paras, duration):
+    fill, prompt, head, lines = summary_request(cfg, meta, paras, duration)
+    limit = LOCAL_CHARS if is_local(cfg, "summary") else CLOUD_CHARS
+    parts = split_lines(lines, limit)
     if len(parts) > 1:
         log(f"summary in {len(parts)} parts")
         ask = PART_PROMPT.format(**fill)

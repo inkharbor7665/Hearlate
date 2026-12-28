@@ -18,7 +18,7 @@ const storage = {
     return supplied;
   },
 };
-try {
+async function run() {
   const store = createStore(file, storage);
   const values = { x: 'sample', d: 'demo' };
   assert.throws(() => store.read());
@@ -30,10 +30,17 @@ try {
   assert.deepEqual(JSON.parse(supplied), values);
   assert.ok(store.save({ x: '', d: 'invalid' }).error);
   assert.deepEqual(store.read(), values);
+  const standard = { x: 'sample', provider: 'xai' };
+  assert.ok((await store.connect(standard, async () => ({ error: 'failed' }))).error);
+  assert.deepEqual(store.read(), values);
+  assert.ok((await store.connect(standard, async () => ({ ok: true }))).ok);
+  assert.deepEqual(store.read(), standard);
+  assert.ok(store.save({ x: 'broken' }).error);
+  assert.ok(store.save({ ...standard, d: 'ambiguous' }).error);
+  assert.deepEqual(store.read(), standard);
   assert.ok(store.forget().ok);
   assert.throws(() => store.read());
   assert.deepEqual(fs.readdirSync(root), []);
   console.log('PASS credential storage, unavailable encryption, invalid replacement, removal');
-} finally {
-  fs.rmSync(root, { recursive: true, force: true });
 }
+run().finally(() => fs.rmSync(root, { recursive: true, force: true }));

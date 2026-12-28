@@ -37,6 +37,8 @@ final class LiveState {
         let id: Int
         var text: String
         var kind: Kind
+        var check = ""             // 要对照原文核对的地方
+        var source = ""            // 要核对时，原文摆在译文旁边
     }
 
     struct Action: Identifiable {

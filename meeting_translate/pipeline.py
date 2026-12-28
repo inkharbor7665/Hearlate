@@ -1,5 +1,6 @@
 """组织单场会议。每次运行独立加锁，出错时保留可恢复的录音。"""
 
+import contextlib
 import datetime as dt
 import fcntl
 import json
@@ -7,7 +8,20 @@ import os
 import time
 from pathlib import Path
 
-from . import archive, cloud, config, fixes, i18n, notes, providers, quality, transcription, translation
+from . import (
+    apple,
+    archive,
+    cloud,
+    config,
+    fixes,
+    i18n,
+    notes,
+    providers,
+    quality,
+    records,
+    transcription,
+    translation,
+)
 from .audio import SR, wav_samples
 from .config import report as log
 from .i18n import t
@@ -96,7 +110,7 @@ def transcribe(cfg, meta, directory, status):
     alone = {"import": "对方"}.get(meta.get("source")) or ("现场" if room and not theirs else "")
     for p in paras if alone else ():
         p["speaker"] = p["speaker"].replace(alone, "发言人")
-    speech, final, summary = providers.speech(cfg), providers.chat(cfg), providers.chat(cfg, "summary")
+    speech = providers.speech(cfg)
     speech_name = i18n.provider_name(speech.name)
     engines = {
         "cloud": t("{0}（{1}）", speech_name, speech.model) if speech.model else speech_name,
@@ -105,9 +119,16 @@ def transcribe(cfg, meta, directory, status):
     }
     used = [key for key in engines if key in state.engines]
     asr_names = i18n.join_list([engines[key] for key in used]) or "—"
-    asr = asr_names if (used and used[-1] == "system") else t("{0} 识别", asr_names)
+    # 「Mac 自带识别」这个名字里已经有「识别」了
+    named = used and (used[-1] == "system" or (used == ["cloud"] and speech.api == "system"))
+    asr = asr_names if named else t("{0} 识别", asr_names)
     meta["note"] = state.warning()
-    meta["engine_note"] = t("{0}，{1} 翻译，{2} 生成纪要", asr, final.model, summary.model)
+    if providers.free_route(cfg):
+        translator = providers.TRANSLATORS[providers.free_translator(cfg)]["name"]
+        meta["engine_note"] = t("{0}，{1}", asr, i18n.provider_name(translator))
+    else:
+        final, summary = providers.chat(cfg), providers.chat(cfg, "summary")
+        meta["engine_note"] = t("{0}，{1} 翻译，{2} 生成纪要", asr, final.model, summary.model)
     log(f"{len(theirs)} + {len(mine)} segments -> {len(paras)} paragraphs, {duration:.0f}s")
     return paras, duration
 
@@ -117,6 +138,8 @@ class Translated:
 
     def __init__(self, cfg, directory):
         self.file, self.target = directory / "translated.json", cfg["target_language"]
+        if engine := providers.free_translator(cfg):  # 机器翻的分开记，换一种或换路线后不混用
+            self.target += "@" + engine
         try:
             data = json.loads(self.file.read_text(encoding="utf-8"))
             self.known = data["lines"] if data["target"] == self.target else {}
@@ -131,16 +154,22 @@ class Translated:
 
 
 def prepare_text(cfg, meta, paras, duration, status, transcript):
-    problems = []
+    problems, reason = [], ""
     done = Translated(cfg, transcript.parent)
     try:
         translation.translate_all(cfg, paras, status, done.known, done.save)
     except Exception as exc:
         log(f"translate failed: {config.describe(exc)}")
         problems.append("翻译")
+        reason = str(exc) if isinstance(exc, apple.NotReady) else ""
     config.atomic_json(transcript, paras)
 
     summary = ""
+    if providers.free_route(cfg):  # 免费路线不写纪要，没有纪要是正常的
+        if count := sum(bool(p.get("untranslatable")) for p in paras):
+            note = t("有 {0} 段的语言 Apple 翻译不支持，只保留原文", count)
+            meta["note"] = "；".join(filter(None, [meta.get("note", ""), note]))
+        return summary, problems, reason
     status.set("running", t("写会议纪要"))
     try:
         stamps = {fmt_time(p["start"]) for p in paras}
@@ -150,7 +179,7 @@ def prepare_text(cfg, meta, paras, duration, status, transcript):
     except Exception as exc:
         log(f"summary failed: {config.describe(exc)}")
         problems.append("纪要")
-    return summary, problems
+    return summary, problems, reason
 
 
 def _problem_text(problems):
@@ -180,7 +209,11 @@ def organize(directory, listen=None):
         status.set("failed", t("整场都没听清，录音已保留，联网后可以重新整理"))
         return 1
 
-    summary, problems = prepare_text(cfg, meta, paras, duration, status, transcript)
+    summary, problems, reason = prepare_text(cfg, meta, paras, duration, status, transcript)
+    if providers.free_route(cfg) and status.folder:
+        # 以前用别的路线整理过、已经有纪要的，重新整理时留着
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            summary = records.load(status.folder)["summary"]
     if problems and meta.get("redo"):  # 原来那份是完整的，不拿半成品去换
         status.set("failed", t("{0}未完成", _problem_text(problems)))
         return 1
@@ -194,7 +227,8 @@ def organize(directory, listen=None):
         cfg, meta, paras, summary, directory, started, duration, status, partial=bool(problems)
     )
     if problems:
-        status.set("failed", t("{0}未完成，全文和录音已存好，可重新整理", _problem_text(problems)))
+        message = t("{0}未完成，全文和录音已存好，可重新整理", _problem_text(problems))
+        status.set("failed", t("{0}。{1}", reason, message) if reason else message)
         return 1
 
     status.set("done", t("整理完成"))

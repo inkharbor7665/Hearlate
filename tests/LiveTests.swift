@@ -28,6 +28,11 @@ final class FakeTranslator: Translating {
     }
 }
 
+private extension SettingsModel {
+    /// 配置是在模型外面改的，读一遍再看。
+    func reloaded() -> SettingsModel { reload(); return self }
+}
+
 @main struct Tests {
     @MainActor static func main() async throws {
         _ = NSApplication.shared
@@ -52,8 +57,9 @@ final class FakeTranslator: Translating {
         precondition(Config.set("python", "custom runtime/bin/python"))
         precondition(Paths.python == Paths.appSupport + "/custom runtime/bin/python")
         precondition(!Paths.localReady)
-        try settingsTests()
+        try await settingsTests()
         precondition(Config.set("python", ""))
+        try ownKeysTests()
         precondition(Config.set("customer_glossaries", ["Demo": "Project, demo"]))
         let words = Glossary(Config.load()).resolve("demo 周会", choice:nil,extra:"测试，Demo")
         precondition(words == ["测试", "Demo", "Project"])
@@ -324,7 +330,7 @@ final class FakeTranslator: Translating {
     }
 
     /// 用 tests/run.sh 建的临时钥匙串，不碰个人钥匙串。
-    @MainActor static func settingsTests() throws {
+    @MainActor static func settingsTests() async throws {
         guard Paths.env("MEETING_KEYCHAIN") != nil else { fatalError("需要临时钥匙串") }
         let service = "hearlate-test"
         precondition(!Keychain.has(service:service) && Keychain.read(service:service) == nil)
@@ -364,6 +370,31 @@ final class FakeTranslator: Translating {
         precondition(Keychain.save("sk-test", service:Services.chat(Config.load(), role:.live)!.keyService))
         precondition(Services.canTranslate(Config.load()))
         Keychain.remove(service:Services.chat(Config.load(), role:.live)!.keyService)
+
+        model.chooseChat("xai")
+        precondition(Services.standard(model.config))
+        let endpoint = model.speech!
+        precondition(endpoint.keyService == model.chat?.keyService)
+        var edited = model.config
+        edited.raw["chat_base_url"] = "https://example.invalid"
+        precondition(!Services.standard(edited))
+        precondition(Keychain.save("previous", service: endpoint.keyService))
+        model.typed[endpoint.keyService] = "candidate"
+        model.verifyStandard = { _, key in
+            precondition(key == "candidate")
+            throw BackendError(message: "offline")
+        }
+        model.saveAndCheck(endpoint, kind: "standard")
+        await model.checking?.value
+        precondition(Keychain.read(service: endpoint.keyService) == "previous")
+        precondition(model.checks["standardxai"] == .bad("offline"))
+        model.verifyStandard = { _, _ in "ok" }
+        model.saveAndCheck(endpoint, kind: "standard")
+        await model.checking?.value
+        precondition(Keychain.read(service: endpoint.keyService) == "candidate")
+        precondition(model.typed[endpoint.keyService] == nil && Services.canTranslate(Config.load()))
+        model.removeKey(endpoint, kind: "standard")
+        model.chooseChat("deepseek")
 
         model.newWrong = " 华东昌 "
         model.newRight = "华东仓"
@@ -406,6 +437,94 @@ final class FakeTranslator: Translating {
     }
 
     /// 不开窗口也能查的界面逻辑。
+    /// 服务路线和「自带 API」页面：老配置不变、同一家只填一次密钥、没有默认模型的要选模型。
+    @MainActor static func ownKeysTests() throws {
+        let url = URL(fileURLWithPath: Paths.config)
+        let before = try Data(contentsOf: url)
+        defer { try! before.write(to: url) }
+        func write(_ json: String) throws { try Data(json.utf8).write(to: url) }
+
+        // 升级前的配置：没有 service_route，改过地址、模型、密钥服务名和备用服务商
+        let old = """
+        {"live_asr":"openai","final_asr":"openai","stt_model":"my-stt","stt_live_model":"my-live-stt",
+         "chat_provider":"openai","chat_base_url":"https://proxy.example/v1","chat_key_service":"my-own-key",
+         "live_model":"a","final_model":"b","summary_model":"c","fallback_provider":"groq","fallback_model":"spare"}
+        """
+        try write(old)
+        var config = Config.load()
+        precondition(config.valid && ServiceRoute.written(config) == .ownKeys)
+        let model = SettingsModel()
+        model.reload()
+        model.chooseChat("openai")          // 选回原来那一家，什么都不能丢
+        model.chooseSpeech("openai")
+        let untouched = try Data(contentsOf: url)
+        precondition(untouched == Data(old.utf8), "打开设置页不能改老配置")
+        precondition(model.route == .ownKeys && model.advanced == ["speech", "chat"] && model.pinned == ["chat"])
+        let chat = Services.chat(config, role: .summary)!
+        precondition(chat.baseURL == "https://proxy.example/v1" && chat.keyService == "my-own-key" && chat.model == "c")
+        precondition(Services.speech(config, stage: .live)!.model == "my-live-stt" && Services.speech(config, stage: .final)!.model == "my-stt")
+        precondition(LiveSources.fallback(config)?.model == "spare")
+        precondition(!model.sharesKey(model.chat!))        // 翻译用的是另一个密钥服务名
+
+        // 免费时不读云端服务，切回来后地址、模型和备用服务都保留。
+        precondition(Config.set("service_route", "free") && model.reloaded().route == .free)
+        precondition(model.chat == nil && model.speech?.id == "system" && !Services.standard(model.config))
+        precondition(!SettingsWindow.canRecognize(model.config, system: false))
+        precondition(LiveSources.fallback(model.config) == nil)
+        model.chooseRoute(.ownKeys)
+        precondition(model.chat?.baseURL == chat.baseURL && model.chat?.keyService == chat.keyService)
+        precondition(model.speech?.model == "my-live-stt" && LiveSources.fallback(model.config)?.model == "spare")
+        precondition(Config.set("service_route", "") && !Config.set("service_route", "vip"))
+        try write("{\"service_route\":\"vip\"}")
+        precondition(!Config.load().valid)
+
+        // 识别和翻译同一家：密钥只填一次
+        try write("{}")
+        model.reload()
+        precondition(model.advanced.isEmpty && model.pinned.isEmpty && !model.splitModels)     // 新用户：什么都收着
+        precondition(!model.sharesKey(model.chat!))         // 默认两家不同
+        model.chooseSpeech("openai")
+        model.chooseChat("openai")
+        precondition(model.sharesKey(model.chat!) && model.speech!.keyService == model.chat!.keyService)
+        model.typed[model.speech!.keyService] = "sk-test"
+        precondition(Keychain.save("sk-test", service: model.speech!.keyService))
+        model.refreshKeys()
+        precondition(model.saved.contains(model.chat!.keyService) && Services.canSummarize(Config.load()))
+        model.checks = ["speechopenai": .good("ok"), "chatopenai": .good("ok")]
+        model.removeKey(model.speech!, kind: "speech")
+        precondition(model.checks["speechopenai"] == SettingsModel.Check.none && model.checks["chatopenai"] == SettingsModel.Check.none)
+        model.typed = [:]
+        model.chooseSpeech("system")
+        precondition(!model.sharesKey(model.chat!))         // 本机识别不要密钥，翻译那里照常填
+
+        // 会后识别另外选了一家时，也算得上共用
+        precondition(Config.set("final_asr", "openai"))
+        model.reload()
+        precondition(model.finalSpeech?.id == "openai" && model.sharesKey(model.chat!))
+
+        // 没有默认模型：填一个就翻译和纪要都用它；以前分开填的照样分开显示
+        model.chooseChat("ollama")
+        precondition(!model.splitModels && !Services.canSummarize(Config.load()))
+        for key in SettingsModel.chatModelKeys { model.set(key, "qwen") }
+        precondition(Services.canSummarize(Config.load()))
+        precondition(Config.set("summary_model", ""))
+        model.reload()
+        precondition(model.splitModels && Services.canTranslate(Config.load()) && !Services.canSummarize(Config.load()))
+        model.saveAndCheck(model.chat!, kind: "chat")      // 缺纪要模型，不算测试通过
+        precondition(model.checks["chatollama"] == .bad("请先选一个模型"))
+
+        // 自定义识别只填一个模型，实时识别跟着用
+        try write("{\"live_asr\":\"custom\",\"final_asr\":\"custom\",\"stt_model\":\"m\",\"stt_base_url\":\"https://speech.example/v1\"}")
+        config = Config.load()
+        precondition(Services.speech(config, stage: .live)!.model == "m")
+        // 测试时带的地址只属于实际在用它的那一家，别家的密钥不能发过去
+        precondition(Config.set("final_asr", "openai"))
+        model.reload()
+        precondition(model.addressArgument(model.speech!, kind: "speech") == ["--base-url=https://speech.example/v1"])
+        precondition(model.addressArgument(model.finalSpeech!, kind: "speech").isEmpty)
+        print("PASS service route, upgraded config untouched, shared key entered once")
+    }
+
     @MainActor static func interfaceTests() throws {
         func marked(_ text:String) -> [String] { Highlights.ranges(text).map { (text as NSString).substring(with:$0) } }
         precondition(marked("R$ 12,50/吨 10%") == ["R$ 12,50", "10%"])
@@ -464,11 +583,11 @@ final class FakeTranslator: Translating {
         var routes = Config.load()
         for (key, value) in ["chat_provider": "lmstudio", "chat_base_url": "", "live_model": "示例模型", "fallback_provider": "", "fallback_model": ""] { routes.raw[key] = value }
         let named = { (id: String) in Services.chatProviders.first { $0.id == id }!.name }
-        precondition(Services.privacy(routes).contains("文字会发给 \(named("lmstudio")) 翻译。"), Services.privacy(routes))
+        precondition(Services.privacy(routes).contains("文字会发给 \(named("lmstudio")) 翻译和写纪要。"), Services.privacy(routes))
         routes.raw["fallback_provider"] = "ollama"
         precondition(!Services.privacy(routes).contains(named("ollama")))
         routes.raw["fallback_model"] = "示例模型"
-        precondition(Services.privacy(routes).contains("文字会发给 \(named("lmstudio")) 翻译，它出错时改发给 \(named("ollama"))。"), Services.privacy(routes))
+        precondition(Services.privacy(routes).contains("文字会发给 \(named("lmstudio")) 翻译和写纪要，它出错时改发给 \(named("ollama"))。"), Services.privacy(routes))
         // 「遮住号码」默认关，开关写进配置，实时翻译和会后整理读的是同一项
         var mixed = Config()
         mixed.raw["live_asr"] = "system"
@@ -900,29 +1019,73 @@ final class FakeTranslator: Translating {
         precondition(Config.load().valid)
         try savedConfig.write(to: configURL)
 
-        // 5. 首次启动写默认译文语言（四种语言）+ 老用户不动
+        // 5. 全新安装默认简体中文；老用户的界面语言和译文语言一个字不动
         let firstRoot = Paths.appSupport + "/first-launch-tests"
-        for (lang, expectedTarget): (UILanguage, String) in [(.en, "en"), (.es, "es"), (.ptBR, "pt"), (.zhHans, "zh-Hans")] {
-            let dir = firstRoot + "/new-\(lang.rawValue)"
-            precondition(Config.initTargetLanguageIfFirstLaunch(in: dir, language: lang))
-            let written = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: dir + "/config.json"))) as! [String: Any]
-            precondition(written["target_language"] as? String == expectedTarget, "\(lang.rawValue) -> \(written)")
-            // 再跑一次不动
-            precondition(!Config.initTargetLanguageIfFirstLaunch(in: dir, language: .en))
+        /// 系统语言是英语时，这个目录里的数据会让界面是什么语言。
+        func shown(_ dir: String, system: String = "en-US") -> UILanguage {
+            UILanguage.resolve(setting: UILanguage.storedSetting(in: dir), env: nil, preferred: [system])
         }
-        // 已有 config.json（即使里面没写 target_language），不动
-        let existingCfgDir = firstRoot + "/has-config"
-        try fm.createDirectory(atPath: existingCfgDir, withIntermediateDirectories: true)
-        let existingBytes = Data("{\"language\":\"en\"}\n".utf8)
-        try existingBytes.write(to: URL(fileURLWithPath: existingCfgDir + "/config.json"))
-        precondition(!Config.initTargetLanguageIfFirstLaunch(in: existingCfgDir, language: .es))
-        let keptExisting = try Data(contentsOf: URL(fileURLWithPath: existingCfgDir + "/config.json"))
-        precondition(keptExisting == existingBytes)
-        // 没有 config.json 但已有会议存档，算老用户，不动
+        func saved(_ dir: String) throws -> [String: Any] {
+            try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: dir + "/config.json"))) as! [String: Any]
+        }
+        let fresh = firstRoot + "/new"
+        precondition(shown(fresh) == .zhHans, "全新安装还没写配置时也该是中文")
+        precondition(Config.initLanguagesIfFirstLaunch(in: fresh, supportsFree: true, legacyChat: false))
+        let written = try saved(fresh)
+        precondition(written["service_route"] as? String == "free" && written["chat_provider"] as? String == "xai")
+        let olderOS = firstRoot + "/older"
+        precondition(Config.initLanguagesIfFirstLaunch(in: olderOS, supportsFree: false, legacyChat: false))
+        let own = try saved(olderOS)
+        precondition(own["service_route"] as? String == "own_keys" && own["chat_provider"] as? String == "xai")
+        let legacy = firstRoot + "/legacy"
+        precondition(Config.initLanguagesIfFirstLaunch(in: legacy, supportsFree: true, legacyChat: true))
+        let preserved = try saved(legacy)
+        precondition(preserved["service_route"] == nil && preserved["chat_provider"] == nil)
+        precondition(written["ui_language"] as? String == "zh-Hans" && written["target_language"] as? String == "zh-Hans", "\(written)")
+        precondition(written["choose_language"] as? Bool == true)
+        precondition(shown(fresh) == .zhHans)
+        precondition(!Config.initLanguagesIfFirstLaunch(in: fresh))   // 再跑一次不动
+        // 有了第一场会议以后仍然是中文
+        try fm.createDirectory(atPath: fresh + "/Archives/新会议_20261228", withIntermediateDirectories: true)
+        precondition(shown(fresh) == .zhHans)
+
+        // 老用户：有 config.json，从没设过 ui_language，界面继续跟随系统，文件原样保留
+        for (name, json) in [("no-ui-language", "{\"language\":\"en\"}\n"), ("auto", "{\"ui_language\":\"auto\",\"target_language\":\"en\"}\n")] {
+            let dir = firstRoot + "/old-" + name
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try Data(json.utf8).write(to: URL(fileURLWithPath: dir + "/config.json"))
+            precondition(!Config.initLanguagesIfFirstLaunch(in: dir))
+            let kept = try Data(contentsOf: URL(fileURLWithPath: dir + "/config.json"))
+            precondition(kept == Data(json.utf8))
+            precondition(shown(dir) == .en && shown(dir, system: "es-MX") == .es && shown(dir, system: "pt-PT") == .ptBR, name)
+        }
+        // 老用户自己选过语言的，照旧
+        let chosen = firstRoot + "/old-chosen"
+        try fm.createDirectory(atPath: chosen, withIntermediateDirectories: true)
+        try Data("{\"ui_language\":\"es\",\"target_language\":\"pt\"}".utf8).write(to: URL(fileURLWithPath: chosen + "/config.json"))
+        precondition(!Config.initLanguagesIfFirstLaunch(in: chosen) && shown(chosen) == .es)
+        let keptTarget = try saved(chosen)["target_language"] as? String
+        precondition(keptTarget == "pt")
+        // 没有 config.json 但已有会议存档，也算老用户
         let existingArchDir = firstRoot + "/has-archive"
         try fm.createDirectory(atPath: existingArchDir + "/Archives/旧会议_20250101", withIntermediateDirectories: true)
-        precondition(!Config.initTargetLanguageIfFirstLaunch(in: existingArchDir, language: .en))
+        precondition(!Config.initLanguagesIfFirstLaunch(in: existingArchDir))
         precondition(!fm.fileExists(atPath: existingArchDir + "/config.json"))
+        precondition(shown(existingArchDir) == .en && shown(existingArchDir, system: "zh-Hans-CN") == .zhHans)
+        // 环境变量仍然优先于全新安装的默认值
+        precondition(UILanguage.resolve(setting: UILanguage.storedSetting(in: firstRoot + "/empty"), env: "es", preferred: ["en-US"]) == .es)
+
+        // 主窗口的语言入口：点了哪种语言，界面和译文一起换；直接关掉就保持中文。两种情况都不再出现
+        for (choice, ui, target): (UILanguage?, String, String) in [(.en, "en", "en"), (.ptBR, "pt-BR", "pt"), (nil, "zh-Hans", "zh-Hans")] {
+            try Data("{\"ui_language\":\"zh-Hans\",\"target_language\":\"zh-Hans\",\"choose_language\":true}".utf8).write(to: configURL)
+            AppLanguage.shared.askLanguage = true
+            Controller().chooseFirstLanguage(choice)
+            let after = Config.load()
+            precondition(!AppLanguage.shared.askLanguage && after.raw["choose_language"] as? Bool == false)
+            precondition(after.string("ui_language") == ui && after.string("target_language") == target, "\(after.raw)")
+        }
+        try savedConfig.write(to: configURL)
+        UILanguage.reloadFromConfig()
 
         // 6. 故障提醒在英文界面下照样弹出（不依赖中文字符串判断）
         let prevEnv = Paths.env("MEETING_UI_LANG")
@@ -987,6 +1150,6 @@ final class FakeTranslator: Translating {
         // 恢复原语言环境
         if let prevEnv { setenv("MEETING_UI_LANG", prevEnv, 1) } else { unsetenv("MEETING_UI_LANG") }
         precondition(L("设置") == "设置")
-        print("PASS localization tables (\(enKeys.count) keys), CJK check, auto matching, first-launch target_language, English trouble alert")
+        print("PASS localization tables (\(enKeys.count) keys), CJK check, auto matching, first-launch Chinese default, English trouble alert")
     }
 }

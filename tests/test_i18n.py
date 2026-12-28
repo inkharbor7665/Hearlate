@@ -94,6 +94,7 @@ PY_CJK_WHITELIST = {
         "\u3000时长 ",
     },
     "meeting_translate/i18n.py": {
+        "录制中",
         "〔时间待核实〕",
         "自动识别",
         "简体中文",
@@ -183,6 +184,10 @@ PY_CJK_WHITELIST = {
         "〔时间待核实〕",
         "时间待核实",
         " 〔时间待核实〕",
+        "付款条件待核实",
+        "折扣待核实",
+        "金额待核实",
+        r"美分|美元|美金|\bUSD\b|US\$|\bdollars?\b|d[óo]lar",
     },
     "meeting_translate/records.py": {
         "我",
@@ -267,6 +272,8 @@ PY_CJK_WHITELIST = {
         "__prompts__",  # 全部提示词常量、逐字记录喂给模型的格式、内部失败标记
     },
 }
+# 付款条件和折扣认可的说法直接从表里取；提醒语在下面的 used 里要求有译文
+PY_CJK_WHITELIST["meeting_translate/quality.py"] |= {accepted for _, _, accepted, _ in quality.TERMS}
 
 
 def _scan_py_strings(path: Path):
@@ -414,6 +421,9 @@ class TestI18nTablesAndScanner(unittest.TestCase):
                 "数字待核实",
                 "单位或币种待核实",
                 "数字对应项目待核实",
+                "付款条件待核实",
+                "折扣待核实",
+                "金额待核实",
                 "（听不清，请听录音）",
                 "（翻译失败）",
                 "待补：{0}",
@@ -464,6 +474,73 @@ class TestI18nTablesAndScanner(unittest.TestCase):
         # 缺键回退中文不崩溃，中文直接返回原文
         self.assertEqual(i18n.t("不存在的测试键 {0}", 3, lang="en"), "不存在的测试键 3")
         self.assertEqual(i18n.t("配置项 {0} 无效", "x", lang="zh-Hans"), "配置项 x 无效")
+
+    def test_new_install_is_chinese_and_old_users_keep_their_language(self):
+        """和 LiveTests.swift 第 5 组一一对应。系统语言固定成英语，看得出有没有跟随系统。"""
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, MEETING_UI_LANG="", MEETING_OUTPUT_DIR="", MEETING_LOG_DIR=""),
+            patch.object(i18n, "_system_languages", return_value=("en-US",)),
+        ):
+            root = Path(tmp)
+
+            def use(name, settings=None, archive=None):
+                home = root / name
+                home.mkdir()
+                if settings is not None:
+                    (home / "config.json").write_text(settings, encoding="utf-8")
+                if archive:
+                    (home / archive / "旧会议_20250101").mkdir(parents=True)
+                os.environ["MEETING_HOME"] = str(home)
+                return home
+
+            home = use("new")
+            self.assertEqual(i18n.language(), "zh-Hans")
+            config.init_first_run()
+            values = json.loads((home / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                values,
+                {
+                    "ui_language": "zh-Hans",
+                    "target_language": "zh-Hans",
+                    "choose_language": True,
+                    "chat_provider": "xai",
+                    "service_route": "own_keys",
+                },
+            )
+            self.assertEqual(config.load_config()["target_language"], "zh-Hans")
+            (home / "Archives" / "新会议_20261228").mkdir(parents=True)
+            self.assertEqual(i18n.language(), "zh-Hans")
+
+            old = {
+                "old-no-ui-language": '{"language":"en"}',
+                "old-auto": '{"ui_language":"auto","target_language":"en"}',
+            }
+            for name, text in old.items():
+                home = use(name, settings=text)
+                config.init_first_run()
+                self.assertEqual((home / "config.json").read_text(encoding="utf-8"), text)
+                self.assertEqual(i18n.language(), "en", name)
+
+            use("old-chosen", settings='{"ui_language":"es","target_language":"pt"}')
+            config.init_first_run()
+            self.assertEqual(i18n.language(), "es")
+            self.assertEqual(config.load_config()["target_language"], "pt")
+
+            for folder in ("Archives", "录制中"):
+                home = use(f"old-{folder}", archive=folder)
+                config.init_first_run()
+                self.assertFalse((home / "config.json").exists())
+                self.assertEqual(i18n.language(), "en", folder)
+
+            home = use("custom-output")
+            (root / "elsewhere" / "旧会议").mkdir(parents=True)
+            with patch.dict(os.environ, MEETING_OUTPUT_DIR=str(root / "elsewhere")):
+                self.assertEqual(i18n.language(), "en")
+
+            use("env")
+            with patch.dict(os.environ, MEETING_UI_LANG="es"):
+                self.assertEqual(i18n.language(), "es")
 
     def test_config_tolerates_empty_or_invalid_ui_language(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, MEETING_HOME=tmp):

@@ -29,6 +29,7 @@ import SwiftUI
         try? "#!/bin/sh\necho '{\"languages\":{\"zh\":\"installed\",\"en\":\"installed\",\"pt\":\"supported\",\"es\":\"supported\",\"ja\":\"supported\"}}'\n".write(toFile: tool, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool)
         setenv("MEETING_SPEECH_TOOL", tool, 1)
+        setenv("MEETING_TRANSLATE_TOOL", tool, 1)
         Task { @MainActor in
             // 第二个参数只画一组，几组可以同时跑
             let part = CommandLine.arguments.dropFirst(2).first
@@ -163,19 +164,34 @@ import SwiftUI
     @MainActor static func windows(_ suffix: String, _ name: NSAppearance.Name) async {
         NSApp.appearance = NSAppearance(named: name)
         Config.set("skipped_update", "")
+        unsetenv("XAI_API_KEY")
+        Config.set("chat_provider", "xai")
         Updates.shared = Updates(current: "1.4.0") { Data(#"{"tag_name":"v1.5.0","assets":[{"name":"Hearlate-1.5.0-macOS-arm64.dmg"}]}"#.utf8) }
         let library = LibraryModel(), live = LiveState(), start = StartModel(), transcript = TranscriptModel()
+        start.showRoute = { _ in }
         let small = StartPreview.window(start)
         await save(small, "开会小窗_还没配置" + suffix)
         small.orderOut(nil)
         // 平时用的人都配好了服务。这时说明文字最长，最能看出排版问题
         setenv("XAI_API_KEY", "preview", 1)
-        setenv("DEEPSEEK_API_KEY", "preview", 1)
         start.refresh()
         let main = AppWindow(title: "Hearlate", size: NSSize(width: 1040, height: 700), minimum: NSSize(width: 780, height: 500), autosave: "",
                              content: MainView(library: library, live: live, start: start, transcript: transcript, actions: MainActions()))
         library.reload()
         await save(main.window, "主窗口_开始会议" + suffix, wait: 1.5)
+        // 全新安装第一次打开时，上方多一条语言入口。窗口缩到最小也要放得下
+        if ServiceRoute.supportsFree {
+            Config.set("service_route", "free")
+            start.refresh()
+        }
+        AppLanguage.shared.askLanguage = true
+        await save(main.window, "主窗口_首次打开" + suffix)
+        main.window.setContentSize(NSSize(width: 780, height: 500))
+        await save(main.window, "主窗口_首次打开_最小" + suffix)
+        main.window.setContentSize(NSSize(width: 1040, height: 700))
+        AppLanguage.shared.askLanguage = false
+        Config.set("service_route", "own_keys")
+        start.refresh()
         Updates.shared.start()
         await save(main.window, "主窗口_有新版" + suffix)
         Updates.shared.skip()   // 后面的图不带提醒，设置里仍然看得到
@@ -274,6 +290,8 @@ import SwiftUI
         live.recording = false
         main.window.orderOut(nil)
 
+        unsetenv("XAI_API_KEY")
+        Config.set("service_route", "own_keys")
         let settings = SettingsModel()
         settings.reload()
         let window = AppWindow(title: settings.pane.title, size: NSSize(width: 740, height: 600), minimum: NSSize(width: 660, height: 480), autosave: "",
@@ -303,6 +321,35 @@ import SwiftUI
         settings.pane = .services
         window.window.setContentSize(NSSize(width: 740, height: 1000))
         await save(window.window, "设置_服务_全部" + suffix)
+        if ServiceRoute.supportsFree {
+            settings.chooseRoute(.free)
+            await save(window.window, "设置_免费" + suffix)
+            settings.chooseRoute(.ownKeys)
+        }
+        // 识别和翻译选同一家，密钥只填一次
+        settings.chooseSpeech("openai")
+        settings.chooseChat("openai")
+        await save(window.window, "设置_同一家_还没填" + suffix)
+        setenv("OPENAI_API_KEY", "preview", 1)
+        settings.reload()
+        await save(window.window, "设置_同一家_已填好" + suffix, wait: 1)
+        window.window.setContentSize(NSSize(width: 740, height: 1320))
+        settings.advanced = ["speech", "chat"]
+        await save(window.window, "设置_服务_高级" + suffix)
+        unsetenv("OPENAI_API_KEY")
+        settings.advanced = []
+        window.window.setContentSize(NSSize(width: 740, height: 1000))
+        settings.chooseChat("ollama")
+        await save(window.window, "设置_没有默认模型" + suffix)
+        settings.chooseSpeech("custom")
+        await save(window.window, "设置_自定义识别" + suffix)
+        // 会后识别另外选了一家，只能在 config.json 里这样设
+        settings.chooseSpeech("system")
+        Config.set("final_asr", "deepgram")
+        settings.reload()
+        await save(window.window, "设置_会后另选一家" + suffix, wait: 1)
+        settings.chooseSpeech("xai")
+        settings.chooseChat("deepseek")
         window.window.setContentSize(NSSize(width: 740, height: 600))
         settings.chooseSpeech("system")
         settings.set("language", spoken)

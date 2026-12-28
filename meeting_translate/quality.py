@@ -174,6 +174,82 @@ def units(text):
     return {key for key, pattern in UNIT.items() if re.search(pattern, text, re.I)}
 
 
+# 本机翻译容易译错、光对数字看不出来的说法：「de entrada」译成「入场」，「centavos」译成「美分」。
+# 原文里有、译文里却找不到对应的说法时提醒核对。只用在本机翻出来的句子上
+MONEY = re.compile(
+    r"\d|%|\b(?:por c(?:i)?ento|percent|mil|reais|real|d[óo]lar(?:es)?|dollars?|euros?|pesos?|pagamento|pago|pagar|"
+    r"payment|parcelas?|cuotas?|saldo|restante|vezes|juros|inter[eé]s|vista|contado|pedido)\b|R\$",
+    re.I,
+)
+# 每项：提醒语、原文里的说法、译文里认可的说法、要不要同一句里提到钱
+TERMS = [
+    (
+        "付款条件待核实",  # 首付、定金
+        r"\b(?:de|como|uma|sem|na|a|dar de|damos de) entrada\b|\bentrada (?:de\b|\+)|\benganche\b|"
+        r"\banticipo\b|\badiantamento\b|\bsinal de\b|\bdown ?payments?\b|\bup-?front\b|\bdeposit\b",
+        r"首付|头款|头期|定金|订金|预付|首期|首款|先付|先支付|预先支付|预支付|保证金|押金|首笔|前期款|"
+        r"down ?payment|deposit|up-?front|advance|initial payment|prepay|anticip|enganche|entrada|dep[óo]sito|"
+        r"adelant|se[ñn]al|sinal|adiantamento|inicial",
+        True,
+    ),
+    (
+        "付款条件待核实",  # 分期
+        r"\bparcelas?\b|\bparcelad[oa]s?\b|\bpresta(?:ção|ções)\b|\bcuotas?\b|\bmensualidades\b|"
+        r"\binstall?ments?\b|\b(?:em|en) (?:\d+|duas|dos|três|tres|quatro|cuatro|cinco|seis) (?:vezes|pagos|plazos)\b|"
+        r"\ba plazos\b",
+        r"分期|期付|[\d一二两三四五六七八九十]\s*[期笔]|次付|分[^。，]{0,4}[次笔期]|月供|按月|期款|"
+        r"instal?lments?|payments?|monthly|cuotas?|plazos?|pagos?|parcel|prestaç|vezes|mensa",
+        True,
+    ),
+    (
+        "付款条件待核实",  # 现款、一次付清
+        r"\bà vista\b|\b(?:al|de) contado\b|\bin cash\b|\bcash (?:payment|in advance|up front)\b|\bpay(?:ment)? in full\b",
+        r"现金|现付|现款|现结|一次性|全款|即期|即付|当场|立即支付|付清|全额|见单|见票|"
+        r"cash|in full|lump sum|at sight|up-?front|immediate|efectivo|contado|[àa] (?:la )?vista",
+        True,
+    ),
+    (
+        "付款条件待核实",  # 免息
+        r"\bsem juros\b|\bsin inter[eé]s(?:es)?\b|\binterest[- ]free\b|\b(?:no|without) interest\b",
+        r"免息|无息|零利息|(?:不|没有|无需?|免)[^。，]{0,4}利息|不计息|"
+        r"interest[- ]free|(?:no|without)(?: \w+)? interest|sin inter[eé]s|sem juros",
+        False,
+    ),
+    (
+        "付款条件待核实",  # 尾款
+        r"\b(?:o saldo|o restante|el saldo|el resto|el restante|the (?:remaining )?balance|the remainder)\b",
+        r"尾款|余款|余额|剩余|其余|剩下|尾数|balance|remain|rest|saldo|restante|resto",
+        True,
+    ),
+    (
+        "折扣待核实",
+        r"\b(?:descontos?|descuentos?|discounts?|rebajas?|abatimento)\b",
+        r"折|优惠|减|降价|让利|discount|\boff\b|rebate|reduction|descuento|desconto|rebaja|abatimento",
+        False,
+    ),
+]
+
+
+def doubtful_terms(source, target):
+    found = []
+    for label, said, accepted, needs_money in TERMS:
+        if (
+            label not in found
+            and re.search(said, source, re.I)
+            and not re.search(accepted, target, re.I)
+        ):
+            if not needs_money or MONEY.search(source):
+                found.append(label)
+    # 雷亚尔、欧元的「分」不是美分
+    if (
+        re.search(r"\b(?:centavos?|c[eé]ntimos?)\b", source, re.I)
+        and not re.search(r"d[óo]lar|USD|US\$", source, re.I)
+        and re.search(r"美分|美元|美金|\bUSD\b|US\$|\bdollars?\b|d[óo]lar", target, re.I)
+    ):
+        found.append("金额待核实")
+    return found
+
+
 def warnings(p, source_lang="", target_lang=""):
     notes = []
     if p.get("uncertain"):
@@ -182,6 +258,8 @@ def warnings(p, source_lang="", target_lang=""):
         notes.append("翻译待补")
     elif p.get("zh"):
         notes.extend(trade.differences(p["text"], p["zh"], source_lang, target_lang))
+        if p.get("mt") and p["zh"] != p["text"]:  # 免费路线的机器翻译，哪一种都要核对
+            notes.extend(doubtful_terms(p["text"], p["zh"]))
     return "、".join(notes)
 
 

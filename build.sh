@@ -39,8 +39,8 @@ cat >"$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0.5</string>
-    <key>CFBundleVersion</key><string>9</string>
+    <key>CFBundleShortVersionString</key><string>1.0.6</string>
+    <key>CFBundleVersion</key><string>10</string>
     <key>LSMinimumSystemVersion</key><string>14.4</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
@@ -84,7 +84,7 @@ cat >"$APP/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'STRINGS'
 STRINGS
 
 cp -X LICENSE assets/AppIcon.icns "$APP/Contents/Resources/"
-cp -X hearlate.py live_worker.py finalize.py install_local.py requirements-local.txt "$PY_DIR/"
+cp -X hearlate.py live_worker.py local_translator.py finalize.py install_local.py requirements-local.txt "$PY_DIR/"
 mkdir -p "$PY_DIR/review"
 cp -X windows/review/*.{js,html,css} "$PY_DIR/review/"
 cp -X meeting_translate/*.py meeting_translate/*.json meeting_translate/*.html "$PY_DIR/meeting_translate/"
@@ -93,6 +93,11 @@ if [[ "${1:-}" == --with-runtime ]]; then ./runtime.sh "$APP/Contents/Resources/
 system-speech/build.sh "$APP/Contents/MacOS/HearlateSpeech"
 if [[ -f "$APP/Contents/MacOS/HearlateSpeech" ]]; then
   codesign --sign "${MEETING_SIGN_ID:--}" --timestamp=none "$APP/Contents/MacOS/HearlateSpeech" >&2
+fi
+# 免费路线的本机翻译小程序。同上
+system-translate/build.sh "$APP/Contents/MacOS/HearlateTranslate"
+if [[ -f "$APP/Contents/MacOS/HearlateTranslate" ]]; then
+  codesign --sign "${MEETING_SIGN_ID:--}" --timestamp=none "$APP/Contents/MacOS/HearlateTranslate" >&2
 fi
 plutil -lint "$APP/Contents/Info.plist" "$APP/Contents/Resources"/*.lproj/InfoPlist.strings >&2
 codesign --sign "${MEETING_SIGN_ID:--}" --timestamp=none "$APP" >&2

@@ -1,16 +1,21 @@
-"""安装可选的本机识别：下载组件和 Whisper 模型，试认一遍，全部成功才启用。
+"""安装可选的本机组件：下载、核对、试用一遍，全部成功才启用。
 
+默认装本机识别（Whisper），加 --translator 装本机翻译（Hy-MT3）。
 设置窗口和 install.sh --with-local 都调用它。进度写到标准输出，每行一句，最后一行是结果。
 """
 
 import fcntl
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -21,6 +26,17 @@ from meeting_translate.i18n import t  # noqa: E402
 
 NEED_GB = 6  # 组件和模型装好约 3 GB，下载和解压时还要留出余量
 _JSON = False
+
+# 本机翻译用的两个文件，版本固定。换版本时，providers.json 里的 server 和 weights 要一起改
+TRANSLATOR_GB = 3  # 下载约 1.4 GB，留出解压和系统运行的余量
+RUNTIME = (
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13735/llama-b13735-bin-macos-arm64.tar.gz",
+    "2a8e235b089ba4153fda75624be15b431543e180b1824c9f8c4ea7cc7567d578",
+)
+WEIGHTS = (
+    "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q4_K_M.gguf",
+    "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
+)
 
 
 def say(text, state="running"):
@@ -97,9 +113,71 @@ def install():
     shutil.rmtree(downloads, ignore_errors=True)
 
 
+def download(source, target):
+    """断了可以接着下。内容和预期的不一样就删掉，不留下来路不明的文件。"""
+    url, expected = source
+    have = target.stat().st_size if target.is_file() else 0
+    if not have or _sha256(target) != expected:
+        headers = {"User-Agent": "Hearlate", **({"Range": f"bytes={have}-"} if have else {})}
+        try:
+            with urllib.request.urlopen(
+                urllib.request.Request(url, headers=headers), timeout=60
+            ) as reply:
+                with target.open("ab" if have and reply.status == 206 else "wb") as out:
+                    shutil.copyfileobj(reply, out, 1 << 20)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 416:  # 416 是已经下满了，那就是内容不对，走下面删掉
+                raise
+        if _sha256(target) != expected:
+            target.unlink()
+            raise ValueError(f"checksum mismatch: {target.name}")
+    return target
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while block := file.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def install_translator():
+    from meeting_translate import cloud, machine
+
+    target = machine.folder()
+    target.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(target).free < TRANSLATOR_GB * 1_000_000_000:
+        raise config.UserError(t("磁盘空间不够，请先腾出 {0} GB", TRANSLATOR_GB))
+    downloads = target / ".downloads"
+    downloads.mkdir(exist_ok=True)
+    server, weights = (target / machine.PRESET[name] for name in ("server", "weights"))
+    if not server.is_file():
+        say(t("正在下载翻译程序（约 17 MB）"))
+        with tempfile.TemporaryDirectory(dir=target, prefix=".new-") as stage:
+            with tarfile.open(download(RUNTIME, downloads / "runtime.tar.gz")) as archive:
+                archive.extractall(stage, filter="data")
+            Path(stage, server.parent.name).rename(server.parent)
+    if not weights.is_file():
+        with progress(t("正在下载翻译模型（约 1350 MB）"), downloads):
+            ready = download(WEIGHTS, downloads / weights.name)
+        ready.rename(weights)
+    say(t("正在试翻一句"))
+    cfg = {"service_route": "free", "free_translator": "hymt", "language": "en", "target_language": "es"}
+    try:
+        machine.translate(cfg, ["Hello."])
+    except Exception as exc:
+        weights.rename(downloads / weights.name)  # 用不了就不算装好，下次重试不用再下载
+        if isinstance(exc, cloud.PermanentError):
+            raise config.UserError(str(exc)) from exc
+        raise
+    shutil.rmtree(downloads, ignore_errors=True)
+
+
 def main(argv=None):
     global _JSON
     argv = sys.argv[1:] if argv is None else argv
+    translator = "--translator" in argv
     _JSON = "--json" in argv
     os.umask(0o077)
     os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
@@ -113,7 +191,7 @@ def main(argv=None):
             say(t("已经在安装了，请等它完成"), "failed")
             return 2
         try:
-            install()
+            install_translator() if translator else install()
         except config.UserError as exc:
             say(t("没装成：{0}", exc), "failed")
             return 1
@@ -121,7 +199,7 @@ def main(argv=None):
             config.log("local-install", config.describe(exc))
             say(t("没装成，请检查网络后重试。已下载的部分会接着用"), "failed")
             return 1
-    say(t("本机识别已装好"), "done")
+    say(t("本机翻译已装好") if translator else t("本机识别已装好"), "done")
     return 0
 
 

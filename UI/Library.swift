@@ -12,7 +12,7 @@ struct BackendError: LocalizedError {
 
 enum Backend {
     /// 在后台跑一条命令。任务取消时进程一起结束。
-    static func run(_ arguments: [String], progress: (@MainActor (String, Int?) -> Void)? = nil) async throws -> [String: Any] {
+    static func run(_ arguments: [String], checkKey: String? = nil, progress: (@MainActor (String, Int?) -> Void)? = nil) async throws -> [String: Any] {
         let script = Paths.scripts + "/hearlate.py"
         guard FileManager.default.isExecutableFile(atPath: Paths.python), FileManager.default.fileExists(atPath: script) else {
             throw BackendError(message: L("应用里缺少 Python 组件，请重新下载安装"))
@@ -25,11 +25,17 @@ enum Backend {
         env["MEETING_UI_LANG"] = UILanguage.current.rawValue
         p.environment = env
         let pipe = Pipe()
-        p.standardInput = FileHandle.nullDevice
+        // 待验证的密钥只送入本次检查的标准输入，不经过命令行、配置或日志。
+        let input = checkKey.map { _ in Pipe() }
+        p.standardInput = input?.fileHandleForReading ?? FileHandle.nullDevice
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         return try await withTaskCancellationHandler {
             try p.run()
+            if let input, let checkKey {
+                defer { try? input.fileHandleForWriting.close() }
+                try input.fileHandleForWriting.write(contentsOf: Data(checkKey.utf8))
+            }
             var last: [String: Any] = [:]
             for try await line in pipe.fileHandleForReading.bytes.lines {
                 guard let data = line.data(using: .utf8),
@@ -543,7 +549,7 @@ final class DetailModel {
                 guard let meeting = (result["meeting"] as? [String: Any]).flatMap(Meeting.init) else { throw BackendError(message: L("读不出这场会议")) }
                 self.meeting = meeting
                 error = nil
-                if meeting.summary.isEmpty { tab = .transcript }
+                if meeting.summary.isEmpty, !FreeRoute.on(Config.load()) { tab = .transcript }
                 if meeting.brief.hasAudio { player.open(meeting.brief.audio) }
                 if let pending { reveal(pending.start, find: pending.find); self.pending = nil }
             } catch { self.error = error.localizedDescription }

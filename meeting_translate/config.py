@@ -47,8 +47,30 @@ def load_config() -> dict:
         raise UserValueError(t("改错词的对照表必须是字符串"))
     if not all(isinstance(v, str) for v in cfg["exports"]):
         raise UserValueError(t("导出格式必须是字符串列表"))
+    if providers.free_route(cfg):  # 只改这次读到的值，不写回文件，换回来时原来的选择还在
+        cfg.update(live_asr="system", final_asr="system", fallback_provider="")
     providers.validate(cfg)
     return cfg
+
+
+def init_first_run():
+    """全新安装时写下默认语言，免得有了第一场会议后又变回跟随系统。和 Swift 的 initLanguagesIfFirstLaunch 一致。"""
+    if not i18n.is_new_install():
+        return
+    from . import system
+
+    values = {
+        "ui_language": "zh-Hans",
+        "target_language": "zh-Hans",
+        "choose_language": True,
+        "chat_provider": "xai",
+        "service_route": "free" if system.tool() else "own_keys",
+    }
+    try:
+        app_dir().mkdir(parents=True, exist_ok=True)
+        atomic_json(app_dir() / "config.json", values)
+    except OSError as exc:
+        log("app", f"first-run config not written: {describe(exc)}")
 
 
 def save_setting(key, value):

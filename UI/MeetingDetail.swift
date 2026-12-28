@@ -36,7 +36,7 @@ struct MeetingDetail: View {
             header(meeting)
             Divider()
             switch model.tab {
-            case .summary: SummaryPage(meeting: meeting, rewrite: { rewrite(meeting, $0) }, templates: library.templates, busy: library.job != nil, mark: library.mark, play: model.go)
+            case .summary: SummaryPage(meeting: meeting, free: FreeRoute.on(Config.load()), rewrite: { rewrite(meeting, $0) }, templates: library.templates, busy: library.job != nil, mark: library.mark, play: model.go)
             case .transcript:
                 TranscriptPage(model: model, meeting: meeting) { library.saveClip(meeting.brief, from: $0.start, to: $0.end) }
             case .ask: AskPage(model: model)
@@ -281,6 +281,7 @@ struct NotesText: View {
 
 private struct SummaryPage: View {
     let meeting: Meeting
+    let free: Bool                 // 免费路线：不写纪要，复制给用户自己的 AI
     let rewrite: (String) -> Void
     let templates: [SummaryTemplate]
     let busy: Bool
@@ -288,7 +289,15 @@ private struct SummaryPage: View {
     let play: (Double) -> Void
 
     var body: some View {
-        if meeting.summary.isEmpty {
+        if meeting.summary.isEmpty, free {
+            ContentUnavailableView {
+                Label(L("文字记录整理好了"), systemImage: "doc.on.clipboard")
+            } description: {
+                Text(L("免费路线不自动写纪要。想自动出纪要，可以在设置里换成「自带 API」路线，填一个翻译 API 的密钥。"))
+            } actions: {
+                FreeMinutes(folder: meeting.brief.folder, templates: templates).frame(maxWidth: 460)
+            }
+        } else if meeting.summary.isEmpty {
             ContentUnavailableView {
                 Label(L("还没有纪要"), systemImage: "doc.text")
             } description: { Text(L("可以按下面的模板，让翻译服务根据全文写一份。")) } actions: { menu(L("写纪要")) }
@@ -303,7 +312,7 @@ private struct SummaryPage: View {
                     HStack {
                         Text(L("由 AI 根据录音整理，会有认错的词。重要内容请点时间回听。")).font(.callout).foregroundStyle(.secondary)
                         Spacer()
-                        menu(L("换个模板重写"))
+                        if free { FreeMinutes(folder: meeting.brief.folder, templates: templates, alignment: .trailing) } else { menu(L("换个模板重写")) }
                     }
                     if !meeting.usage.isEmpty { Text(L("用量：{0}", meeting.usage)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
                 }

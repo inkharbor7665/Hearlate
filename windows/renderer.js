@@ -68,6 +68,10 @@ async function home(msg = '') {
   if (active) await loadProfiles();
   $('xKey').value = $('dKey').value = '';
   $('cancel').hidden = !active;
+  $('legacyChoice').hidden = !data.legacy;
+  $('legacy').checked = !!data.legacy;
+  $('route').textContent = data.legacy ? '声音发往 xAI，文字发往 DeepSeek。' : '音频和文字发往 xAI。';
+  updateKeys();
   show(active ? 'setup' : 'onboard');
   $('meetings').replaceChildren();
   if (!data.list?.length) $('meetings').textContent = '会议结束后，可在这里查看全文和纪要。';
@@ -161,14 +165,45 @@ $('forget').onclick = async () => {
   if (result.error) note(result.error);
   else await home();
 };
+function updateKeys() {
+  const legacy = $('legacy').checked;
+  $('secondKey').hidden = !legacy;
+  $('intro').textContent = legacy
+    ? '原配置使用 xAI 识别、DeepSeek 翻译和写纪要。取消勾选可改为只用 xAI。'
+    : '一把 xAI Grok 密钥即可开启实时字幕、翻译和会后纪要。';
+  $('destination').textContent = legacy ? '声音发往 xAI，文字发往 DeepSeek。' : '音频和文字发往 xAI。';
+  $('saveKeys').textContent = !legacy && !$('xKey').value.trim() ? '粘贴并连接' : '验证并保存';
+}
+$('legacy').onchange = () => {
+  $('dKey').value = '';
+  updateKeys();
+};
+$('xKey').oninput = updateKeys;
+for (const id of ['xKey', 'dKey']) {
+  $(id).onkeydown = (e) => {
+    if (e.key === 'Enter') $('saveKeys').click();
+  };
+}
 $('saveKeys').onclick = async () => {
   const x = $('xKey').value.trim(),
-    d = $('dKey').value.trim();
-  if (!x || !d) return note('请填写两项 API 密钥。');
-  $('xKey').value = $('dKey').value = '';
-  const r = await api.cmd('saveKeys', { x, d });
-  if (r.ok) await home('密钥已保存。首次开会时会连接服务。');
-  else if (r.error) note(r.error);
+    d = $('dKey').value.trim(),
+    legacy = $('legacy').checked;
+  if (legacy && (!x || !d)) return note('请填写两项 API 密钥。');
+  const controls = ['saveKeys', 'cancel', 'xKey', 'dKey', 'legacy'];
+  for (const id of controls) $(id).disabled = true;
+  $('saveKeys').textContent = '正在验证语音、翻译和纪要…';
+  note();
+  try {
+    const request = legacy ? { x, d } : x ? { x, provider: 'xai' } : { paste: true };
+    const r = await api.cmd('saveKeys', request);
+    if (r.ok) await home('实时识别、会后转写、翻译和纪要均已通过测试。 ' + (r.sample || ''));
+    else note(r.error);
+  } catch {
+    note('验证未完成，请重试。');
+  } finally {
+    for (const id of controls) $(id).disabled = false;
+    updateKeys();
+  }
 };
 async function release() {
   clearInterval(interval);

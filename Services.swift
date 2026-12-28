@@ -14,6 +14,21 @@ struct Provider: Identifiable {
     func needsModel(_ field: String) -> Bool { text(field).isEmpty && !onDevice }
 }
 
+/// 服务路线。配置项 service_route 留空按自带 API，老配置的行为不变。取值和 providers.py 的 ROUTES 一致。
+enum ServiceRoute: String, CaseIterable, Identifiable {
+    case free, ownKeys = "own_keys"
+    static var supportsFree: Bool { SystemSpeech.tool != nil }
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .free: L("免费")
+        case .ownKeys: L("自带 API")
+        }
+    }
+    /// 没有服务路线字段的旧配置沿用原来的服务。
+    static func written(_ config: Config) -> ServiceRoute { ServiceRoute(rawValue: config.string("service_route")) ?? .ownKeys }
+}
+
 /// 一次调用需要的参数。不含密钥，可以写进日志。
 struct Endpoint {
     let id, name, api, baseURL, keyService, env: String
@@ -31,6 +46,12 @@ enum Services {
     private static func file(_ name: String) -> Data {
         FileManager.default.contents(atPath: Paths.scripts + "/meeting_translate/" + name) ?? Data()
     }
+
+    /// 免费路线的翻译。用哪几种、怎么排见 FreeTranslator。
+    static let translators: [String: Provider] = {
+        let json = (try? JSONSerialization.jsonObject(with: file("providers.json"))) as? [String: [String: [String: Any]]]
+        return Dictionary(uniqueKeysWithValues: (json?["translators"] ?? [:]).map { ($0, Provider(id: $0, raw: $1)) })
+    }()
 
     static let (chatProviders, speechProviders): ([Provider], [Provider]) = {
         let data = file("providers.json")
@@ -96,11 +117,12 @@ enum Services {
     }
 
     static func speechProvider(_ config: Config, stage: Stage) -> Provider? {
-        speechProviders.first { $0.id == config.string(stage.rawValue + "_asr") }
+        let id = FreeRoute.on(config) ? "system" : config.string(stage.rawValue + "_asr")
+        return speechProviders.first { $0.id == id }
     }
 
     static func chat(_ config: Config, role: Role) -> Endpoint? {
-        guard let p = chatProvider(config) else { return nil }
+        guard !FreeRoute.on(config), let p = chatProvider(config) else { return nil }
         func pick(_ key: String, _ preset: String) -> String { config.string(key).isEmpty ? p.text(preset) : config.string(key) }
         return Endpoint(id: p.id, name: p.name, api: p.raw["api"] as? String ?? "openai",
                         baseURL: trim(pick("chat_base_url", "base_url")), keyService: pick("chat_key_service", "key_service"),
@@ -144,17 +166,35 @@ enum Services {
         let speech = Set(speechProviders.map(\.id)), chat = Set(chatProviders.map(\.id) + [""])
         let meetingCodes = Set(["auto"] + rawLanguages.map(\.code))
         let targetCodes = Set(["zh-Hans", "zh-Hant"] + rawLanguages.map(\.code).filter { $0 != "zh" })
-        return meetingCodes.contains(config.language)
+        let routes = Set(ServiceRoute.allCases.map(\.rawValue) + [""])
+        return routes.contains(config.string("service_route"))
+            && meetingCodes.contains(config.language)
             && targetCodes.contains(config.string("target_language"))
             && speech.contains(config.liveASR) && speech.contains(config.string("final_asr"))
             && chat.contains(config.string("chat_provider")) && chat.contains(config.string("fallback_provider"))
+            && (config.string("free_translator").isEmpty || FreeTranslator(rawValue: config.string("free_translator")) != nil)
             && ["chat_base_url", "stt_base_url"].allSatisfy { config.string($0).isEmpty || validAddress(config.string($0)) }
     }
 
     // MARK: 给界面用的说法
 
+    /// 只在两条识别路径和三种文字任务都使用官方预设时合并密钥。
+    static func standard(_ config: Config) -> Bool {
+        config.valid && !FreeRoute.on(config) && config.liveASR == "xai" && config.string("final_asr") == "xai"
+            && config.string("chat_provider") == "xai"
+            && ["chat_base_url", "stt_base_url", "chat_key_service", "keychain_service", "stt_model",
+                "stt_live_model", "live_model", "final_model", "summary_model", "fallback_provider"]
+                .allSatisfy { config.string($0).isEmpty }
+    }
+
+    /// 只看自己的密钥那条路线；免费路线的翻译见 FreeTranslator。
     static func canTranslate(_ config: Config) -> Bool {
         chat(config, role: .live).map { !$0.model.isEmpty && !$0.baseURL.isEmpty && hasKey($0) } ?? false
+    }
+
+    /// 会后整理和纪要用的模型也选好了。没有默认模型的服务可能只填了实时翻译那一个。
+    static func canSummarize(_ config: Config) -> Bool {
+        canTranslate(config) && [Role.final, .summary].allSatisfy { chat(config, role: $0)?.model.isEmpty == false }
     }
 
     /// 断网或没选云端时由谁识别，规则和 LiveSources.router 一致。`system` 是 Mac 自带识别现在能不能用。
@@ -174,7 +214,8 @@ enum Services {
     }
 
     static func translationName(_ config: Config) -> String {
-        chat(config, role: .live).map { L("{0}，译成{1}", $0.name, languageName(config.string("target_language"))) } ?? ""
+        if FreeRoute.on(config) { return L("{0}，译成{1}", FreeTranslator.chosen(config).name, languageName(config.string("target_language"))) }
+        return chat(config, role: .live).map { L("{0}，译成{1}", $0.name, languageName(config.string("target_language"))) } ?? ""
     }
 
     /// 开始录音前要让人知道的一句话：录什么、发给谁。
@@ -186,8 +227,13 @@ enum Services {
         }
         let main = canTranslate(config) ? chat(config, role: .live) : nil
         let spare = LiveSources.fallback(config).flatMap { !$0.model.isEmpty && hasKey($0) ? $0 : nil }
-        if let first = main ?? spare { sent.append(L("文字会发给 {0} 翻译", first.name)) }
+        if let first = main ?? spare { sent.append(L("文字会发给 {0} 翻译和写纪要", first.name)) }
         if main != nil, let spare { sent.append(L("它出错时改发给 {0}", spare.name)) }
+        if FreeRoute.on(config) {
+            return FreeTranslator.chosen(config) == .google
+                ? L("会录下你的麦克风和电脑里所有应用的声音，识别在这台 Mac 上完成，文字会发给谷歌翻译。请先取得参会者同意。")
+                : L("会录下你的麦克风和电脑里所有应用的声音，识别和翻译都在这台 Mac 上完成。请先取得参会者同意。")
+        }
         if sent.isEmpty { return L("会录下你的麦克风和电脑里所有应用的声音。请先取得参会者同意。") }
         return L("会录下你的麦克风和电脑里所有应用的声音，{0}。请先取得参会者同意。", sent.joined(separator: L("，")))
     }

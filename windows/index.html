@@ -23,33 +23,24 @@
           <div class="symbol">
             <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
           </div>
-          <h1>配置 API 密钥</h1>
-          <p>请使用自己的服务账号。语音识别、翻译和纪要可能产生费用。</p>
-          <div class="row">
-            <label for="xKey">xAI 语音识别</label><button id="siteX" class="text">获取密钥 ↗</button>
+          <h1>快速连接</h1>
+          <p id="intro">一把 xAI Grok 密钥即可开启实时字幕、翻译和会后纪要。</p>
+          <div id="legacyChoice" hidden>
+            <label class="check"><input type="checkbox" id="legacy" />继续使用 DeepSeek 翻译和写纪要</label>
           </div>
-          <input
-            id="xKey"
-            type="password"
-            autocomplete="off"
-            maxlength="2048"
-            placeholder="输入 xAI API 密钥"
-          />
           <div class="row">
-            <label for="dKey">DeepSeek 翻译和纪要</label><button id="siteD" class="text">获取密钥 ↗</button>
+            <label for="xKey">xAI Grok</label><button id="siteX" class="text">获取密钥 ↗</button>
           </div>
-          <input
-            id="dKey"
-            type="password"
-            autocomplete="off"
-            maxlength="2048"
-            placeholder="输入 DeepSeek API 密钥"
-          />
-          <button id="saveKeys" class="primary">保存到本机</button>
+          <input id="xKey" type="password" autocomplete="off" maxlength="2048" placeholder="粘贴 xAI API 密钥" />
+          <div id="secondKey" hidden>
+            <div class="row">
+              <label for="dKey">DeepSeek</label><button id="siteD" class="text">获取密钥 ↗</button>
+            </div>
+            <input id="dKey" type="password" autocomplete="off" maxlength="2048" placeholder="粘贴 DeepSeek API 密钥" />
+          </div>
+          <button id="saveKeys" class="primary">粘贴并连接</button>
           <button id="cancel" hidden>返回</button>
-          <p class="fine">
-            密钥经系统加密后保存在当前 Windows 用户的应用数据目录。开始会议时才连接服务。
-          </p>
+          <p class="fine"><span id="destination"></span>按用量收费。测试使用一秒静音和示例文字，可能产生少量费用。通过后密钥由系统加密保存在本机。</p>
         </div>
         <div id="setup" hidden>
           <div class="row">
@@ -80,8 +71,7 @@
             ><input id="mic" type="checkbox" checked />同时录制麦克风，用于会后整理</label
           >
           <p class="disclose">
-            将采集电脑播放的全部声音。系统可能提示共享屏幕，不保存或上传画面。声音发往 xAI，文字发往
-            DeepSeek。请先获得参会者同意。
+            将采集电脑播放的全部声音。系统可能提示共享屏幕，不保存或上传画面。<span id="route"></span>请先获得参会者同意。
           </p>
           <button id="start" class="primary">开始会议　→</button>
           <div class="row recent">

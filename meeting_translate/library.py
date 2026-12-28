@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from . import (
+    apple,
     archive,
     cloud,
     config,
@@ -20,6 +21,7 @@ from . import (
     files,
     fixes,
     i18n,
+    machine,
     notes,
     pipeline,
     providers,
@@ -86,8 +88,45 @@ def models(kind, provider, base_url=""):
         raise explain(exc, endpoint.name) from exc
 
 
-def check(kind, provider, base_url="", model=""):
-    """真的发一次最小的请求：翻译一个词，或识别一秒静音。会产生极少量费用。"""
+def check_standard(key):
+    """Only synthetic inputs, official presets and the supplied candidate. Never use fallback."""
+    if not key or len(key) > 2048 or not all(33 <= ord(c) <= 126 for c in key):
+        raise UserError(t("请先粘贴密钥"))
+    cfg = {"final_asr": "xai", "chat_provider": "xai"}
+    target = providers.target_english(config.load_config())
+    source = "Nos vemos el viernes." if target == "English" else "See you on Friday."
+    stage = t("语音识别")
+    try:
+        speech.transcribe(cfg, np.zeros(SR, dtype=np.float32), "en", timeout=12, key=key)
+        for role, prompt in (
+            ("live", f"Translate into {target}. Return only the translation: {source}"),
+            ("summary", "Summarize in one sentence: We agreed to meet on Friday."),
+        ):
+            stage = t("翻译") if role == "live" else t("纪要")
+            reply = cloud.ask(
+                providers.chat(cfg, role),
+                [{"role": "user", "content": prompt}],
+                timeout=15,
+                retries=1,
+                json_mode=False,
+                thinking=role == "summary",
+                max_tokens=512,
+                key=key,
+            )
+            if role == "live":
+                sample = f"{source} → {reply[:120]}"
+    except Exception as exc:
+        raise explain(exc, f"xAI Grok · {stage}") from exc
+    return {"ok": True, "sample": sample}
+
+
+def check(kind, provider, base_url="", model="", *, key=None):
+    """真的发一次最小的请求：翻译一个词，或识别一秒静音。会产生极少量费用。
+
+    kind 是 translator 时测免费路线的翻译。
+    """
+    if kind == "translator":
+        return _check_translator(provider)
     endpoint, cfg = endpoint_for(kind, provider, base_url, model)
     started = time.monotonic()
     try:
@@ -101,6 +140,7 @@ def check(kind, provider, base_url="", model=""):
                 json_mode=False,
                 thinking=False,
                 max_tokens=512,
+                key=key,
             )
         elif endpoint.api == "local":
             raise UserError(t("本机识别不需要检查连接"))
@@ -109,7 +149,7 @@ def check(kind, provider, base_url="", model=""):
         elif endpoint.api == "system":
             return {"message": t("可以用。每种语言第一次用之前要下载语音包"), "ms": 0}
         else:
-            speech.transcribe(cfg, np.zeros(SR, dtype=np.float32), "en", timeout=30)
+            speech.transcribe(cfg, np.zeros(SR, dtype=np.float32), "en", timeout=30, key=key)
     except UserError:
         raise
     except Exception as exc:
@@ -217,6 +257,26 @@ def correct(folder, wrong, right, remember=False):
     return count
 
 
+def _check_translator(provider):
+    if provider not in providers.TRANSLATORS:
+        raise UserError(t("没有这个服务商"))
+    cfg = config.load_config()
+    cfg.update(service_route="free", free_translator=provider, language="en", target_language="es")
+    name = providers.TRANSLATORS[provider]["name"]
+    started = time.monotonic()
+    try:
+        if not (result := machine.translate(cfg, ["Hello."])[0]).get("text"):
+            raise UserError(t("{0}没翻成：{1}", i18n.provider_name(name), result.get("error", "")))
+    except UserError:
+        raise
+    except Exception as exc:
+        raise explain(exc, name) from exc
+    return {
+        "message": t("{0} 可以用", i18n.provider_name(name)),
+        "ms": round((time.monotonic() - started) * 1000),
+    }
+
+
 def redo(folder, language="", listen=None):
     """用存档里的录音重新识别、翻译和写纪要，比如换了识别服务，或者当时选错了语言。
 
@@ -231,6 +291,10 @@ def redo(folder, language="", listen=None):
     if audio is None:
         raise UserError(t("这场会议没有留下录音"))
     cfg = config.load_config()
+    if meeting["summary"] and providers.free_route(cfg):
+        raise UserError(
+            t("免费路线不写纪要，重新识别会丢掉已有的纪要。请先在设置里换成「自带 API」路线")
+        )
     source = meeting.get("source", "")
     if "source" not in meeting and any(p["speaker"].startswith("发言人") for p in meeting["paragraphs"]):
         source = "import"  # 以前的存档没记来源，那时只有导入的文件叫「发言人」
@@ -348,6 +412,14 @@ def summarize(folder, template="", instructions=""):
     return i18n.summary_display(records.shown(meeting)["summary"])
 
 
+def clipboard_text(folder, template=""):
+    """复制给用户自己的 AI 写纪要用的文字。只读，不联网。"""
+    meeting = records.shown(records.load(records.locate(folder)))
+    cfg = _settings(meeting)
+    cfg["summary_template"] = template or meeting["template"]
+    return translation.clipboard_text(cfg, meeting, meeting["paragraphs"], meeting["duration"])
+
+
 def translate(folder, target, listen=None):
     folder = records.locate(folder)
     meeting = records.load(folder)
@@ -360,6 +432,7 @@ def translate(folder, target, listen=None):
     for p in paras:  # 同一种语言只补没翻成的，换语言就全部重翻
         if not same or p.get("translation_failed"):
             p.pop("zh", None)
+            p.pop("mt", None)
             p.pop("translation_failed", None)
     known = {translation.line_key(p): p["zh"] for p in paras if p.get("zh")}
 
@@ -371,6 +444,8 @@ def translate(folder, target, listen=None):
 
     try:
         translation.translate_all(cfg, paras, Progress, known)
+    except apple.NotReady:
+        raise  # 说清楚缺什么，比「稍后再试」有用
     except Exception as exc:
         # 半途而废的译文不写进存档，原来的保持不动
         raise UserError(t("有几句没翻成，存档没有改动，请稍后再试")) from exc

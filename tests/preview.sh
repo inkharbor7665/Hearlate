@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 用法：bash tests/preview.sh [en|es|pt-BR|zh-Hans] [captions|light|dark]。不写参数就画英文界面的全部图片
+# 用法：bash tests/preview.sh [zh-Hans|en|es|pt-BR] [captions|light|dark]。不写参数就画中文界面的全部图片
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TEMP="$(mktemp -d "${TMPDIR:-/tmp}/meeting-preview.XXXXXXXX")"
 unset MEETING_OUTPUT_DIR MEETING_LOG_DIR
-export MEETING_HOME="$TEMP/home" MEETING_KEYCHAIN="$TEMP/none.keychain-db" MEETING_UI_LANG="${1:-en}"
+export MEETING_HOME="$TEMP/home" MEETING_KEYCHAIN="$TEMP/none.keychain-db" MEETING_UI_LANG="${1:-zh-Hans}"
 PYTHON="${MEETING_PYTHON:-python3}"
 if ! "$PYTHON" -IB -c 'import numpy, sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
   if [[ -n "${MEETING_PYTHON:-}" ]]; then

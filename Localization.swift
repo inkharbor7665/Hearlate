@@ -30,7 +30,7 @@ enum UILanguage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// 新用户首次启动时写入的默认译文语言（葡萄牙语代码是 pt，不是 pt-BR）。
+    /// 第一次打开时选了这个界面语言，译文也换成它（葡萄牙语代码是 pt，不是 pt-BR）。
     var targetLanguage: String {
         self == .ptBR ? "pt" : rawValue
     }
@@ -56,6 +56,7 @@ enum UILanguage: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// 环境变量优先于配置；两者都为空、auto 或无效值时按系统语言匹配。
+    /// 全新安装没有配置时默认简体中文，见 storedSetting。
     static func resolve(setting: String?, env: String? = nil, preferred: [String] = Locale.preferredLanguages) -> UILanguage {
         if let env {
             let trimmed = env.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,15 +76,18 @@ enum UILanguage: String, CaseIterable, Identifiable, Sendable {
     private static var cachedSetting: String?
 
     /// 直接读 config.json 里的 ui_language，不经过 Config.load()，彻底避免与 Services 互相递归。
-    private static func readSettingFromDisk() -> String {
-        guard let data = FileManager.default.contents(atPath: Paths.config),
+    /// 全新安装默认简体中文；以前就在用的人（有配置或会议存档）没写过 ui_language 时仍跟随系统。
+    /// 和 i18n.py 的 _config_setting 一致。
+    static func storedSetting(in home: String = Paths.appSupport) -> String {
+        if Config.isNewInstall(in: home) { return zhHans.rawValue }
+        guard let data = FileManager.default.contents(atPath: home + "/config.json"),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let value = json["ui_language"] as? String else { return "auto" }
         return value
     }
 
     static func reloadFromConfig() {
-        let value = readSettingFromDisk()
+        let value = storedSetting()
         lock.withLock { cachedSetting = value }
     }
 
@@ -102,7 +106,7 @@ enum UILanguage: String, CaseIterable, Identifiable, Sendable {
         if let cached = lock.withLock({ cachedSetting }) {
             configured = cached
         } else {
-            let value = readSettingFromDisk()
+            let value = storedSetting()
             lock.withLock { cachedSetting = value }
             configured = value
         }
@@ -115,6 +119,8 @@ enum UILanguage: String, CaseIterable, Identifiable, Sendable {
 final class AppLanguage {
     static let shared = AppLanguage()
     var version = 0
+    /// 主窗口上方要不要显示语言入口。只有全新安装、还没选过语言时显示。
+    var askLanguage = false
 
     var current: UILanguage {
         _ = version

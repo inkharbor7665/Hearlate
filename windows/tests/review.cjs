@@ -106,12 +106,15 @@ const UI_CASES = [
     args: ['--disable-background-networking'],
   });
   try {
-    // Verify browser language detection and English fallback for unsupported locales.
+    // Chinese is the default whatever the browser language is; only ?lang changes it.
     for (const [locale, url, expectedHtml, expectedSource] of [
-      ['fr-FR', target, 'en', 'es'],
-      ['es-MX', target, 'es', 'en'],
-      ['pt-BR', target, 'pt-BR', 'en'],
+      ['fr-FR', target, 'zh-CN', 'en'],
+      ['en-US', target, 'zh-CN', 'en'],
+      ['es-MX', target, 'zh-CN', 'en'],
+      ['pt-BR', target, 'zh-CN', 'en'],
       ['zh-CN', target, 'zh-CN', 'en'],
+      ['en-US', target + '?lang=fr', 'zh-CN', 'en'],
+      ['en-US', target + '?lang=pt', 'pt-BR', 'en'],
       ['zh-CN', target + '?lang=en', 'en', 'es'],
       ['en-US', target + '?lang=zh', 'zh-CN', 'en'],
       ['en-US', target + '?lang=es', 'es', 'en'],

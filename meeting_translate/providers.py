@@ -20,6 +20,7 @@ def _user_value(message):
 _HERE = Path(__file__)
 REGISTRY = json.loads(_HERE.with_name("providers.json").read_text(encoding="utf-8"))
 CHAT, SPEECH = REGISTRY["chat"], REGISTRY["speech"]
+TRANSLATORS = REGISTRY["translators"]  # 免费路线的翻译，不用密钥，只会翻译
 LANGUAGES = json.loads(_HERE.with_name("languages.json").read_text(encoding="utf-8"))
 LANGUAGE_NAMES = {item["code"]: item["name"] for item in LANGUAGES}
 # 译文分简体和繁体，会议语言不分
@@ -29,6 +30,8 @@ TARGETS = {
     **{item["code"]: (item["name"], item["english"]) for item in LANGUAGES if item["code"] != "zh"},
 }
 ON_DEVICE = {"whisper", "system"}  # 在本机识别，没有地址和密钥
+# 服务路线：免费、自带 API、购买额度。留空按自带 API，老配置不用改
+ROUTES = ("free", "own_keys")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -60,6 +63,10 @@ def check_url(url):
     ):
         raise _user_value(t("服务地址应为不含凭据和查询参数的 HTTPS 地址（本机服务可以用 HTTP）"))
     return url.rstrip("/")
+
+
+def route(cfg):
+    return cfg.get("service_route") or "own_keys"
 
 
 def chat_id(cfg):
@@ -127,12 +134,27 @@ def speech(cfg, stage="final"):
     )
 
 
+def free_route(cfg):
+    """免费路线：识别用 Mac 自带的，翻译由用户从 TRANSLATORS 里选，不写纪要，不用任何密钥。
+    service_route 没写或为空，是用自己的密钥。"""
+    return cfg.get("service_route") == "free"
+
+
+def free_translator(cfg):
+    """免费路线用哪一种翻译，没选是 apple。别的路线返回空。"""
+    return (cfg.get("free_translator") or "apple") if free_route(cfg) else ""
+
+
 def validate(cfg):
     """启动时一次查清，免得会议开到一半才发现配置不能用。"""
+    if route(cfg) not in ROUTES:
+        raise _user_value(t("service_route 无效"))
     if cfg.get("chat_provider") and cfg["chat_provider"] not in CHAT:
         raise _user_value(t("chat_provider 无效"))
     if cfg.get("fallback_provider") and cfg["fallback_provider"] not in CHAT:
         raise _user_value(t("fallback_provider 无效"))
+    if cfg.get("free_translator") and cfg["free_translator"] not in TRANSLATORS:
+        raise _user_value(t("free_translator 无效"))
     if any(cfg[name] not in SPEECH for name in ("live_asr", "final_asr")):
         raise _user_value(t("识别服务商无效"))
     if cfg["language"] != "auto" and cfg["language"] not in LANGUAGE_NAMES:

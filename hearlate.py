@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from meeting_translate.config import describe, log, use_local_packages  # noqa: E402
+from meeting_translate.config import describe, init_first_run, log, use_local_packages  # noqa: E402
 from meeting_translate.i18n import t  # noqa: E402
 
 use_local_packages()  # 要在导入 NumPy 之前
@@ -82,6 +82,9 @@ def parse(argv):
     sub = add("speech-pack", t("Mac 自带识别的语音包：列出，或下载一种"))
     sub.add_argument("--install", default="", help=t("语言代码"))
     add("mcp", t("给 AI 工具用的 MCP 服务，从标准输入读"))
+    add("check-lines", t("实时字幕核对金额和付款条件，从标准输入读"))
+    sub = add("minutes-text", t("取出写纪要要给 AI 的文字，复制给你自己的 AI"), "folder")
+    sub.add_argument("--template", default="")
     sub = add("summarize", t("重写纪要"), "folder")
     sub.add_argument("--template", default="")
     sub.add_argument("--instructions", default="")
@@ -92,11 +95,13 @@ def parse(argv):
     sub.add_argument("--name")
     for name, text in (("models", t("列出能用的模型")), ("check", t("测试服务能不能用"))):
         sub = add(name, text)
-        sub.add_argument("--kind", required=True, choices=["chat", "speech"])
+        sub.add_argument("--kind", required=True, choices=["chat", "speech", "translator"])
         sub.add_argument("--provider", required=True)
         sub.add_argument("--base-url", default="")
         if name == "check":
             sub.add_argument("--model", default="")
+            sub.add_argument("--key-stdin", action="store_true", help=argparse.SUPPRESS)
+    add("check-standard", "Check xAI speech, translation and minutes with a key from stdin")
     return parser.parse_args(argv)
 
 
@@ -164,6 +169,8 @@ def run(args, listen):
             if args.install:
                 system.install(args.install, listen)
             return {"languages": system.languages()}
+        case "minutes-text":
+            return {"text": library.clipboard_text(args.folder, args.template)}
         case "summarize":
             return {"summary": library.summarize(args.folder, args.template, args.instructions)}
         case "translate":
@@ -173,7 +180,10 @@ def run(args, listen):
         case "models":
             return {"models": library.models(args.kind, args.provider, args.base_url)}
         case "check":
-            return library.check(args.kind, args.provider, args.base_url, args.model)
+            key = sys.stdin.read(2049) if args.key_stdin else None
+            return library.check(args.kind, args.provider, args.base_url, args.model, key=key)
+        case "check-standard":
+            return library.check_standard(sys.stdin.read(2049))
 
 
 def main(argv=None):
@@ -189,11 +199,18 @@ def main(argv=None):
             emit("progress", message=message, percent=int(percent[1]) if percent else None)
 
     args = parse(argv)
+    init_first_run()
     if args.command == "mcp":
         from meeting_translate import mcp
 
         with contextlib.redirect_stdout(sys.stderr):
             mcp.serve(out=out)
+        return 0
+    if args.command == "check-lines":
+        from meeting_translate import apple
+
+        with contextlib.redirect_stdout(sys.stderr):
+            apple.serve_checks(sys.stdin, out)
         return 0
     try:
         with contextlib.redirect_stdout(sys.stderr):  # 日志不能混进 JSON

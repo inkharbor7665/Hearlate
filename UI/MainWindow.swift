@@ -16,6 +16,7 @@ struct MainView: View {
             sidebar.navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 360)
         } detail: {
             VStack(spacing: 0) {
+                if AppLanguage.shared.askLanguage { LanguagePrompt(choose: actions.chooseLanguage) }
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let job = library.job { JobBar(job: job, cancel: library.cancelJob) } else if let done = library.done { DoneBar(text: done) }
             }
@@ -167,6 +168,7 @@ struct MainActions {
     var retry: () -> Void = {}
     var settings: () -> Void = {}
     var addPush: () -> Void = {}
+    var chooseLanguage: (UILanguage?) -> Void = { _ in }
 }
 
 private struct UpdateRow: View {

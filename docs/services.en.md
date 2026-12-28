@@ -4,6 +4,63 @@ Hearlate separates two steps: **speech recognition** (turning audio into text) a
 
 Integrations follow each provider's official documentation as of December 2026 and are tested against local mock servers. **Not every provider has been verified with a real account.** After switching providers, click Test in Settings and run a short recording to check your setup.
 
+## Free route (no API key)
+
+On supported Macs running macOS 26 or later, new installations start in Free mode. Switch under Settings → Services. Your previous provider settings are kept.
+
+| Step | What is used |
+| --- | --- |
+| Speech recognition | Apple built-in recognition (`system`); download a speech pack for each meeting language |
+| Translation | One of the three below, chosen under Settings → Services; Apple by default |
+| Minutes | Not written automatically. Copy the meeting to an AI you already use |
+
+### Three translators
+
+| `free_translator` | What it is | Where the text goes | What you do once |
+| --- | --- | --- | --- |
+| `apple` (default) | Apple Translation | Stays on this Mac | Download the translation languages in Settings, or in System Settings → General → Language & Region → Translation Languages |
+| `google` | The unofficial interface behind the Google Translate website | **Every sentence is sent to Google** | Nothing |
+| `hymt` | Tencent's open-source Hy-MT3 1.8B (Apache-2.0), run by llama.cpp (MIT) | Stays on this Mac | Click the download button in Settings: about 1.4 GB, with 3 GB of free space needed |
+
+The last two are used only if you choose them, and the model is downloaded only when you click the button.
+
+- **Google Translate** publishes no terms for this kind of use and may be rate-limited or stop working at any time. To send fewer requests, a sentence is translated once it is finished; until then captions show the original.
+- **Hy-MT3** is loaded during a meeting, uses about 1.6 GB of memory and quits when the meeting ends. A Mac with 8 GB may stutter. Its files are in `local-translation` in the app's data folder; delete that folder if you no longer want them.
+
+**Accuracy: do not rely on the translation for prices or terms.** The default, Apple Translation, was tested earlier: its accuracy is average, but it is good enough for a free option. All three often get amounts, discounts and payment terms wrong. In trials with made-up sentences during development, Apple turned a five percent discount in Portuguese into the Chinese for "50% off" and *cinquenta centavos* into "50 US cents"; Google and Hy-MT3 both turned "five percent off" into "half price". Hearlate compares numbers, discounts and payment terms between each line and its translation, and shows the original next to lines that look suspicious. These checks cover English, Spanish and Portuguese wording, can raise false alarms, and miss errors. A line without a warning is not a verified line.
+
+### Minutes
+
+After the meeting you get the transcript and translation, and processing is then complete. The meeting's minutes page has a **Copy for an AI to write minutes** button. It puts the minutes instructions (the template you pick, the same ones the app sends to a translation service), the meeting name and time, your notes and the whole transcript with times and speakers on the clipboard. Paste it into an AI you use, such as ChatGPT, Doubao or Claude, and it writes the minutes. The first line asks for them in your translation language; the built-in instructions themselves are written in Chinese. Copying uses no network; what you paste goes to the AI you choose, under its terms. With `hide_numbers` set, phone, email, ID and card numbers are already placeholders in the copied text and can't be restored once pasted. Get participants' consent first. Very long meetings may be cut off by some AIs. From the command line: `hearlate minutes-text <meeting folder>`.
+
+To get minutes automatically, switch to the route that uses your own key.
+
+### What this route contacts
+
+It doesn't use the cloud recognition, translation or minutes services you have set up, and ignores `fallback_provider`. With `google`, the sentences to translate are sent to Google; with `apple` or `hymt`, meeting content is sent to no cloud service. Features that need a language model (asking about meetings, follow-up emails, pre-meeting briefs and so on) are unavailable. There is no speaker diarization. The update check (on by default) and sending to a chat group you set up yourself are separate and still use the network.
+
+## Your own API keys
+
+Paste and verify one xAI Grok key for the standard setup. The check uses silence and sample text, may incur a small charge, and saves the key only on success. To choose providers separately, customize the setup.
+
+1. Pick a **speech recognition** provider and paste its key.
+2. Pick a **translation & minutes** provider and paste its key. Minutes are written by the same provider, so there is no third key.
+3. Click Test for each.
+
+If one company serves both steps (OpenAI, Google Gemini, xAI, Groq, Mistral, Alibaba Cloud, SiliconFlow), you enter the key once. Model names live under **Advanced** and can stay empty. Ollama, LM Studio, SiliconFlow and custom endpoints have no default translation model, so Settings asks for one and uses it for captions, full transcripts and minutes. You can still choose them separately.
+
+For example, one OpenAI key covers everything:
+
+```json
+{"live_asr": "openai", "final_asr": "openai", "chat_provider": "openai", "language": "en", "target_language": "es"}
+```
+
+Or mix providers, one key each:
+
+```json
+{"live_asr": "deepgram", "final_asr": "deepgram", "chat_provider": "anthropic", "language": "en", "target_language": "pt"}
+```
+
 ## Speech recognition
 
 | Provider | `live_asr` / `final_asr` | Live captions | Post-meeting speaker diarization | Post-meeting timestamp precision |
@@ -50,7 +107,7 @@ Valid values for `chat_provider`: `deepseek`, `openai`, `anthropic`, `gemini`, `
 
 - **Ollama and LM Studio** run locally with no API key, keeping meeting text on your Mac. Pull or download a model there first, then select it in Settings.
 - **custom** connects to any OpenAI-compatible API. Set `chat_base_url` and the model name yourself. Only HTTPS is accepted, except for localhost addresses.
-- You can pick three separate models: `live_model` for fast live captions, `final_model` for full-transcript translation, and `summary_model` for minutes and Q&A.
+- Minutes and Q&A use `chat_provider` and its key; there is no separate provider setting for them. You can pick three separate models: `live_model` for fast live captions, `final_model` for full-transcript translation, and `summary_model` for minutes and Q&A.
 - **Fallback provider** (`fallback_provider`) steps in when the primary provider fails, so it also receives meeting text. For live captions, after 3 consecutive primary failures, Hearlate switches to the fallback for 1 minute before retrying the primary. For post-meeting translation, minutes, and Q&A, each failed request immediately retries against the fallback.
 
 ## What each service receives
@@ -83,6 +140,7 @@ These options live in `config.json` inside your data directory and can also be e
 
 | Key | Description |
 | --- | --- |
+| `service_route` | `free` or `own_keys`. Empty preserves the previous own-key setup. |
 | `stt_live_model`, `stt_model` | Models for live and post-meeting speech recognition; leave empty for defaults |
 | `stt_base_url`, `chat_base_url` | Custom API endpoints (e.g., your own proxy or regional endpoint). **Your API keys and content are sent to this URL** |
 | `target_language` | Translation output language (set from the interface language on first launch; `zh-Hans` if missing). Accepts `en`, `es`, `pt`, etc. |
@@ -99,7 +157,7 @@ API keys are stored in the macOS Keychain, never in `config.json`. When launchin
 
 ## Adding a provider
 
-Any OpenAI-compatible service only needs a new entry in [providers.json](../meeting_translate/providers.json). Custom protocols also require post-meeting request/response handling in `meeting_translate/speech.py`, plus a new `SpeechDialect` in `LiveSpeech.swift` if streaming is supported. The helper binary for Apple built-in recognition lives in `system-speech/` and requires the macOS 26 SDK or newer to build. See `tests/test_providers.py` and `tests/SpeechTests.swift` for mock-server test templates.
+Any OpenAI-compatible service only needs a new entry in [providers.json](../meeting_translate/providers.json). Custom protocols also require post-meeting request/response handling in `meeting_translate/speech.py`, plus a new `SpeechDialect` in `LiveSpeech.swift` if streaming is supported. The helper binary for Apple built-in recognition lives in `system-speech/` and requires the macOS 26 SDK or newer to build; the one for on-device translation lives in `system-translate/`, with the same requirement. See `tests/test_providers.py` and `tests/SpeechTests.swift` for mock-server test templates.
 
 ## Sending minutes to chat groups
 

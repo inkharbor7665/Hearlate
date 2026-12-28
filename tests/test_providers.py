@@ -19,7 +19,7 @@ from meeting_translate.audio import SR  # noqa: E402
 
 KEYS = {
     preset["env"]: "test-key"
-    for group in providers.REGISTRY.values()
+    for group in (providers.CHAT, providers.SPEECH)
     for preset in group.values()
     if preset["env"]
 }
@@ -42,6 +42,34 @@ class Case(unittest.TestCase):
         return {**config.DEFAULT_CONFIG, **values}
 
 
+class TestStandardConnection(Case):
+    def test_candidate_only_and_no_fallback(self):
+        with (
+            patch.object(cloud, "read_key", side_effect=AssertionError("old key")),
+            patch.object(
+                cloud,
+                "fetch",
+                side_effect=[{"text": "", "words": []}, chat_reply("Friday"), chat_reply("meeting")],
+            ) as send,
+        ):
+            result = library.check_standard("candidate")
+            self.assertTrue(result["ok"])
+            self.assertTrue(result["sample"].endswith("→ Friday"))
+        self.assertEqual(send.call_count, 3)
+        for call in send.call_args_list:
+            self.assertTrue(call.args[0].startswith(providers.CHAT["xai"]["base_url"] + "/"))
+            self.assertEqual(call.args[1]["Authorization"], "Bearer candidate")
+
+    def test_summary_failure_and_malformed_speech(self):
+        for replies in (
+            [{}],
+            [{"text": ""}, chat_reply("ok"), cloud.ServiceError("failure", 402)],
+        ):
+            with patch.object(cloud, "fetch", side_effect=replies):
+                with self.assertRaises(config.UserError):
+                    library.check_standard("candidate")
+
+
 class TestRegistry(unittest.TestCase):
     def test_every_preset_is_complete(self):
         for name, p in providers.CHAT.items():
@@ -59,7 +87,7 @@ class TestRegistry(unittest.TestCase):
 
     def test_shared_key_uses_same_environment_name(self):
         seen = {}
-        for group in providers.REGISTRY.values():
+        for group in (providers.CHAT, providers.SPEECH):
             for p in group.values():
                 if p["key_service"]:
                     self.assertEqual(seen.setdefault(p["key_service"], p["env"]), p["env"])
@@ -118,6 +146,41 @@ class TestRegistry(unittest.TestCase):
             with self.subTest(key), self.assertRaises(ValueError):
                 providers.validate({**config.DEFAULT_CONFIG, key: value})
         providers.validate(config.DEFAULT_CONFIG)
+
+
+class TestRoute(Case):
+    """服务路线 service_route。没写或留空按自带 API，老配置不用改。"""
+
+    def load(self, **values):
+        Path(os.environ["MEETING_HOME"], "config.json").write_text(json.dumps(values), encoding="utf-8")
+        return config.load_config()
+
+    def test_upgraded_config_behaves_as_before(self):
+        old = {
+            "chat_provider": "openai",
+            "chat_base_url": "https://proxy.example/v1",
+            "chat_key_service": "my-own-key",
+            "summary_model": "c",
+            "fallback_provider": "groq",
+            "fallback_model": "spare",
+        }
+        cfg = self.load(**old)
+        self.assertEqual((cfg["service_route"], providers.route(cfg)), ("", "own_keys"))
+        main = providers.chat(cfg, "summary")
+        self.assertEqual(
+            (main.base_url, main.key_service, main.model),
+            ("https://proxy.example/v1", "my-own-key", "c"),
+        )
+        self.assertEqual(providers.chat(cfg, "summary", provider="groq").model, "spare")
+
+    def test_values(self):
+        for value in providers.ROUTES:
+            self.assertEqual(providers.route(self.load(service_route=value)), value)
+        for value in ("vip", "Own_Keys"):
+            with self.subTest(value), self.assertRaises(config.UserValueError):
+                self.load(service_route=value)
+        with self.assertRaises(config.UserValueError):
+            self.load(service_route=1)
 
 
 class TestChat(Case):

@@ -1,11 +1,22 @@
 // 实时翻译：兼容 OpenAI 的接口和 Claude 的接口，流式返回。主服务商失败时换备用的。
+// 另有两种不用密钥的：谷歌翻译的网页接口、本机的 Hy-MT3。会后那一份在 machine.py，规则一致。
 
 import Foundation
 
 protocol Translating: AnyObject {
     var glossary: String { get set }
+    /// 一句话还没说完时要不要先翻着看。
+    var translatesDrafts: Bool { get }
     func translate(_ source: String, context: [String], onPartial: @escaping (String) -> Void) async throws -> String
+    /// 定稿译文里要对照原文核对的地方，没有时返回空。
+    func check(_ source: String, _ translation: String) async -> String
 }
+
+extension Translating {
+    func check(_ source: String, _ translation: String) async -> String { "" }
+}
+
+extension Translating { var translatesDrafts: Bool { true } }
 
 /// 从流式返回里一点点取出译文。
 struct ReplyReader {
@@ -54,14 +65,24 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
     private let services: [Service]     // 主服务商在前，备用的在后
     private let target: String
     private let meeting: String
+    private let languages: (source: String, target: String)
+    private let local: LocalTranslation?
+    private var googlePause = Date.distantPast
     private let session: URLSession
     private let lock = NSLock()
     private var plain: Set<String> = [] // 不接受可选参数的服务商
     private var failures = 0
     private var skipUntil = Date.distantPast
 
-    init(services: [Service], target: String, meeting: String) {
+    /// 谷歌按请求次数限流，没说完的句子不翻，省着用。
+    var translatesDrafts: Bool { services.first?.endpoint.api != "google" }
+
+    /// `languages` 是语言代码，只有免密钥的两种用到。
+    init(services: [Service], target: String, meeting: String, languages: (source: String, target: String) = ("auto", "zh-Hans"),
+         local: LocalTranslation? = nil) {
         self.services = services
+        self.languages = languages
+        self.local = local
         self.target = target
         self.meeting = meeting
         let c = URLSessionConfiguration.ephemeral
@@ -95,6 +116,11 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
     }
 
     private func ask(_ service: Service, _ source: String, _ context: [String], _ onPartial: @escaping (String) -> Void) async throws -> String {
+        switch service.endpoint.api {
+        case "google": return try await google(service.endpoint, source)
+        case "hymt": return try await hymt(service.endpoint, source, onPartial)
+        default: break
+        }
         let id = service.endpoint.id
         let known = lock.withLock { plain.contains(id) }
         do {
@@ -154,17 +180,67 @@ final class LiveTranslator: NSObject, Translating, URLSessionTaskDelegate {
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: sent)
 
-        let (bytes, response) = try await session.bytes(for: request, delegate: self)
+        return try await read(request, anthropic: anthropic) { mask.show($0, partial: $1) } onPartial: { onPartial($0) }
+    }
+
+    private func read(_ request: URLRequest, anthropic: Bool, session: URLSession? = nil, show: (String, Bool) -> String = { text, _ in text },
+                      onPartial: (String) -> Void) async throws -> String {
+        let (bytes, response) = try await (session ?? self.session).bytes(for: request, delegate: self)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw NSError(domain: "translate", code: status) }
         var reply = ReplyReader(anthropic: anthropic)
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            if try reply.read(line), !reply.text.isEmpty { onPartial(mask.show(reply.text, partial: true)) }
+            if try reply.read(line), !reply.text.isEmpty { onPartial(show(reply.text, true)) }
             if reply.complete { break }
         }
         guard reply.complete, !reply.text.isEmpty else { throw URLError(.cannotParseResponse) }
-        return mask.show(reply.text)
+        return show(reply.text, false)
+    }
+
+    // MARK: 不用密钥的两种
+
+    private func google(_ endpoint: Endpoint, _ source: String) async throws -> String {
+        // 被限流后停 10 秒再试，接着发只会被拦得更久
+        guard lock.withLock({ googlePause < Date() }), var parts = URLComponents(string: endpoint.baseURL) else { throw URLError(.resourceUnavailable) }
+        func code(_ language: String) -> String { ["zh": "zh-CN", "zh-Hans": "zh-CN", "zh-Hant": "zh-TW"][language] ?? language }
+        parts.queryItems = [("client", "gtx"), ("sl", code(languages.source)), ("tl", code(languages.target)), ("dt", "t")].map { URLQueryItem(name: $0, value: $1) }
+        guard let url = parts.url else { throw URLError(.badURL) }
+        var mask = NumberMask()
+        let text = hideNumbers ? mask.hide(source) : source
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 8
+        request.setValue("application/x-www-form-urlencoded;charset=utf-8", forHTTPHeaderField: "Content-Type")
+        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        // 会议内容放在正文里，不写进网址
+        request.httpBody = Data(("q=" + (text.addingPercentEncoding(withAllowedCharacters: safe) ?? "")).utf8)
+        let (data, response) = try await session.data(for: request, delegate: self)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 429 { lock.withLock { googlePause = Date().addingTimeInterval(10) } }
+        guard status == 200 else { throw NSError(domain: "translate", code: status) }
+        let rows = (try JSONSerialization.jsonObject(with: data) as? [Any])?.first as? [Any] ?? []
+        let result = rows.compactMap { ($0 as? [Any])?.first as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !result.isEmpty else { throw URLError(.cannotParseResponse) }
+        return mask.show(result)
+    }
+
+    /// 这个模型只认固定的提示词，不看上文、会议背景和词库。
+    private func hymt(_ endpoint: Endpoint, _ source: String, _ onPartial: @escaping (String) -> Void) async throws -> String {
+        guard let local else { throw URLError(.resourceUnavailable) }
+        let base = try await local.address()
+        let prompts = endpoint.options["prompts"] as? [String: String] ?? [:], chinese = languages.target.hasPrefix("zh")
+        let name = chinese ? prompts["zh_" + languages.target] ?? "" : target
+        let prompt = (prompts[chinese ? "zh" : "en"] ?? "").replacingOccurrences(of: "{target}", with: name) + source
+        var request = URLRequest(url: base.appendingPathComponent("chat/completions"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer " + local.key, forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "messages": [["role": "user", "content": prompt]], "temperature": 0, "max_tokens": 1024, "stream": true,
+        ])
+        return try await read(request, anthropic: false, session: LocalTranslation.session, onPartial: onPartial)
     }
 
     /// 不跟着跳转走，免得把密钥带到别的地址。
@@ -225,6 +301,7 @@ enum LiveSources {
     static func translator(_ config: Config, language: String, terms: [String]) -> Translating? {
         let target = config.string("target_language")
         guard !Services.sameLanguage(language, target) else { return nil }
+        if FreeRoute.on(config) { return FreeTranslator.chosen(config).live(config, language: language, target: target) }
         let services = [Services.chat(config, role: .live), fallback(config)].compactMap { $0 }.compactMap { e -> LiveTranslator.Service? in
             let key = Services.key(e) ?? ""
             guard !e.baseURL.isEmpty, !e.model.isEmpty, !key.isEmpty || e.keyOptional else { return nil }
@@ -240,7 +317,7 @@ enum LiveSources {
     /// 备用服务商用它自己的地址和模型，不套用主服务商的。规则和 providers.py 一致。
     nonisolated static func fallback(_ config: Config) -> Endpoint? {
         let id = config.string("fallback_provider")
-        guard !id.isEmpty, id != Services.chatProvider(config)?.id,
+        guard !FreeRoute.on(config), !id.isEmpty, id != Services.chatProvider(config)?.id,
               let p = Services.chatProviders.first(where: { $0.id == id }) else { return nil }
         let model = config.string("fallback_model")
         return Endpoint(id: p.id, name: p.name, api: p.raw["api"] as? String ?? "openai", baseURL: p.text("base_url"),

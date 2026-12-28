@@ -62,7 +62,7 @@ final class SocketServer {
 
 /// 假的 HTTP 服务器：每个请求按顺序取一个回答。
 final class HTTPServer {
-    struct Request { let head: String; let body: [String: Any] }
+    struct Request { let head: String; let body: [String: Any]; let text: String }
     private let listener: NWListener
     private let q = DispatchQueue(label: "http-server")
     private var got: [Request] = []
@@ -96,7 +96,8 @@ final class HTTPServer {
                 .flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
             let body = all[split.upperBound...]
             guard body.count >= size else { self.read(link, all); return }
-            self.got.append(Request(head: head, body: (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]))
+            self.got.append(Request(head: head, body: (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:],
+                                    text: String(decoding: body, as: UTF8.self)))
             let reply = self.replies.count > 1 ? self.replies.removeFirst() : self.replies[0]
             link.send(content: Data(reply.utf8), completion: .contentProcessed { _ in link.cancel() })
         }
@@ -155,6 +156,7 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         sentences()
         try pauses()
         requests()
+        try await checkStandard()
         try await xai()
         try await deepgram()
         try await elevenlabs()
@@ -165,8 +167,10 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await refusals()
         try await translation()
         try await fallback()
+        try await withoutKeys()
         try selection()
         try await onThisMac()
+        try await freeRoute()
         meetings()
         hotKeys()
         calendar()
@@ -378,6 +382,24 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         precondition(n.url!.absoluteString == "wss://stt-rt.soniox.com/transcribe-websocket" && n.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
         for r in [x, d, l, o, a, n] { precondition(!r.url!.absoluteString.contains("test-key")) }
         print("PASS connection requests")
+    }
+
+    @MainActor static func checkStandard() async throws {
+        for ready in [true, false] {
+            let server = try SocketServer(greeting: [ready ? #"{"type":"transcript.created"}"# : #"{"type":"error"}"#])
+            var cfg = Config()
+            cfg.raw["stt_base_url"] = server.url
+            let endpoint = Services.speech(cfg, stage: .live)!
+            precondition(endpoint.baseURL == server.url)
+            do {
+                try await XaiSpeech.checkConnection(endpoint, key: "candidate")
+                precondition(ready)
+            } catch {
+                precondition(!ready)
+            }
+            precondition(server.frames.isEmpty)
+        }
+        print("PASS standard speech handshake without audio")
     }
 
     @MainActor static func xai() async throws {
@@ -686,6 +708,65 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         print("PASS fallback, truncated replies, redirects")
     }
 
+    /// 免费路线的两种：谷歌的网页接口，和本机的 Hy-MT3（这里用脚本代替模型进程）。
+    static func withoutKeys() async throws {
+        func json(_ text: String) -> String { "HTTP/1.1 200 OK\r\nContent-Length: \(text.utf8.count)\r\nConnection: close\r\n\r\n\(text)" }
+        let google = try HTTPServer([json(#"[[["打给 PHONE_1。","Call",null],["谢谢","Thanks",null]],null,"en"]"#), HTTPServer.status(429)])
+        let t = LiveTranslator(services: [service("google", google.url + "/single", api: "google")], target: "Chinese", meeting: "机密背景",
+                               languages: ("pt", "zh-Hant"))
+        t.hideNumbers = true
+        t.localHosts = []
+        t.glossary = "机密词"
+        let text = try await t.translate("Call 13800138000 & say 10%+", context: ["上一句"]) { _ in }
+        precondition(text == "打给 13800138000。谢谢", text)
+        let sent = google.requests[0]
+        precondition(sent.head.hasPrefix("POST /single?client=gtx&sl=pt&tl=zh-TW&dt=t "), sent.head)
+        precondition(sent.text == "q=Call%20PHONE_1%20%26%20say%2010%25%2B", sent.text)   // 只有这句话，号码遮住
+        precondition(!t.translatesDrafts)
+        // 被限流后先停一会儿，不接着发
+        for _ in 0..<3 { if (try? await t.translate("x", context: []) { _ in }) != nil { fatalError("应该失败") } }
+        precondition(google.requests.count == 2, "\(google.requests.count)")
+
+        let model = try HTTPServer([HTTPServer.openAI("Ho", "la")])
+        let folder = NSTemporaryDirectory() + "hymt-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        // 报出端口后等标准输入关掉，再留个记号
+        try "sleep 0.3; echo '{\"port\": \(model.url.split(separator: ":").last!)}'; cat >/dev/null; echo \"$LLAMA_API_KEY\" >'\(folder)/closed'\n"
+            .write(toFile: folder + "/fake.sh", atomically: true, encoding: .utf8)
+        try "#!/bin/sh\nshift; exec /bin/sh \"$@\"\n".write(toFile: folder + "/python", atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder + "/python")
+        var key = ""
+        do {
+            let local = LocalTranslation(python: folder + "/python", script: folder + "/fake.sh")!
+            key = local.key
+            let options = Services.translators["hymt"]!.raw
+            let u = LiveTranslator(services: [service("hymt", "", api: "hymt", options: options)], target: "Spanish", meeting: "背景",
+                                   languages: ("en", "es"), local: local)
+            final class Parts: @unchecked Sendable { var list: [String] = [] }
+            let parts = Parts()
+            let hello = try await u.translate("Hello", context: ["before"]) { parts.list.append($0) }   // 等模型就绪再发
+            precondition(hello == "Hola" && parts.list == ["Ho", "Hola"] && u.translatesDrafts)
+            let body = model.requests[0]
+            let messages = body.body["messages"] as! [[String: String]]
+            precondition(body.head.hasPrefix("POST /v1/chat/completions") && body.head.contains("Bearer " + key))
+            precondition(messages.count == 1 && messages[0]["content"]!.hasPrefix("Translate the following text into Spanish.")
+                         && messages[0]["content"]!.hasSuffix("\n\nHello"), "\(messages)")
+            let zh = LiveTranslator(services: [service("hymt", "", api: "hymt", options: options)], target: "", meeting: "",
+                                    languages: ("en", "zh-Hant"), local: local)
+            _ = try await zh.translate("Hello", context: []) { _ in }
+            precondition((model.requests[1].body["messages"] as! [[String: String]])[0]["content"]!.hasPrefix("将以下文本翻译为繁体中文，"))
+        }
+        // 没人用了，进程要自己退出
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: folder + "/closed") { try await Task.sleep(for: .milliseconds(50)) }
+        let closed = try String(contentsOfFile: folder + "/closed", encoding: .utf8)
+        precondition(closed == key + "\n")
+        // 模型没起来：报错，不能一直等
+        try "exit 1\n".write(toFile: folder + "/fake.sh", atomically: true, encoding: .utf8)
+        if (try? await LocalTranslation(python: folder + "/python", script: folder + "/fake.sh")!.address()) != nil { fatalError("应该失败") }
+        print("PASS key-free translation")
+    }
+
     @MainActor static func selection() throws {
         var c = Config.load()
         precondition(LiveSources.englishName("ja") == "Japanese" && LiveSources.englishName("zh-Hant").contains("繁"))
@@ -713,6 +794,95 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
     }
 
     /// 真正的小程序只能在 macOS 26 以上跑，这里用脚本代替，查它怎样被选中、启动和收尾。
+    /// 免费路线：识别和翻译都在本机，不挑云端服务。翻译和核对小程序用假的代替
+    @MainActor static func freeRoute() async throws {
+        var config = Config.load()
+        for (key, value) in ["service_route": "free", "live_asr": "xai", "final_asr": "openai", "chat_provider": "openai",
+                             "fallback_provider": "ollama", "fallback_model": "demo", "target_language": "zh-Hans"] {
+            config.raw[key] = value
+        }
+        precondition(FreeRoute.on(config) && !FreeRoute.on(Config()))
+        precondition(Services.speech(config, stage: .live)!.api == "system" && Services.speech(config, stage: .final)!.api == "system")
+        precondition(Services.chat(config, role: .live) == nil && Services.chat(config, role: .summary) == nil)
+        precondition(LiveSources.fallback(config) == nil && !Services.canTranslate(config))
+        precondition(Services.translationName(config).contains("Apple") && Services.privacy(config).contains("都在这台 Mac 上完成"))
+        // 翻译三选一：没选过是 Apple；谷歌和 Hy-MT3 只有选了才用，也不接备用服务商
+        precondition(FreeTranslator.chosen(config) == .apple && Services.valid(config))
+        precondition(Set(Services.translators.keys) == Set(FreeTranslator.allCases.map(\.rawValue)))
+        precondition(Services.chatProviders.allSatisfy { Services.translators[$0.id] == nil })
+        config.raw["free_translator"] = "google"
+        precondition(Services.valid(config) && Services.privacy(config).contains("发给谷歌翻译"))
+        let google = LiveSources.translator(config, language: "en", terms: []) as! CheckedTranslator
+        precondition(!google.translatesDrafts && google.problem == nil && (google.engine as! LiveTranslator).hideNumbers == false)
+        config.raw["free_translator"] = "hymt"   // 测试机上没装模型
+        precondition(!LocalTranslation.installed && LiveSources.translator(config, language: "en", terms: []) == nil)
+        precondition(FreeTranslator.hymt.problem(language: "en", target: "zh-Hans") != nil && Services.privacy(config).contains("都在这台 Mac 上完成"))
+        config.raw["free_translator"] = "bing"
+        precondition(!Services.valid(config))
+        config.raw["free_translator"] = ""
+        precondition(LiveSources.translator(config, language: "zh", terms: []) == nil)   // 不用翻
+
+        let folder = NSTemporaryDirectory() + "free-\(UUID().uuidString)/"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder); unsetenv("MEETING_TRANSLATE_TOOL") }
+        // 按请求里的 id 回话
+        let head = """
+        #!/bin/sh
+        [ "$1" = list ] && { echo '{"languages":{"en":"installed","pt":"supported"}}'; exit; }
+        while IFS= read -r line; do
+          id=$(printf '%s' "$line" | sed 's/.*"id":\\([0-9]*\\).*/\\1/')
+        """
+        let replies = [
+            "translate": """
+              case "$line" in
+                *NOPACK*) echo "{\\"id\\":$id,\\"source\\":\\"pt\\",\\"error\\":\\"not_installed\\"}" ;;
+                *) echo "{\\"id\\":$id,\\"source\\":\\"en\\",\\"text\\":\\"译文\\"}" ;;
+              esac
+            done
+            """,
+            "check": """
+              echo "{\\"id\\":$id,\\"warnings\\":[\\"折扣待核实\\"]}"
+            done
+            """,
+        ]
+        for (name, body) in replies {
+            try (head + "\n" + body + "\n").write(toFile: folder + name, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder + name)
+        }
+        setenv("MEETING_TRANSLATE_TOOL", folder + "missing", 1)
+        precondition(AppleTranslation.tool == nil && LiveSources.translator(config, language: "en", terms: []) == nil)
+        precondition(AppleTranslation.problem(language: "en", target: "zh-Hans") != nil)
+        setenv("MEETING_TRANSLATE_TOOL", folder + "translate", 1)
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 else {
+            precondition(AppleTranslation.tool == nil)
+            print("SKIP on-device translation (needs macOS 26)")
+            return
+        }
+        precondition(AppleTranslation.problem(language: "en", target: "zh-Hans") == nil)
+        precondition(AppleTranslation.problem(language: "pt", target: "zh-Hans")!.contains("语言包"))
+        precondition(AppleTranslation.problem(language: "auto", target: "zh-Hans") == nil)
+
+        config.raw["python"] = folder + "check"
+        precondition(Config.set("python", folder + "check"))
+        defer { precondition(Config.set("python", "")) }
+        let translator = LiveSources.translator(config, language: "en", terms: []) as! CheckedTranslator
+        final class Parts: @unchecked Sendable { var list: [String] = [] }
+        let parts = Parts()
+        for _ in 0..<2 {   // 同一个小进程接着用
+            let text = try await translator.translate("hello", context: []) { parts.list.append($0) }
+            precondition(text == "译文" && translator.problem == nil)
+        }
+        precondition(parts.list == ["译文", "译文"])
+        do {
+            _ = try await translator.translate("NOPACK", context: []) { _ in }
+            preconditionFailure()
+        } catch {}
+        precondition(translator.problem?.contains("语言包") == true)
+        let doubt = await translator.check("five percent off", "打五折")
+        precondition(doubt == "折扣待核实", doubt)
+        print("PASS free route uses only this Mac, reports missing language packs and flags doubtful lines")
+    }
+
     @MainActor static func onThisMac() async throws {
         let tool = NSTemporaryDirectory() + "speech-\(UUID().uuidString)"
         let script = """

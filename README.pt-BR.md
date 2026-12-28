@@ -3,23 +3,23 @@
 [![tests](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml/badge.svg)](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[English](README.md) · [Español](README.es.md) · **Português (BR)** · [简体中文](README.zh-CN.md)
+[简体中文](README.md) · [English](README.en.md) · [Español](README.es.md) · **Português (BR)**
 
 O Hearlate exibe legendas traduzidas em tempo real para reuniões reproduzidas no computador e gera, ao final, uma transcrição bilíngue com horários, ata e página interativa de revisão. Foi feito para quem precisa acompanhar e conferir reuniões em outro idioma. Tanto o aplicativo de barra de menus do macOS quanto o [cliente independente para Windows](windows/) capturam o áudio do sistema diretamente, sem colocar nenhum bot na chamada.
 
-**Baixar 1.0.5** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/SHA256SUMS.txt)
+**Baixar 1.0.6** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/SHA256SUMS.txt)
 
-> **Nota sobre a interface:** A interface do macOS está disponível em inglês, espanhol, português do Brasil e chinês simplificado. Ela segue o idioma do sistema e pode ser trocada em **Ajustes → Geral**. A interface do aplicativo para Windows continua disponível apenas em chinês.
+> **Nota sobre a interface:** O app para Mac abre em chinês simplificado e traduz para o chinês. Na primeira abertura, escolha **English**, **Español** ou **Português (BR)** no topo da janela principal; o idioma da tradução muda junto. Depois, troque em **Ajustes → Geral** (「设置 → 通用」 na interface chinesa), onde também é possível seguir o idioma do sistema. Ao atualizar de uma versão anterior, seus idiomas não mudam. A interface do aplicativo para Windows continua disponível apenas em chinês.
 
 ## Teste uma negociação em um minuto
 
-Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR)** (interface em inglês, espanhol, português do Brasil e chinês simplificado; idioma falado selecionável entre inglês, espanhol e português), clique em **Testar reunião de exemplo** dentro do app ou extraia o pacote offline e abra `index.html`. Não exige instalação, chave de API, microfone nem permissão de gravação. O diálogo é fictício e a ata e as tarefas são extraídas localmente por regras determinísticas. A reprodução usa uma voz local instalada no sistema quando disponível, ou apenas legendas cronometradas. Tudo volta ao estado inicial ao fechar.
+Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR)** (interface em inglês, espanhol, português do Brasil e chinês simplificado; idioma falado selecionável entre inglês, espanhol e português), clique em **Testar reunião de exemplo** dentro do app ou extraia o pacote offline e abra `index.html` (ele abre em chinês; escolha seu idioma no canto superior direito). Não exige instalação, chave de API, microfone nem permissão de gravação. O diálogo é fictício e a ata e as tarefas são extraídas localmente por regras determinísticas. A reprodução usa uma voz local instalada no sistema quando disponível, ou apenas legendas cronometradas. Tudo volta ao estado inicial ao fechar.
 
 1. Clique em **Reproduzir** para ouvir Elena informar se a cotação de USD 48.500,00 inclui frete. Clique em qualquer horário para ouvir novamente a partir daquela fala, ou troque o idioma falado na barra do player.
 2. Busque por `frete` nas duas reuniões para comparar com a oferta inicial de USD 51.000,00. Limpe a busca e confira **Pagamento** e **Entrega e tarefas**.
 3. Abra **Tarefas** para verificar quem se comprometeu a enviar o contrato e confirmar o frete, e marque os itens concluídos.
 
-![Revisão comercial lado a lado de duas reuniões fictícias (interface em inglês)](docs/review.png)
+![Revisão comercial lado a lado de duas reuniões fictícias (interface em inglês)](docs/review.en.png)
 
 ### Revisar suas próprias reuniões
 
@@ -29,22 +29,22 @@ Antes de uma reunião, você pode selecionar um glossário de cliente: gerencie 
 
 ## Legendas em tempo real e biblioteca de reuniões
 
-![Janela de legendas com as falas anteriores, a tradução atual e o texto original (interface em inglês)](docs/caption-full.png)
+![Janela de legendas com as falas anteriores, a tradução atual e o texto original (interface em inglês)](docs/caption-full.en.png)
 
 O modo compacto exibe apenas a tradução atual.
 
-![Janela compacta de legendas (interface em inglês)](docs/caption-compact.png)
+![Janela compacta de legendas (interface em inglês)](docs/caption-compact.en.png)
 
 A janela principal lista todas as reuniões. Clique em qualquer horário em verde para reproduzir a gravação a partir daquele momento.
 
-![Janela principal com lista de reuniões, ata, tempo de fala e barra de reprodução (interface em inglês)](docs/main-window.png)
+![Janela principal com lista de reuniões, ata, tempo de fala e barra de reprodução (interface em inglês)](docs/main-window.en.png)
 
 **Peça consentimento aos participantes antes de gravar.** O áudio do sistema captura o som de todos os aplicativos do computador. Feche players e notificações desnecessárias e use fones de ouvido sempre que possível. O Hearlate não inclui chaves de API, modelos, certificados de assinatura nem gravações de exemplo.
 
 | Recurso | macOS | Windows |
 | --- | --- | --- |
 | Legendas em tempo real | 12 serviços em nuvem ou reconhecimento local; reconecta se cair e assume localmente se instalado | Somente xAI; reconecta se cair |
-| Tradução e ata | 15 serviços, incluindo Ollama e LM Studio no seu Mac | Somente DeepSeek |
+| Tradução e ata | 15 serviços, incluindo Ollama e LM Studio no seu Mac | xAI Grok ou DeepSeek |
 | Gravação | Trilhas separadas de microfone e sistema, exportadas em M4A estéreo | Áudio do sistema e microfone opcional, WAV estéreo |
 | Formatos de arquivo | Word (`.docx`), texto puro, HTML interativo com áudio, legendas, Markdown | Texto puro, HTML interativo com áudio |
 | Dependências | Python já incluso no app | Electron já incluso no instalador |
@@ -58,13 +58,15 @@ Requer um Mac com Apple Silicon e macOS 14.4 ou superior. Não precisa instalar 
 1. Baixe o arquivo `macOS-arm64.dmg` na [última versão](https://github.com/inkharbor7665/Hearlate/releases/latest), abra e arraste o Hearlate para **Aplicativos**.
 2. Dê um duplo clique no Hearlate. Como o app ainda não é notarizado pela Apple, o macOS avisará que não consegue verificá-lo — clique em **OK / Concluído**.
 3. Abra **Ajustes do Sistema → Privacidade e Segurança**, role até o final e clique em **Abrir Mesmo Assim** ao lado do Hearlate. Isso só é necessário na primeira vez.
-4. A janela principal se abre e **Verificação pré-reunião** mostra o que falta. Clique em **Ajustes** para configurar seus provedores e chaves, e depois clique em **Salvar e testar**. Ao fechar a janela, reabra pelo ícone do Hearlate na barra de menus.
+4. Confira as permissões na janela principal. Em Macs compatíveis, escolha a opção gratuita e baixe os pacotes de idiomas ou use sua chave de API. Reabra a janela pela barra de menus.
 
 ### Escolher serviços de reconhecimento de voz e tradução
 
 O Hearlate separa o **reconhecimento de voz** (áudio para texto) da **tradução e ata** (texto para legendas traduzidas e resumos). No macOS, você pode escolher qualquer provedor em nuvem para cada etapa, ou rodar ambos localmente no seu Mac usando o reconhecimento nativo da Apple / Whisper local e Ollama / LM Studio. Veja o comparativo completo em [Choosing Speech Recognition and Translation Services](docs/services.en.md) (em inglês).
 
-Sem alterar as configurações, o app vem configurado por padrão com **xAI** para reconhecimento de voz, **DeepSeek** para tradução e ata, e traduz para o idioma da interface. Você pode trocar os provedores e ajustar `target_language` (por exemplo `pt`, `en` ou `es`) em **Ajustes → Serviços** ou em `config.json`.
+**Grátis** é a opção inicial em Macs compatíveis com macOS 26 ou posterior. Baixe os pacotes de reconhecimento e tradução da Apple. Você pode copiar a transcrição para pedir a ata a uma IA. Também pode usar o Hy-MT local ou o Google, que recebe o texto.
+
+**Chave de API própria** é a opção inicial nas versões anteriores. Cole e valide uma chave da xAI Grok para reconhecimento, tradução e atas automáticas. A xAI recebe áudio e texto e cobra pelo uso. Você pode mudar de provedor. A tabela a seguir se aplica a essa opção.
 
 | Função | O que faz | Se não estiver configurado |
 | --- | --- | --- |
@@ -145,7 +147,7 @@ O diretório de dados padrão é `~/Library/Application Support/Hearlate`. A mai
 
 | Chave | Descrição |
 | --- | --- |
-| `language`, `target_language` | Idioma da reunião (`auto` ou código em [languages.json](meeting_translate/languages.json)) e idioma de tradução (definido pelo idioma da interface na primeira abertura) |
+| `language`, `target_language` | Idioma da reunião (`auto` ou código em [languages.json](meeting_translate/languages.json)) e idioma de tradução (`zh-Hans` em uma instalação nova; muda com o idioma de interface escolhido na primeira abertura) |
 | `live_asr`, `final_asr` | Provedor de reconhecimento ao vivo e pós-reunião (padrão `xai`). Veja [Choosing Services](docs/services.en.md) |
 | `chat_provider` | Provedor de tradução e ata; vazio usa DeepSeek |
 | `live_model`, `final_model`, `summary_model` | Modelos para legendas ao vivo, tradução completa e ata; vazio usa o padrão |
@@ -226,7 +228,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Tela principal no Windows (interface em chinês)">
 
-Baixe e execute o [instalador Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/Hearlate-1.0.5-Windows-x64.exe). Ele instala no diretório do usuário e já inclui Electron, dispensando Node.js. Como o instalador não é assinado, o Windows pode avisar sobre editor desconhecido — confira a origem e o [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.5/SHA256SUMS.txt).
+Baixe e execute o [instalador Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Windows-x64.exe). Ele instala no diretório do usuário e já inclui Electron, dispensando Node.js. Como o instalador não é assinado, o Windows pode avisar sobre editor desconhecido — confira a origem e o [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/SHA256SUMS.txt).
 
 Para rodar a partir do código-fonte, você precisa de Node.js 22 e npm. No PowerShell, a partir da raiz do projeto:
 
@@ -236,7 +238,7 @@ npm ci
 npm start
 ```
 
-O cliente Windows atualmente oferece suporte apenas a **xAI** (reconhecimento de voz) e **DeepSeek** (tradução e ata). Informe suas chaves dentro do app antes de gravar uma reunião real. As chaves são armazenadas com o `safeStorage` do Electron, e o app recusa salvá-las se a criptografia do sistema não estiver disponível; troque ou remova em 「管理密钥」 (Gerenciar chaves). A gravação exige um dispositivo de reprodução ativo; microfone é opcional. O Windows pode exibir um aviso de compartilhamento de tela, mas apenas o áudio é gravado.
+O Windows usa uma chave da **xAI Grok** para reconhecimento, tradução e atas. Você ainda pode usar o **DeepSeek** para tradução e atas. As chaves são armazenadas com o `safeStorage` do Electron, e o app recusa salvá-las se a criptografia do sistema não estiver disponível; troque ou remova em 「管理密钥」 (Gerenciar chaves). A gravação exige um dispositivo de reprodução ativo; microfone é opcional. O Windows pode exibir um aviso de compartilhamento de tela, mas apenas o áudio é gravado.
 
 Os dados do app ficam em `%APPDATA%\Hearlate` e as reuniões em `Hearlate` na pasta Documentos (sobrescreva com caminhos absolutos em `MEETING_HOME` e `MEETING_OUTPUT_DIR`). O cliente Windows tem código independente: não lê o `config.json` do macOS e não conta com fallback local via Whisper.
 
@@ -248,7 +250,7 @@ Relatos de bugs, melhorias de documentação e pull requests são bem-vindos. Le
 - `bash tests/run.sh` roda testes offline de Swift e Python em uma sessão desktop do macOS (requer apenas Xcode Command Line Tools; usa pasta de dados temporária, Keychain temporário, áudio sintético e servidores simulados).
 - `./package.sh` gera o DMG do macOS em `dist/`.
 - Ao enviar uma tag `v*`, o CI compila automaticamente o DMG do macOS, instalador Windows, ZIP de demonstração e `SHA256SUMS.txt` em um rascunho de release.
-- `bash tests/preview.sh` gera prévias fictícias em pasta temporária (usadas para as capturas de macOS em `docs/`). Acrescente `es`, `pt-BR` ou `zh-Hans` para gerar outro idioma da interface.
+- `bash tests/preview.sh` gera prévias fictícias em pasta temporária (usadas para as capturas de macOS em `docs/`). Por padrão gera a interface em chinês; acrescente `en`, `es` ou `pt-BR` para outro idioma. As capturas em inglês terminam em `.en.png`.
 - Em `windows/`, execute `npm ci` e depois `npm test` (testes de interface requerem Google Chrome; testes Electron requerem sessão desktop). `npm run dist` gera o instalador Windows.
 - Com Ruff instalado, execute `ruff check .` e `ruff format --check .`.
 

@@ -1,5 +1,7 @@
 {
   "ui_language": "auto",
+  "service_route": "",
+  "free_translator": "",
   "language": "auto",
   "target_language": "zh-Hans",
   "live_asr": "xai",

@@ -28,6 +28,8 @@ jobs:
           mkdir "$RUNNER_TEMP/disk"
           hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" dist/*.dmg
           ditto "$RUNNER_TEMP/disk/Hearlate.app" "$RUNNER_TEMP/Hearlate.app"
+          test -x "$RUNNER_TEMP/Hearlate.app/Contents/MacOS/HearlateSpeech"
+          test -x "$RUNNER_TEMP/Hearlate.app/Contents/MacOS/HearlateTranslate"
           python="$RUNNER_TEMP/Hearlate.app/Contents/Resources/python/bin/python3.12"
           env -i HOME="$HOME" PATH=/usr/bin:/bin MEETING_HOME="$RUNNER_TEMP/home" MEETING_KEEP_RAW=1 MEETING_UI_LANG=en HF_HUB_OFFLINE=1 \
             "$python" -IB -m unittest discover -s tests

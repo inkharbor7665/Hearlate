@@ -103,15 +103,27 @@ struct Config {
         }
     }
 
-    /// 首次启动、既没有 config.json 也没有已有会议存档时，按当前界面语言写入默认译文语言。
-    @discardableResult static func initTargetLanguageIfFirstLaunch(in home: String = Paths.appSupport, language: UILanguage = UILanguage.current) -> Bool {
-        let fm = FileManager.default
-        let configPath = home + "/config.json"
-        guard !fm.fileExists(atPath: configPath), !hasExistingArchives(in: home) else { return false }
+    /// 全新安装：既没有 config.json，也没有会议存档。
+    static func isNewInstall(in home: String = Paths.appSupport) -> Bool {
+        !FileManager.default.fileExists(atPath: home + "/config.json") && !hasExistingArchives(in: home)
+    }
+
+    /// 全新安装时写下默认语言：界面和译文都是简体中文，主窗口再给一次换语言的机会。
+    /// 老用户一个字都不写，界面和译文语言保持原样。和 config.py 的 init_first_run 一致。
+    @discardableResult static func initLanguagesIfFirstLaunch(
+        in home: String = Paths.appSupport, supportsFree: Bool = ServiceRoute.supportsFree,
+        legacyChat: @autoclosure () -> Bool = Keychain.has(service: "hearlate-chat", env: "DEEPSEEK_API_KEY")
+    ) -> Bool {
+        guard isNewInstall(in: home) else { return false }
+        var values: [String: Any] = ["ui_language": "zh-Hans", "target_language": "zh-Hans", "choose_language": true]
+        if !legacyChat() {
+            values["chat_provider"] = "xai"
+            values["service_route"] = (supportsFree ? ServiceRoute.free : .ownKeys).rawValue
+        }
         do {
-            try fm.createDirectory(atPath: home, withIntermediateDirectories: true)
-            let data = try JSONSerialization.data(withJSONObject: ["target_language": language.targetLanguage], options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: URL(fileURLWithPath: configPath), options: .atomic)
+            try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+            let data = try JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: URL(fileURLWithPath: home + "/config.json"), options: .atomic)
             return true
         } catch {
             log("first-launch config write failed")

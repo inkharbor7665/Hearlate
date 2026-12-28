@@ -21,6 +21,11 @@ final class StartModel {
     var canRecognize = false
     var needsTranslation = true
     var canTranslate = false
+    var showRoute: ((ServiceRoute) -> Void)?
+    var offerStandard = false
+    var free = false               // 免费路线
+    var freeProblem: String?       // 免费路线现在翻不了的原因
+    var canSummarize = false
     var configValid = true
     // 下面几句话要查钥匙串才知道，刷新时算好，不能放到绘制时再查
     var recognizer = ""
@@ -56,11 +61,15 @@ final class StartModel {
         microphone = AVCaptureDevice.authorizationStatus(for: .audio)
         let system = SystemSpeech.ready(config.language)
         canRecognize = SettingsWindow.canRecognize(config, system: system)
-        recognizerMissing = config.liveASR == "system"
+        free = FreeRoute.on(config)
+        freeProblem = free ? FreeTranslator.chosen(config).problem(language: config.language, target: config.string("target_language")) : nil
+        recognizerMissing = config.liveASR == "system" || free
             ? (config.language == "auto" ? L("还没下载语音包") : L("还没下载{0}语音包", Services.languageName(config.language)))
             : L("填一个识别服务的密钥，或者改用 Mac 自带的识别")
         needsTranslation = !Services.sameLanguage(config.language, config.string("target_language"))
         canTranslate = Services.canTranslate(config)
+        offerStandard = !canTranslate && Services.standard(config)
+        canSummarize = Services.canSummarize(config)
         recognizer = Services.recognitionName(config, system: system)
         translator = Services.translationName(config)
         privacy = Services.privacy(config)
@@ -170,6 +179,22 @@ struct StartForm: View {
         VStack(spacing: 0) {
             GeometryReader { space in Form {
                 Section {
+                    if ServiceRoute.supportsFree, let showRoute = model.showRoute {
+                        LabeledContent(L("服务方式")) {
+                            ForEach(ServiceRoute.allCases) { route in
+                                Button {
+                                    showRoute(route)
+                                } label: {
+                                    if model.free == (route == .free) {
+                                        Label(route.title, systemImage: "checkmark")
+                                    } else {
+                                        Text(route.title)
+                                    }
+                                }
+                                .disabled(!model.configValid)
+                            }
+                        }
+                    }
                     TextField(L("会议名称"), text: $model.name, prompt: Text(L("例如 项目周会，可以不填"))).focused($nameFocused).onSubmit(start)
                     Picker(selection: $model.room) {
                         Text(L("线上会议")).tag(false)
@@ -208,8 +233,15 @@ struct StartForm: View {
                 }
                 Section(L("开会前检查")) {
                     microphone
-                    recognition
-                    if model.needsTranslation { translation }
+                    if model.offerStandard {
+                        if model.canRecognize { recognition }
+                        StatusRow(mark: .attention, title: model.canRecognize ? L("翻译和纪要") : L("语音识别") + " · " + L("翻译和纪要"), detail: L("只需一把 xAI Grok 密钥")) {
+                            Button(L("快速连接"), action: settings)
+                        }
+                    } else {
+                        recognition
+                        if model.needsTranslation { translation }
+                    }
                     sound
                 }
             }
@@ -265,8 +297,16 @@ struct StartForm: View {
     }
 
     @ViewBuilder private var translation: some View {
-        if model.canTranslate {
+        if model.free {
+            if let problem = model.freeProblem {
+                StatusRow(mark: .attention, title: L("还不能翻译"), detail: L("{0}。可以开会，但只显示原文", problem)) { Button(L("去设置"), action: settings) }
+            } else {
+                StatusRow(mark: .good, title: L("翻译"), detail: model.translator) {}
+            }
+        } else if model.canSummarize {
             StatusRow(mark: .good, title: L("翻译和纪要"), detail: model.translator) {}
+        } else if model.canTranslate {
+            StatusRow(mark: .attention, title: L("还不能写纪要"), detail: L("字幕能翻译，会后用的模型还没选全")) { Button(L("去设置"), action: settings) }
         } else {
             StatusRow(mark: .attention, title: L("还不能翻译"), detail: L("可以开会，但只显示原文，会后也写不了纪要")) { Button(L("去设置"), action: settings) }
         }

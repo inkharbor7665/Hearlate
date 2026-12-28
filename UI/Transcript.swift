@@ -104,8 +104,9 @@ struct LiveTranscript: View {
                     if live.translated { Badge(text: L("译文暂缺")) }
                     Text(Highlights.text(line.source, find: model.find)).font(.title3)
                 } else {
+                    if !line.check.isEmpty { Badge(text: L("对照原文：{0}", line.check)) }
                     Text(Highlights.text(zh, find: model.find)).font(.title3)
-                    if model.sourceShown { Text(Highlights.text(line.source, enabled: false, find: model.find)).foregroundStyle(.secondary) }
+                    if model.sourceShown || !line.check.isEmpty { Text(Highlights.text(line.source, enabled: false, find: model.find)).foregroundStyle(.secondary) }
                 }
                 JotLines(jots: jots)
             }

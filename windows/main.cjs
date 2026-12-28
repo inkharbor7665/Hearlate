@@ -7,6 +7,7 @@ const {
   session,
   shell,
   safeStorage,
+  clipboard,
   powerSaveBlocker,
 } = require('electron');
 const fs = require('node:fs'),
@@ -63,12 +64,13 @@ function list() {
     .reverse();
 }
 function state() {
-  let active = false;
+  let active = false, legacy = false;
   try {
     const keys = keysStore.read();
-    active = Boolean(keys.x && keys.d);
+    active = true;
+    legacy = !!keys.d;
   } catch {}
-  return { active, list: list() };
+  return { active, legacy, list: list() };
 }
 function stopRecording() {
   live?.close();
@@ -202,7 +204,20 @@ function bind() {
       }
       if (cmd === 'profiles')
         return { profiles: reviewData.profiles(profilesFile, opt.name ? opt : null) };
-      if (cmd === 'saveKeys') return keysStore.save(opt);
+      if (cmd === 'saveKeys') {
+        if (opt.paste === true) {
+          const x = clipboard.readText().trim();
+          if (!/^xai-[!-~]{12,2044}$/.test(x))
+            return { error: '剪贴板中没有可识别的 xAI 密钥，请手动粘贴。' };
+          opt = { x, provider: 'xai' };
+        }
+        busy = true;
+        try {
+          return await keysStore.connect(opt, engine.checkKeys);
+        } finally {
+          busy = false;
+        }
+      }
       if (cmd === 'forget') return keysStore.forget();
       if (cmd === 'begin') {
         const keys = keysStore.read();

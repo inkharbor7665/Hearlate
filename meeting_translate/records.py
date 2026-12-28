@@ -20,7 +20,7 @@ from .i18n import t
 
 VERSION = 1
 KEEP = ("start", "end", "speaker", "text", "zh", "unclear", "uncertain", "translation_failed")
-KEEP += ("mic_original",)
+KEEP += ("mic_original", "mt")  # mt 是本机翻译的记号，决定要不要核对折扣和付款条件
 
 
 def build(meta, paras, summary, started, duration):

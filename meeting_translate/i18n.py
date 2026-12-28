@@ -65,11 +65,37 @@ def _system_languages() -> tuple[str, ...]:
         return ()
 
 
-def _config_setting() -> str:
-    """直接读 config.json 里的 ui_language，不走 load_config()，避免循环或配置错误导致崩溃。"""
+def _home() -> Path:
     base = os.getenv("MEETING_HOME") or "~/Library/Application Support/Hearlate"
-    path = Path(base).expanduser().absolute() / "config.json"
+    return Path(base).expanduser().absolute()
+
+
+def is_new_install() -> bool:
+    """既没有 config.json，也没有会议存档。和 Swift 的 Config.isNewInstall 一致。"""
+    home = _home()
+    if (home / "config.json").exists():
+        return False
+    folders = [home / "Archives", home / "录制中"]
+    if custom := os.getenv("MEETING_OUTPUT_DIR"):
+        folders.append(home / Path(custom).expanduser())
+    for folder in folders:
+        try:
+            if any(not item.name.startswith(".") for item in folder.iterdir()):
+                return False
+        except OSError:
+            pass
+    return True
+
+
+def _config_setting() -> str:
+    """直接读 config.json 里的 ui_language，不走 load_config()，避免循环或配置错误导致崩溃。
+
+    全新安装默认简体中文；以前就在用的人没写过 ui_language 时仍跟随系统。
+    """
+    path = _home() / "config.json"
     try:
+        if is_new_install():
+            return "zh-Hans"
         if not path.is_file():
             return "auto"
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -81,7 +107,7 @@ def _config_setting() -> str:
 
 
 def resolve(setting=None, env=None, preferred=None) -> str:
-    """环境变量优先于配置；两者为空、auto 或无效值时按系统语言匹配。"""
+    """环境变量优先于配置；两者为空、auto 或无效值时按系统语言匹配。全新安装的默认值见 _config_setting。"""
     if isinstance(env, str) and (trimmed := env.strip()):
         if trimmed in VALID_LANGS:
             return trimmed

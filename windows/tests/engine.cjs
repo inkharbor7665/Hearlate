@@ -47,6 +47,37 @@ class FakeWS extends EventEmitter {
   }
 }
 async function run() {
+  const originalFetch = global.fetch;
+  const calls = [];
+  class Ready extends FakeWS {
+    constructor(url, options) {
+      super();
+      calls.push([url, options.headers.Authorization]);
+      queueMicrotask(() => this.event({ type: 'transcript.created' }));
+    }
+  }
+  const standard = { x: 'candidate', provider: 'xai' };
+  try {
+    global.fetch = async (url, opt) => {
+      calls.push([url, opt.headers.Authorization, opt.body]);
+      return { ok: true, json: () => url.endsWith('/stt')
+        ? { text: '', words: [] } : { choices: [{ message: { content: 'ok' } }] } };
+    };
+    const verified = await engine.checkKeys(standard, Ready);
+    assert.ok(verified.ok && verified.sample.endsWith('→ ok'));
+    assert.equal(calls.length, 4);
+    assert.ok(calls.every(([url, auth]) => new URL(url).host === 'api.x.ai' && auth === 'Bearer candidate'));
+    assert.equal(JSON.parse(calls[1][2]).model, 'grok-4.7');
+    assert.equal(JSON.parse(calls[1][2]).thinking, undefined);
+    calls.length = 0;
+    assert.ok((await engine.checkKeys({ x: 'first', d: 'second' }, Ready)).ok);
+    assert.equal(new URL(calls[1][0]).host, 'api.deepseek.com');
+    assert.equal(calls[1][1], 'Bearer second');
+    global.fetch = async () => ({ ok: false, status: 402 });
+    assert.match((await engine.checkKeys(standard, Ready)).error, /余额不足/);
+  } finally {
+    global.fetch = originalFetch;
+  }
   const meta = { name: 'sample <b>', lang: 'pt', terms: ['demo'] },
     log = [];
   const live = engine.live(

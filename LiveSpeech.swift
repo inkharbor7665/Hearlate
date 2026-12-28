@@ -156,6 +156,45 @@ enum SpeechDialects {
 }
 
 final class XaiSpeech: SpeechDialect {
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    /// REST 转写成功不代表实时通道可用。只等就绪事件，不开麦克风。
+    static func checkConnection(_ endpoint: Endpoint, key: String) async throws {
+        let dialect = XaiSpeech(endpoint, key, "auto", [])
+        let failure = BackendError(message: L("实时识别未连接，请检查网络和语音权限后重试"))
+        guard let request = dialect.request() else { throw failure }
+        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+        let socket = session.webSocketTask(with: request)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            socket.cancel()
+        }
+        defer {
+            timeout.cancel()
+            socket.cancel(with: .normalClosure, reason: nil)
+            session.invalidateAndCancel()
+        }
+        socket.resume()
+        do {
+            let message = try await withTaskCancellationHandler {
+                try await socket.receive()
+            } onCancel: { socket.cancel() }
+            let data: Data
+            switch message {
+            case .data(let bytes): data = bytes
+            case .string(let text): data = Data(text.utf8)
+            @unknown default: throw failure
+            }
+            guard let event = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  case .ready = dialect.read(event).first else { throw failure }
+        } catch { throw failure }
+    }
+
     private let make: () -> URLRequest?
     init(_ e: Endpoint, _ key: String, _ language: String, _ terms: [String]) {
         var query = [("model", e.model), ("sample_rate", "16000"), ("encoding", "pcm"), ("interim_results", "true")]

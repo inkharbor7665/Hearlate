@@ -4,6 +4,20 @@
 
 ## 未发布
 
+## 1.0.6（2026-12-28）
+
+### English
+
+- New Mac installations start in Simplified Chinese. Pick another interface and translation language on the first screen. Existing settings are preserved.
+- On supported Macs running macOS 26 or later, start without a key using Apple speech recognition and translation. Optional alternatives include local Hy-MT and Google (sends text online). Free mode never falls back to a paid service. Copy the transcript for AI minutes.
+- On Mac and Windows, connect one xAI Grok key for recognition, translation and minutes. The standard setup checks the key before saving. Other providers remain available in advanced settings.
+
+### 简体中文
+
+- Mac 新安装默认中文界面和中文译文，第一次打开可直接换语言。升级保留已有设置。
+- 支持的 macOS 26 及以上设备默认免费使用。用系统语音识别和 Apple 翻译，也可选本机 Hy-MT 或联网发送文字的 Google 翻译。免费模式不会自动调用付费服务，可复制全文交给 AI 写纪要。
+- Mac 和 Windows 自带 API 的标准方案只需一把 xAI Grok 密钥，验证通过后保存，识别、翻译和纪要共用。高级设置仍可自选服务。
+
 ## 1.0.5（2026-12-28）
 
 ### English

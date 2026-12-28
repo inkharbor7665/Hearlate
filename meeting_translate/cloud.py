@@ -206,7 +206,7 @@ def _read(endpoint, reply):
     return chat_text(endpoint, reply)
 
 
-def ask(endpoint, messages, *, timeout, retries, json_mode, thinking, max_tokens):
+def ask(endpoint, messages, *, timeout, retries, json_mode, thinking, max_tokens, key=None):
     if not endpoint.model:
         raise PermanentError(
             t("请先为 {0} 选择模型", i18n.provider_name(endpoint.name)), user_facing=True
@@ -215,7 +215,10 @@ def ask(endpoint, messages, *, timeout, retries, json_mode, thinking, max_tokens
         raise PermanentError(
             t("请先填写 {0} 的服务地址", i18n.provider_name(endpoint.name)), user_facing=True
         )
-    headers = {**auth_headers(endpoint, read_key(endpoint)), "Content-Type": "application/json"}
+    headers = {
+        **auth_headers(endpoint, read_key(endpoint) if key is None else key),
+        "Content-Type": "application/json",
+    }
     url = endpoint.base_url + ("/messages" if endpoint.api == "anthropic" else "/chat/completions")
 
     def attempt(plain):
@@ -242,6 +245,13 @@ def ask(endpoint, messages, *, timeout, retries, json_mode, thinking, max_tokens
 
 def chat(cfg, role, messages, timeout=120, retries=3, json_mode=False, thinking=False, max_tokens=8192):
     """role 是 live、final 或 summary，决定用哪个模型。主服务商失败时改用备用服务商。"""
+    if providers.free_route(cfg):  # 所有要用聊天接口的功能都经过这里
+        raise PermanentError(
+            t(
+                "免费路线不写纪要，也不能提问。可以把会议复制给你常用的 AI，或在设置里换成「自带 API」路线"
+            ),
+            user_facing=True,
+        )
     settings = {
         "timeout": timeout,
         "retries": retries,

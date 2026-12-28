@@ -61,25 +61,31 @@ enum Keychain {
     }
 }
 
-// MARK: - 安装本机识别
+// MARK: - 安装本机识别和本机翻译
 
 /// 在后台运行 install_local.py。它把进度逐行写进文件，这里每秒读最后一行。
 @MainActor
 final class LocalInstaller {
     private var process: Process?
     private var timer: Timer?
-    private let output = Paths.logs + "/local-install-stdout.log"
+    private let arguments: [String]
+    private let output: String
     var onChange: ((String) -> Void)?
     var running: Bool { process != nil }
+
+    init(translator: Bool = false) {
+        arguments = translator ? ["--translator"] : []
+        output = Paths.logs + (translator ? "/translator-install-stdout.log" : "/local-install-stdout.log")
+    }
 
     func start() {
         guard process == nil else { return }
         try? FileManager.default.createDirectory(atPath: Paths.logs, withIntermediateDirectories: true)
-        let errors = Paths.logs + "/local-install-stderr.log"
+        let errors = output.replacingOccurrences(of: "-stdout", with: "-stderr")
         for path in [output, errors] { FileManager.default.createFile(atPath: path, contents: nil) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Paths.python)
-        p.arguments = ["-IBu", Paths.scripts + "/install_local.py", "--json"]
+        p.arguments = ["-IBu", Paths.scripts + "/install_local.py", "--json"] + arguments
         var env = ProcessInfo.processInfo.environment
         env["MEETING_UI_LANG"] = UILanguage.current.rawValue
         p.environment = env

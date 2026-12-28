@@ -429,6 +429,7 @@ struct FinalLine {
     let start: Double
     let end: Double
     var draft = ""   // 定稿前已经翻出来的草稿，正式译文到之前先顶着
+    var check = ""   // 译文里要对照原文核对的地方
 }
 
 // MARK: - 主控
@@ -518,7 +519,8 @@ final class Controller: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         umask(0o077)
         signal(SIGPIPE, SIG_IGN)
-        Config.initTargetLanguageIfFirstLaunch()
+        Config.initLanguagesIfFirstLaunch()
+        AppLanguage.shared.askLanguage = Config.load().raw["choose_language"] as? Bool == true
         try? FileManager.default.createDirectory(atPath: Paths.recordings, withIntermediateDirectories: true)
         buildWindow()
         buildMainMenu()
@@ -759,6 +761,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         try? liveLog?.close()
         liveLog = nil
         partialTask?.cancel()
+        translator = nil   // 本机翻译模型这时退出，把内存留给会后整理
 
         var meta = readMeta(recordingDir)
         meta["ended"] = ISO8601DateFormatter().string(from: Date())
@@ -879,7 +882,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     }
 
     func requestPartial() {
-        guard let translator, partialTask == nil, partialText.count >= 4 else { return }
+        guard let translator, translator.translatesDrafts, partialTask == nil, partialText.count >= 4 else { return }
         let source = partialText
         let token = UUID()
         draftToken = token
@@ -927,6 +930,8 @@ final class Controller: NSObject, NSApplicationDelegate {
                         }
                     }
                     log(String(format:"final translate %.2fs", Date().timeIntervalSince(started)))
+                    let doubt = await translator.check(line.source, result)
+                    if let self, self.sessionID == id, i < self.finals.count { self.finals[i].check = doubt }
                 } catch {
                     if !Task.isCancelled { log("final translate error \(error.localizedDescription)") }
                 }

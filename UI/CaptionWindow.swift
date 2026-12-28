@@ -105,6 +105,12 @@ private struct CaptionRow: View {
             if row.kind == .untranslated {
                 Text(L("译文暂缺，先看原文")).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.amber)
             }
+            if !row.check.isEmpty {
+                Label(L("对照原文：{0}", row.check), systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.amber)
+                Text(Highlights.text(row.source, onDark: true, enabled: prefs.highlight))
+                    .font(.system(size: max(12, CGFloat(prefs.size) * 0.62))).foregroundStyle(.white.opacity(0.75))
+            }
             Text(row.kind == .waiting ? AttributedString("…") : Highlights.text(row.text, onDark: true, enabled: prefs.highlight))
                 .font(.system(size: CGFloat(prefs.size), weight: .semibold))
                 .lineSpacing(CGFloat(prefs.size) * 0.12)
