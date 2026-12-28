@@ -31,6 +31,7 @@ from meeting_translate import (  # noqa: E402
     cloud,
     config,
     exports,
+    files,
     fixes,
     library,
     mcp,
@@ -181,7 +182,7 @@ class TestLibrary(Case):
         folder = self.meeting()
         doc = folder / "会议纪要.docx"
         doc.write_bytes(b"edited by user")
-        later = (folder / records.DATA).stat().st_mtime + 60
+        later = (folder / files.DATA).stat().st_mtime + 60
         os.utime(doc, (later, later))
         library.rename(folder, name="新名字")
         self.assertEqual((folder / "会议纪要（改过的）.docx").read_bytes(), b"edited by user")
@@ -195,7 +196,7 @@ class TestLibrary(Case):
         (self.home / "Archives" / "别的文件夹").mkdir()
         broken = self.home / "Archives" / "坏的"
         broken.mkdir()
-        (broken / records.DATA).write_text("{")
+        (broken / files.DATA).write_text("{")
         meetings = self.cli("list")[1][-1]["meetings"]
         self.assertEqual([m["name"] for m in meetings], ["评审", "周会"])
         self.assertEqual([m["has_summary"] for m in meetings], [False, True])
@@ -295,10 +296,10 @@ class TestLibrary(Case):
         meeting = library.show(folder)
         self.assertEqual((meeting["target_language"], meeting["paragraphs"][2]["zh"]), ("ja", "はい。"))
         self.assertTrue((folder / "全文_原文与译文.docx").is_file())
-        before = (folder / records.DATA).read_bytes()
+        before = (folder / files.DATA).read_bytes()
         self.server.replies["/chat/completions"] = (500, {})
         code, out = self.cli("translate", str(folder), "--target", "ko")
-        self.assertEqual((code, (folder / records.DATA).read_bytes()), (1, before))  # 没翻成就不动存档
+        self.assertEqual((code, (folder / files.DATA).read_bytes()), (1, before))  # 没翻成就不动存档
         self.assertIn("没有改动", out[-1]["message"])
 
     def test_rewrite_summary_and_ask(self):
@@ -379,6 +380,76 @@ class TestImport(Case):
             self.assertTrue((folder / name).is_file(), name)
         self.assertEqual(source.read_bytes(), before)
 
+    def test_file_names_follow_language_and_stay(self):
+        """新会议按界面语言起文件名。以后换了界面语言，同一场会议仍用原来的名字，不会多出一套。"""
+        self.configure(exports=["srt"])
+        self.server.replies["/audio/transcriptions"] = {"text": "The price is 20 dollars."}
+
+        def chat(sent):
+            system = json.loads(sent["body"])["messages"][0]["content"]
+            return chat_reply("## Minutes\n- Price" if "会议记录员" in system else '{"t":["二十美元"]}')
+
+        self.server.replies["/chat/completions"] = chat
+        source = str(self.speech_file())
+        with patch.dict(os.environ, MEETING_UI_LANG="en"):
+            code, out = self.cli("import", source, "--language", "en", "--name", "Sync")
+            self.assertEqual(code, 0, out[-1])
+        folder = Path(out[-1]["folder"])
+
+        def names():
+            return {f.name for f in folder.iterdir() if not f.name.startswith(".")}
+
+        made = {
+            "Meeting data.json",
+            "Minutes.docx",
+            "Transcript (original and Chinese).docx",
+            "Transcript.txt",
+            "Playback.html",
+            "Recording.m4a",
+            "Captions.srt",
+        }
+        self.assertEqual(names(), made)
+        self.assertIn('src="Recording.m4a"', (folder / "Playback.html").read_text())
+        brief = library.show(folder)
+        self.assertEqual((brief["has_audio"], brief["audio"]), (True, "Recording.m4a"))
+
+        for lang in ("es", "zh-Hans"):
+            with self.subTest(lang=lang), patch.dict(os.environ, MEETING_UI_LANG=lang):
+                self.assertEqual(self.cli("rename", str(folder), "--name", lang)[0], 0)
+                self.assertEqual(names(), made)
+                self.assertEqual(records.load(folder)["name"], lang)
+                self.assertIn('src="Recording.m4a"', (folder / "Playback.html").read_text())
+        self.assertEqual(library.export(folder, "srt").name, "Captions.srt")
+
+        # 重新识别走另一条保存的路，也更新原来那几份，另存的旧数据用同一种语言命名
+        code, out = self.cli("redo", str(folder), "--language", "en")
+        self.assertEqual((code, out[-1].get("folder")), (0, str(folder)), out[-1])
+        (backup,) = names() - made
+        self.assertTrue(backup.startswith("Meeting data (before re-transcribing, "), backup)
+        self.assertEqual(len(records.every()), 1)
+
+        # 在 Word 里改过的先另存
+        later = (folder / "Meeting data.json").stat().st_mtime + 60
+        (folder / "Minutes.docx").write_bytes(b"edited")
+        os.utime(folder / "Minutes.docx", (later, later))
+        library.rename(folder, name="again")
+        self.assertEqual((folder / "Minutes (edited).docx").read_bytes(), b"edited")
+
+        self.configure(trash_dir=str(self.home / "trash"))
+        self.assertEqual(library.storage()["meetings"][0]["audio"], "Recording.m4a")
+        [kept] = Path(library.drop_audio([folder])["trash"]).iterdir()
+        self.assertEqual(kept.name, f"{folder.name} Recording.m4a")
+        self.assertFalse(library.show(folder)["has_audio"])
+
+    def test_old_chinese_archive_keeps_its_names(self):
+        folder = self.meeting()
+        before = {f.name for f in folder.iterdir()}
+        with patch.dict(os.environ, MEETING_UI_LANG="en"):
+            library.rename(folder, name="Renamed")
+            self.assertEqual(records.load(folder)["name"], "Renamed")
+            # 默认导出的字幕和 Markdown 这时才生成，也用中文名
+            self.assertEqual({f.name for f in folder.iterdir()} - before, {"字幕.srt", "会议记录.md"})
+
     def test_unreadable_file(self):
         bad = self.home / "bad.mp3"
         bad.write_bytes(b"not audio" * 100)
@@ -408,16 +479,16 @@ class TestImport(Case):
                 w.setparams((1, 2, 16000, 0, "NONE", "NONE"))
                 w.writeframes(data.tobytes())
         archive.export_audio(str(rec), str(folder / "录音.m4a"))
-        audio, before = (folder / "录音.m4a").read_bytes(), (folder / records.DATA).read_bytes()
+        audio, before = (folder / "录音.m4a").read_bytes(), (folder / files.DATA).read_bytes()
 
         self.server.replies["/audio/transcriptions"] = {"text": "The new price is 30 dollars."}
         self.server.replies["/chat/completions"] = (500, {"error": "down"})
-        files = sorted(f.name for f in folder.iterdir())
+        names = sorted(f.name for f in folder.iterdir())
         code, out = self.cli("redo", str(folder), "--language", "en")
         self.assertEqual(code, 1)
         self.assertIn("原来的记录没有改动", out[-1]["message"])
-        self.assertEqual((folder / records.DATA).read_bytes(), before)
-        self.assertEqual(sorted(f.name for f in folder.iterdir()), files)
+        self.assertEqual((folder / files.DATA).read_bytes(), before)
+        self.assertEqual(sorted(f.name for f in folder.iterdir()), names)
 
         def chat(sent):
             system = json.loads(sent["body"])["messages"][0]["content"]

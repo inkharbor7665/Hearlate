@@ -42,6 +42,10 @@ struct MainView: View {
             }
             .listStyle(.sidebar)
             .searchable(text: $library.query, placement: .sidebar, prompt: L("搜索全部会议"))
+            if let version = Updates.shared.notice {
+                Divider()
+                UpdateRow(version: version)
+            }
             Divider()
             HStack {
                 Button(action: library.chooseImport) { Label(L("导入录音…"), systemImage: "square.and.arrow.down") }
@@ -163,6 +167,24 @@ struct MainActions {
     var retry: () -> Void = {}
     var settings: () -> Void = {}
     var addPush: () -> Void = {}
+}
+
+private struct UpdateRow: View {
+    let version: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.accent).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("新版本 {0} 可以下载", version)).help(L("新版本 {0} 可以下载", version))
+                Button(L("打开下载页"), action: Updates.shared.openPage).buttonStyle(.link)
+            }
+            .lineLimit(1).minimumScaleFactor(0.85)   // 能换行的话，侧栏按最窄时的行数算高度，会把整个窗口顶出去
+            Spacer(minLength: 0)
+            Button(action: Updates.shared.skip) { Image(systemName: "xmark") }
+                .buttonStyle(.borderless).help(L("这个版本不再提醒")).accessibilityLabel(L("这个版本不再提醒"))
+        }
+        .font(.callout).padding(.horizontal, 14).padding(.vertical, 10)
+    }
 }
 
 private struct MeetingRow: View {

@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from . import i18n, notes, quality, records
+from . import files, i18n, notes, quality, records
 from .i18n import t
 from .quality import NUMBER, STAMP, fmt_time
 
@@ -20,7 +20,7 @@ def _numbers(s):
     return NUMBER.sub(r"<mark>\g<0></mark>", html.escape(s))
 
 
-def page(meeting, second=None):
+def page(meeting, second=None, audio=None):
     if second is None:
         dst = meeting.get("target_language", "zh-Hans")
         second = t("中文") if dst.startswith("zh") else t("译文")
@@ -71,6 +71,7 @@ def page(meeting, second=None):
         "html_lang": i18n.html_lang(),
         "page_title": html.escape(t("{0}，会议回听", title)),
         "title": html.escape(title),
+        "audio": html.escape(audio or files.name(files.AUDIO)),
         "find_placeholder": html.escape(t("在全文里查找，按 / 跳到这里")),
         "find_aria": html.escape(t("在全文里找")),
         "speed_label": html.escape(t("速度")),
@@ -83,7 +84,7 @@ def page(meeting, second=None):
             t("没找到录音，可能已经移走。点时间会跳到那一段文字。"), ensure_ascii=False
         ),
         "play_error_text": json.dumps(
-            t("请检查同一文件夹内的录音.m4a，或点击播放键。"), ensure_ascii=False
+            t("请检查同一文件夹内的录音文件，或点击播放键。"), ensure_ascii=False
         ),
         "count_one": json.dumps(t("1 段"), ensure_ascii=False),
         "count_many": json.dumps(t("{0} 段"), ensure_ascii=False),

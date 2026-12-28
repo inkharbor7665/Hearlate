@@ -977,7 +977,17 @@ private struct GeneralPane: View {
                 }
             }
             Section(L("关于")) {
-                LabeledContent(L("版本"), value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? L("开发版"))
+                LabeledContent {
+                    if case .available = updates.state { Button(L("打开下载页"), action: updates.openPage) }
+                    Button(L("检查更新")) { Task { await updates.check(manual: true) } }.disabled(updates.checking || updates.current == nil)
+                } label: {
+                    Text(L("版本 {0}", updates.current ?? L("开发版")))
+                    if let note = updateNote { Text(note) }
+                }
+                Toggle(isOn: model.flag("check_updates")) {
+                    Text(L("有新版时提醒"))
+                    Text(L("每天问一次 GitHub 有没有新版。只提醒，不会自动下载，也不发送会议内容。"))
+                }
                 LabeledContent(L("日志")) { Button(L("在访达中打开")) { NSWorkspace.shared.open(URL(fileURLWithPath: Paths.logs)) } }
                 Link(L("项目主页和使用说明"), destination: URL(string: "https://github.com/inkharbor7665/Hearlate")!)
             }
@@ -998,6 +1008,17 @@ private struct GeneralPane: View {
     }
 
     private var notes: String { model.config.string("notes_dir") }
+    private var updates: Updates { .shared }
+
+    private var updateNote: String? {
+        if updates.checking { return L("正在检查…") }
+        switch updates.state {
+        case .idle: return nil
+        case .latest: return L("已经是最新版")
+        case .failed: return L("没查成，请检查网络后再试")
+        case .available(let version): return L("新版本 {0} 可以下载。退出 Hearlate 后用新版覆盖旧版，会议记录、设置和密钥都会保留。", version)
+        }
+    }
 
     private func chooseFolder(_ key: String, _ message: String) {
         let open = NSOpenPanel()

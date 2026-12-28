@@ -455,6 +455,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     var historyItem: NSMenuItem?
     var markItem: NSMenuItem?
     var compactItem: NSMenuItem?
+    var updateItem: NSMenuItem?
     let languageMenu = NSMenu()
 
     // 录音
@@ -524,6 +525,8 @@ final class Controller: NSObject, NSApplicationDelegate {
         buildStatusItem()
         refreshRetryItem()
         watchForMeetings()
+        Updates.shared.onChange = { [weak self] in self?.refreshUpdateItem() }
+        Updates.shared.start()
         log("launched")
         // 测试用：open -a Hearlate --args --autostart 名称 --autostop 秒数
         let args = CommandLine.arguments

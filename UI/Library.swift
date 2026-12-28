@@ -52,6 +52,7 @@ enum Backend {
 
 struct MeetingBrief: Identifiable, Hashable {
     let folder, name, language, target, note: String
+    let audio: String            // 录音的完整路径。文件名跟随整理时的界面语言，由后端给出
     let started: Date
     let duration: Double
     let hasSummary, hasAudio: Bool
@@ -68,6 +69,7 @@ struct MeetingBrief: Identifiable, Hashable {
         duration = (j["duration"] as? NSNumber)?.doubleValue ?? 0
         hasSummary = j["has_summary"] as? Bool ?? false
         hasAudio = j["has_audio"] as? Bool ?? false
+        audio = folder + "/" + (j["audio"] as? String ?? "")
     }
 
     /// 新记录带时区，旧记录只有本地时间。
@@ -464,12 +466,12 @@ final class LibraryModel {
         save.allowedContentTypes = [.mpeg4Audio]
         save.nameFieldStringValue = AudioClip.name(meeting.name, start: start)
         guard save.runModal() == .OK, let url = save.url else { return }
-        Task { await clip(meeting.folder, from: start, to: end, into: url) }
+        Task { await clip(meeting.audio, from: start, to: end, into: url) }
     }
 
-    func clip(_ folder: String, from start: Double, to end: Double, into url: URL) async {
+    func clip(_ audio: String, from start: Double, to end: Double, into url: URL) async {
         do {
-            let seconds = try await AudioClip.export(from: URL(fileURLWithPath: folder + "/录音.m4a"), start: start, end: end, to: url)
+            let seconds = try await AudioClip.export(from: URL(fileURLWithPath: audio), start: start, end: end, to: url)
             let n = Int(seconds.rounded())
             say(n == 1 ? L("截出了 1 秒，存在「{0}」", url.lastPathComponent) : L("截出了 {0} 秒，存在「{1}」", n, url.lastPathComponent))
         } catch { failure = error.localizedDescription }
@@ -542,7 +544,7 @@ final class DetailModel {
                 self.meeting = meeting
                 error = nil
                 if meeting.summary.isEmpty { tab = .transcript }
-                if meeting.brief.hasAudio { player.open(folder + "/录音.m4a") }
+                if meeting.brief.hasAudio { player.open(meeting.brief.audio) }
                 if let pending { reveal(pending.start, find: pending.find); self.pending = nil }
             } catch { self.error = error.localizedDescription }
         }

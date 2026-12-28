@@ -11,7 +11,7 @@ import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from meeting_translate import archive, config, i18n, records
+from meeting_translate import archive, config, files, i18n, records
 
 ZH = i18n.is_zh()
 SOURCE, TARGET = ("en", "zh-Hans") if ZH else ("es", "en")
@@ -113,7 +113,7 @@ def main():
         with wave.open(os.path.join(temp, "system.wav"), "wb") as w:
             w.setparams((1, 2, archive.SR, 0, "NONE", "NONE"))
             w.writeframes(bytes(2 * archive.SR * SECONDS))
-        archive.export_audio(temp, str(first / "录音.m4a"))
+        archive.export_audio(temp, str(files.path(first, files.AUDIO)))
     done = "## 一句话总结\n- 按计划推进。" if ZH else "## In one sentence\n- Everything is on track."
     for days, hour, seconds, en, zh, note in OTHERS:
         started = (today - dt.timedelta(days=days)).replace(hour=hour)

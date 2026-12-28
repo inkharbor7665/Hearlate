@@ -4,8 +4,15 @@
 
 ## 未发布
 
+### English
+
+- Hearlate for Mac checks GitHub once a day and shows a notice in the main window and menu when a new version is out. It never downloads or installs anything itself. You can dismiss a version or turn the check off under **Settings → General**.
+- File names in meeting folders follow the interface language, for example `Minutes.docx`, `Transcript.txt` and `Recording.m4a`. Existing meetings keep their current names. Versions 1.4.0 and earlier cannot read meetings saved with the new non-Chinese names.
+
 ### 简体中文
 
+- Mac 每天向 GitHub 查一次有没有新版，有的话在主窗口和菜单里提醒，不会自动下载或安装。可以不再提醒某个版本，也可以在「设置… → 通用」里关掉检查。
+- 会议文件夹里的文件名跟随界面语言，比如英文界面是 `Minutes.docx`、`Transcript.txt`、`Recording.m4a`。已有的会议保留原来的文件名。用非中文文件名存的会议，1.4.0 和更早的版本读不了。
 - 修复会后整理丢句：句子里提到网址、邮箱、「字幕」或 `thanks for watching`，整句会被当成杂音删掉。现在只有整句都是片尾话才删，只有一个网址或一句署名的标成「听不清」，可以点时间回听。以前的会议只要录音还在，重新识别就有机会找回。
 - 数字核对认得更多说法：`4.85 万`、`48.5k`、`2 million`、`mil millones`，英语、西语、葡语和中文的数词，几折和几成，半价，一打，以及两周和 14 天。译对的少误报，`cinco por cento` 译成「打五折」会提醒。
 - 数字核对认得西语和葡语的 `dólares`。两边都用文字写、又不带单位的小数目（比如 `three signatures` 和「六个签名」）仍然不核对。

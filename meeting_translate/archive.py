@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import exports, i18n, notes, playback, quality, records
+from . import exports, files, i18n, notes, playback, quality, records
 from .audio import AFCONVERT, AFINFO, SR, wav_samples
 from .config import UserValueError, app_dir, data_path, describe, load_config, output_dir, workspace
 from .config import report as log
@@ -61,31 +61,37 @@ def md_to_html(md):
 
 
 def to_docx(html_text, path):
-    tmp = path[:-5] + ".html"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(html_text)
-    r = subprocess.run(
-        ["/usr/bin/textutil", "-convert", "docx", "-inputencoding", "UTF-8", "-output", path, tmp],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    os.remove(tmp)
-    if r.returncode != 0 or not os.path.exists(path):
-        raise RuntimeError(t("生成 Word 失败：{0}", r.stderr[:200]))
+    # textutil 会把文件名里的重音字母拆成两个字符，所以先用普通名字生成，再改成要的名字
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(path), prefix=".word-") as folder:
+        page, made = os.path.join(folder, "page.html"), os.path.join(folder, "page.docx")
+        with open(page, "w", encoding="utf-8") as f:
+            f.write(html_text)
+        r = subprocess.run(
+            ["/usr/bin/textutil", "-convert", "docx", "-inputencoding", "UTF-8", "-output", made, page],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if r.returncode != 0 or not os.path.exists(made):
+            raise RuntimeError(t("生成 Word 失败：{0}", r.stderr[:200]))
+        os.replace(made, path)
 
 
-def write_documents(meeting, folder, formats=()):
-    """由会议数据生成给人看的全部文件，不含录音。"""
+def write_documents(meeting, folder, formats=(), lang=None):
+    """由会议数据生成给人看的全部文件，不含录音。lang 是文件名用的语言，不填就跟文件夹里已有的一致。"""
     os.makedirs(folder, exist_ok=True)
-    records.save(folder, meeting)
+    lang = lang or files.language(folder)
+
+    def place(key):
+        return os.path.join(folder, files.name(key, lang))
+
+    records.save(folder, meeting, lang)
     view = records.shown(meeting)
     meta, paras, summary = view, view["paragraphs"], view["summary"]
     duration = view["duration"]
     src_lang = meta.get("language", "")
     dst_lang = view.get("target_language", "zh-Hans")
     target = i18n.language_name(dst_lang)
-    second_file = "中文" if dst_lang.startswith("zh") else "译文"  # 磁盘文件名固定不变
     second = t("中文") if dst_lang.startswith("zh") else t("译文")
     title = meta.get("name") or t("会议")
     info = (
@@ -125,7 +131,7 @@ def write_documents(meeting, folder, formats=()):
             + section(t("我的笔记"), notes.lines(view))
             + "</body></html>"
         )
-        words.append((doc, os.path.join(folder, "会议纪要.docx")))
+        words.append((doc, place(files.SUMMARY)))
 
     # 全文
     body = []
@@ -149,12 +155,12 @@ def write_documents(meeting, folder, formats=()):
         f"<h1>{html.escape(t('{0} 全文（原文与{1}）', title, second))}</h1><p class='meta'>{info}<br>"
         f"{html.escape(records.legend(meeting))}</p>{''.join(body)}</body></html>"
     )
-    words.append((doc, os.path.join(folder, f"全文_原文与{second_file}.docx")))
+    words.append((doc, place(files.FULL_ZH if dst_lang.startswith("zh") else files.FULL)))
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(to_docx, *zip(*words, strict=True)))
 
     # 给以后 AI 读的纯文本版
-    with open(os.path.join(folder, "全文.txt"), "w", encoding="utf-8") as f:
+    with open(place(files.TEXT), "w", encoding="utf-8") as f:
         if i18n.is_zh():
             f.write(f"{title}　{meta['date_text']}　时长 {fmt_time(duration)}\n")
         else:
@@ -182,28 +188,31 @@ def write_documents(meeting, folder, formats=()):
                 if zh_shown and zh_shown != text_shown:
                     f.write(f"    {zh_shown}\n")
 
-    with open(os.path.join(folder, "会议回听.html"), "w", encoding="utf-8") as f:
-        f.write(playback.page(view, second))
+    with open(place(files.PAGE), "w", encoding="utf-8") as f:
+        f.write(playback.page(view, second, files.name(files.AUDIO, lang)))
     for kind in formats:
         if kind in exports.FORMATS:
-            path = Path(folder, exports.FORMATS[kind])
+            path = Path(place(exports.FORMATS[kind]))
             path.write_text(exports.render(view, kind), encoding="utf-8", newline="")
 
 
-def write_outputs(meta, paras, summary, rec_dir, folder, duration, started, formats=()):
-    write_documents(records.build(meta, paras, summary, started, duration), folder, formats)
-    export_audio(rec_dir, os.path.join(folder, "录音.m4a"))
+def write_outputs(meta, paras, summary, rec_dir, folder, duration, started, formats=(), lang=None):
+    lang = lang or files.language(folder)
+    write_documents(records.build(meta, paras, summary, started, duration), folder, formats, lang)
+    export_audio(rec_dir, os.path.join(folder, files.name(files.AUDIO, lang)))
 
 
 def rewrite(folder, meeting, formats=()):
     """改名、换纪要或换译文后重新生成文件。先在旁边写好再替换，中途失败不影响原来的。"""
     folder = Path(folder)
+    lang = files.language(folder)
+    data = folder / files.name(files.DATA, lang)
     with workspace(folder.parent, "meeting") as stage:
-        write_documents(meeting, stage, formats)
+        write_documents(meeting, stage, formats, lang)
         copy_note(folder, meeting)
-        written = data.stat().st_mtime if (data := folder / records.DATA).is_file() else None
-        for item in sorted(Path(stage).iterdir(), key=lambda f: f.name == records.DATA):
-            keep_edited(folder / item.name, written)
+        written = data.stat().st_mtime if data.is_file() else None
+        for item in sorted(Path(stage).iterdir(), key=lambda f: f.name == data.name):
+            keep_edited(folder / item.name, written, lang)
             item.replace(folder / item.name)
 
 
@@ -234,14 +243,18 @@ def copy_note(folder, meeting):
         log(f"note not saved: {describe(exc)}")
 
 
-def keep_edited(path, written):
+def keep_edited(path, written, lang):
     """用户在 Word 里改过的文件先另存一份，不能被重新生成的盖掉。"""
     if path.suffix != ".docx" or not path.is_file():
         return
     if written is not None and path.stat().st_mtime <= written + 5:
         return
     index = 1
-    while (copy := path.with_name(f"{path.stem}（改过的{index if index > 1 else ''}）.docx")).exists():
+    while (
+        copy := path.with_name(
+            t("{0}（改过的{1}）.docx", path.stem, f" {index}" if index > 1 else "", lang=lang)
+        )
+    ).exists():
         index += 1
     path.rename(copy)
 
@@ -303,7 +316,7 @@ def reserve_folder(base, meta, started, previous):
             and folder.resolve().parent == base.resolve()
         ):
             return folder
-    name = safe_name(meta.get("name") or "") or "会议"
+    name = safe_name(meta.get("name") or "") or t("会议")
     stem = f"{name}_{started:%Y%m%d-%H%M}"
     index = 1
     while True:
@@ -322,25 +335,29 @@ def publish(cfg, meta, paras, summary, directory, started, duration, status, *, 
         raise UserValueError(t("存档目录不能放在本场临时录音目录内"))
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     with workspace(base, "meeting") as stage:
-        write_outputs(meta, paras, summary, directory, stage, duration, started, cfg.get("exports", ()))
+        # 重试或重新识别时更新原来的文件夹，文件名也照原来的
+        lang = files.language(status.folder) if status.folder else i18n.language()
+        formats = cfg.get("exports", ())
+        write_outputs(meta, paras, summary, directory, stage, duration, started, formats, lang)
         folder = reserve_folder(base, meta, started, status.folder)
         status.folder = str(folder)
         status.set("running", t("保存已校验的文件"))
         with records.editing(folder):
-            replace_files(stage, folder, meta.get("redo") is True, partial)
+            replace_files(stage, folder, meta.get("redo") is True, partial, lang)
 
 
-def replace_files(stage, folder, again, partial):
-    data = folder / records.DATA
+def replace_files(stage, folder, again, partial, lang):
+    data = folder / files.name(files.DATA, lang)
     written = data.stat().st_mtime if data.is_file() else None
     if again and written is not None:
-        shutil.copy2(data, folder / f"会议数据（{dt.datetime.now():%Y%m%d-%H%M%S} 重新识别前）.json")
-    for item in sorted(Path(stage).iterdir(), key=lambda f: f.name == records.DATA):
+        stamp = f"{dt.datetime.now():%Y%m%d-%H%M%S}"
+        shutil.copy2(data, folder / t("会议数据（{0} 重新识别前）.json", stamp, lang=lang))
+    for item in sorted(Path(stage).iterdir(), key=lambda f: f.name == data.name):
         dest = folder / item.name
         if again and item.suffix == ".m4a" and dest.exists():
             continue  # 再压缩一次只会更差，留着原来那份
         if not partial or not dest.exists():
-            keep_edited(dest, written)
+            keep_edited(dest, written, lang)
             item.replace(dest)
     if not partial:
         copy_note(folder, records.load(folder))

@@ -156,6 +156,7 @@ extension Controller {
             if key == "push" { self?.library.refreshPush() }
             if key == "audio" { self?.library.audioDropped() }
             if key == "ui_language" { self?.applyLanguageChange() }
+            if key == "check_updates" { Updates.shared.start() }
         }
         settings.model.useHotKey = { [weak self] which, combo in
             HotKeys.shared.set(which.rawValue, combo) { if which == .record { self?.hotKeyPressed() } else { self?.markMoment() } }
@@ -447,13 +448,24 @@ extension Controller {
         menu.setSubmenu(captions, for: menu.addItem(withTitle: L("字幕窗"), action: nil, keyEquivalent: ""))
         menu.addItem(.separator())
 
+        updateItem = menu.addItem(withTitle: "", action: #selector(openUpdatePage), keyEquivalent: "")
         menu.addItem(withTitle: L("设置…"), action: #selector(showSettings), keyEquivalent: ",")
         menu.addItem(withTitle: L("退出 Hearlate"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for item in menu.items where item.action != nil && item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         statusItem.menu = menu
         refreshRetryItem()
+        refreshUpdateItem()
         updateStatusIcon()
     }
+
+    /// 有新版时菜单里多一行，点了打开下载页。
+    func refreshUpdateItem() {
+        let version = Updates.shared.notice
+        updateItem?.isHidden = version == nil
+        updateItem?.title = version.map { L("下载新版本 {0}…", $0) } ?? ""
+    }
+
+    @objc func openUpdatePage() { Updates.shared.openPage() }
 
     /// 有窗口打开时显示在屏幕顶上。没有它，输入框里的 ⌘V、⌘C、⌘A 都不起作用。
     func buildMainMenu() {

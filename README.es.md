@@ -84,7 +84,7 @@ Cuando está listo, el reconocimiento local toma el relevo automáticamente en l
 
 ### Actualizar y desinstalar
 
-- **Actualizar:** Cierra Hearlate y sustituye la copia anterior en Aplicaciones por la nueva versión. Se conservan reuniones, ajustes y claves del Llavero. macOS puede pedirte volver a autorizar la app y los permisos de grabación.
+- **Actualizar:** Hearlate comprueba una vez al día si hay una versión nueva y avisa en la ventana principal y en el menú. Nunca descarga ni instala nada por su cuenta. Para actualizar, cierra Hearlate y sustituye la copia anterior en Aplicaciones por la nueva versión. Se conservan reuniones, ajustes y claves del Llavero. macOS puede pedirte volver a autorizar la app y los permisos de grabación.
 - **Desinstalar:** Elimina primero las claves en Ajustes y arrastra Hearlate a la Papelera. Las reuniones y ajustes están en `~/Library/Application Support/Hearlate`; borra esa carpeta si ya no la necesitas.
 
 ### Instalar desde el código fuente
@@ -121,7 +121,7 @@ Cuando Zoom, Teams u otras apps de videollamada usan el micrófono, Hearlate pre
 - **Importar:** Procesa grabaciones de audio o vídeo existentes (varios archivos o carpetas completas; los archivos originales solo se leen).
 - **Limpiar:** Comprueba cuánto espacio ocupan las grabaciones en **Ajustes → General** y envía audios antiguos a la Papelera conservando transcripciones y actas.
 
-Cada reunión se guarda en una carpeta con `会议回听.html`, `会议纪要.docx`, `全文_原文与中文.docx`, `全文.txt` y `录音.m4a`. Si mueves la carpeta, mantén juntos el audio y la página HTML. En el M4A estéreo, el canal izquierdo es tu micrófono y el derecho es el audio del sistema.
+Cada reunión se guarda en una carpeta con `Reproducción.html`, `Acta.docx`, `Transcripción (original y traducción).docx`, `Transcripción.txt` y `Audio.m4a`. Los nombres siguen el idioma de la interfaz cuando se procesa la reunión por primera vez y después no cambian; las reuniones antiguas conservan sus nombres en chino. Si mueves la carpeta, mantén juntos el audio y la página HTML. En el M4A estéreo, el canal izquierdo es tu micrófono y el derecho es el audio del sistema.
 
 **Las actas las redacta una IA y pueden contener errores de reconocimiento.** Las marcas de tiempo solo se validan para comprobar que corresponden a un segmento existente. Verifica siempre importes, fechas, compromisos y atribución de hablantes con la grabación.
 
@@ -134,6 +134,7 @@ Todo el procesamiento posterior también está disponible por línea de comandos
 - Activar **Ocultar números** en **Ajustes → Servicios** sustituye teléfonos, correos, documentos de identidad chinos y números de tarjeta por marcadores antes de enviar texto a la traducción en la nube. No oculta nombres ni direcciones, y el reconocimiento en la nube sigue recibiendo el audio original.
 - Enviar tareas a Recordatorios solo crea elementos nuevos; nunca modifica ni borra los existentes.
 - La lectura de Calendario está desactivada por defecto. Al activarla es de solo lectura; los nombres de asistentes se añaden al glosario de reconocimiento.
+- La comprobación diaria de versiones consulta en GitHub el número de la última versión. No envía contenido de las reuniones ni ajustes; GitHub ve tu dirección IP, como cualquier sitio web. Puedes desactivarla en **Ajustes → General**.
 - Enviar a grupos de chat solo comparte el acta y las tareas, siempre tras tu confirmación manual. Las URL de webhook se guardan en el Llavero.
 - Grabaciones, transcripciones, estados y archivos permanecen en tu equipo sin cifrado propio de Hearlate. Si eliges una carpeta sincronizada en la nube, aplican las reglas de ese servicio.
 - El procesamiento posterior comprueba el número de pistas y la duración. Solo tras completarse todo con éxito se mueven a la Papelera las grabaciones temporales gestionadas por la app (o se conservan si `keep_raw` está activo). Si falla la traducción o el acta, el audio y los resultados parciales se conservan para reintentar desde el menú al recuperar conexión.
@@ -153,6 +154,7 @@ El directorio de datos predeterminado es `~/Library/Application Support/Hearlate
 | `meeting_context`, `vocabulary` | Contexto opcional de la reunión y vocabulario general separado por comas |
 | `customer_glossaries` | Mapa de glosarios por nombre a términos separados por comas |
 | `detect_meetings` | Preguntar si grabar cuando una app de reuniones activa el micrófono |
+| `check_updates` | Consultar GitHub una vez al día y avisar si hay una versión nueva (activado por defecto) |
 | `record_hotkey`, `mark_hotkey` | Atajos globales para grabar y marcar momentos (p. ej. `control+option+M`); vacío desactiva |
 | `use_calendar` | Rellenar título y asistentes desde Calendario (desactivado por defecto) |
 | `caption_size`, `caption_opacity` | Tamaño de letra y opacidad del fondo de subtítulos |
@@ -258,6 +260,7 @@ Se agradecen informes de fallos, mejoras de documentación y pull requests. Cons
 | `Services.swift`, `Settings.swift` | Catálogo de proveedores, Llavero, instalador opcional de reconocimiento local |
 | `LiveSpeech.swift`, `LiveWorker.swift`, `LiveRouting.swift`, `LiveTranslate.swift` | Reconocimiento en vivo en nube y local, reconexión y traducción en vivo |
 | `Privacy.swift` | Ocultación de números sensibles antes de la traducción en la nube |
+| `Updates.swift` | Comprobación diaria de versiones nuevas |
 | `Sentences.swift`, `Glossary.swift`, `MeetingNotes.swift` | Segmentación de frases, fusión de glosarios, notas y marcadores |
 | `CaptionWatch.swift`, `RecordingWatch.swift`, `AudioClip.swift` | Detección de falta de texto o idioma equivocado, audio sin guardar o micrófono desconectado; recorte de fragmentos de audio |
 | `MeetingDetector.swift`, `MeetingCalendar.swift`, `TodoReminders.swift`, `HotKey.swift` | Detección de apps de reunión, Calendario, Recordatorios y atajos globales |

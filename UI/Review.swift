@@ -98,7 +98,7 @@ struct ReviewPage: NSViewRepresentable {
             case "play":
                 guard let sec = (args["sec"] as? NSNumber)?.doubleValue, sec >= 0, sec.isFinite else { throw error }
                 player.stop()
-                player.open(meeting.folder + "/录音.m4a")
+                player.open(meeting.audio)
                 guard !player.failed else { throw error }
                 player.jump(sec)
                 return true

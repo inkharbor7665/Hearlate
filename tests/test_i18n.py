@@ -21,6 +21,7 @@ from meeting_translate import (  # noqa: E402
     cloud,
     config,
     exports,
+    files,
     i18n,
     library,
     mcp,
@@ -34,6 +35,10 @@ from meeting_translate import (  # noqa: E402
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 PLACEHOLDER = re.compile(r"\{(\d+)\}")
+FILE_KEYS = (
+    *(files.DATA, files.TEXT, files.SUMMARY, files.AUDIO, files.PAGE, files.FULL_ZH, files.FULL),
+    *exports.FORMATS.values(),
+)
 
 # 译文表中合法保留汉字的键（钉钉/飞书自定义机器人关键词安全设置要求中文「会议纪要」）
 TRANSLATION_CJK_WHITELIST = {
@@ -43,11 +48,12 @@ TRANSLATION_CJK_WHITELIST = {
 }
 
 # Python 源码中未经过 t() 的含汉字字面量白名单（按相对路径分类并说明原因）：
-# - archive.py: 磁盘文件名/文件夹名、中文版全文.txt 分隔符、存档标记「我」
+# - archive.py: 录制目录名「录制中」、中文版全文.txt 分隔符、存档标记「我」
 # - assistant.py: 发给模型的中文提示词与标题清理正则、录制目录名「录制中」、存档标记「我」
-# - exports.py: 磁盘导出文件名、中文版双语全文.txt 分隔符
+# - files.py: 存档文件名的键（使用时走 t()）
+# - exports.py: 导出文件名的键（使用时走 t()）、中文版双语全文.txt 分隔符
 # - i18n.py: 语言与发言人/待补内部映射键（实际显示走 t()）
-# - library.py: 磁盘文件名/临时目录名、存档发言人与待补标记解析
+# - library.py: 临时目录名、存档发言人与待补标记解析
 # - local.py: 片尾话过滤正则、存档内部未听清标记
 # - i18n.py 另有存档标记「〔时间待核实〕」，只在 summary_display 里替换
 # - notes.py: 拼入模型提示词的笔记标注
@@ -56,26 +62,24 @@ TRANSLATION_CJK_WHITELIST = {
 # - providers.py: 发给模型的中文目标语言名
 # - push.py: 静态表键（使用时走 t()）、钉钉/飞书必带关键词「会议纪要」、存档标记清理
 # - quality.py / trade.py: 单位/数字/数词/币种/日期匹配正则与内部中文警告标记（给人看出口走 i18n.warnings_text）
-# - records.py: 磁盘文件名、存档发言人标记
+# - records.py: 存档发言人标记
 # - todos.py: 纪要待办小节标题匹配正则、存档标记清理
 # - transcription.py: 存档声道发言人判断
 # - translation.py: 发给模型的提示词与资料格式、存档内部失败标记
 PY_CJK_WHITELIST = {
     "meeting_translate/archive.py": {
-        "中文",
-        "译文",
-        "会议纪要.docx",
         "我",
-        "全文_原文与",
-        "全文.txt",
         "\u3000时长 ",
-        "会议回听.html",
-        "录音.m4a",
-        "（改过的",
-        "会议",
-        "会议数据（",
-        " 重新识别前）.json",
         "录制中",
+    },
+    "meeting_translate/files.py": {
+        "会议数据.json",
+        "全文.txt",
+        "会议纪要.docx",
+        "录音.m4a",
+        "会议回听.html",
+        "全文_原文与中文.docx",
+        "全文_原文与译文.docx",
     },
     "meeting_translate/assistant.py": {
         "__prompts__",  # 全部提示词常量、拼接资料标签、标题正则、录制目录与「我」
@@ -112,7 +116,6 @@ PY_CJK_WHITELIST = {
         "（翻译失败）",
     },
     "meeting_translate/library.py": {
-        "录音.m4a",
         "发言人",
         "对方",
         "我",
@@ -182,11 +185,7 @@ PY_CJK_WHITELIST = {
         " 〔时间待核实〕",
     },
     "meeting_translate/records.py": {
-        "会议数据.json",
         "我",
-        "全文.txt",
-        "会议纪要.docx",
-        "录音.m4a",
         "对方",
         "现场",
         "发言人",
@@ -407,6 +406,7 @@ class TestI18nTablesAndScanner(unittest.TestCase):
             used.add(item["name"])
         used.update(push.REASONS.values())
         used.add(push.FOOT)
+        used.update(FILE_KEYS)
         used.update(
             [
                 "说话人待核实",
@@ -438,6 +438,17 @@ class TestI18nTablesAndScanner(unittest.TestCase):
                     self.assertIn(
                         key, TRANSLATION_CJK_WHITELIST, f"译文残留汉字 [{lang}]: {key!r} -> {val!r}"
                     )
+
+    def test_archive_file_names_are_safe_and_unique(self):
+        for lang in i18n.VALID_LANGS:
+            names = [files.name(key, lang) for key in FILE_KEYS]
+            self.assertEqual(len({n.casefold() for n in names}), len(names), lang)
+            for key, name in zip(FILE_KEYS, names, strict=True):
+                self.assertEqual(Path(name).suffix, Path(key).suffix)
+                self.assertEqual(archive.safe_name(name), name)
+        # 靠这两份认出文件夹用的是哪种语言，不能重名
+        for key in (files.DATA, files.TEXT):
+            self.assertEqual(len({files.name(key, lang) for lang in i18n.VALID_LANGS}), 4)
 
     def test_i18n_resolution_and_formatting(self):
         self.assertEqual(i18n.match(["en-US", "zh-Hans-CN"]), "en")
@@ -581,9 +592,9 @@ class TestTrapsAndLocalization(unittest.TestCase):
                 with patch.object(archive, "to_docx"):
                     archive.write_documents(meeting, str(folder))
                 if lang == "zh-Hans":
-                    first_line = (folder / "全文.txt").read_text(encoding="utf-8").splitlines()[0]
+                    first_line = (folder / files.name(files.TEXT)).read_text(encoding="utf-8").splitlines()[0]
                     self.assertEqual(first_line, "Northport Sync\u30002026-03-02 10:00\u3000时长 02:21")
-                (folder / records.DATA).unlink()
+                (folder / files.name(files.DATA)).unlink()
                 loaded = records.load(folder)
                 self.assertEqual(loaded["name"], "Northport Sync")
                 self.assertEqual(loaded["date_text"], "2026-03-02 10:00")
@@ -671,30 +682,25 @@ class TestTrapsAndLocalization(unittest.TestCase):
                 meeting = _sample_meeting()
                 folder = self.home / f"full-{lang}"
                 archive.write_documents(meeting, str(folder), formats=tuple(exports.FORMATS))
-                # 磁盘文件名全部不变
-                for filename in (
-                    "会议数据.json",
-                    "会议纪要.docx",
-                    "全文_原文与译文.docx",
-                    "全文.txt",
-                    "会议回听.html",
-                    *exports.FORMATS.values(),
-                ):
-                    self.assertTrue((folder / filename).is_file(), f"缺少文件 {filename} ({lang})")
+                # 文件名跟随界面语言，不多不少
+                expected = set(FILE_KEYS) - {files.AUDIO, files.FULL_ZH}
+                self.assertEqual(
+                    {f.name for f in folder.iterdir()}, {files.name(key, lang) for key in expected}
+                )
                 if lang == "zh-Hans":
                     continue
+                self.assertFalse([f.name for f in folder.iterdir() if CJK.search(f.name)])
                 # 检查全部给人看的输出（含 Word XML、HTML、txt、srt、vtt、md、csv）无残留汉字
-                for docx_name in ("会议纪要.docx", "全文_原文与译文.docx"):
+                for docx_name in (files.name(files.SUMMARY), files.name(files.FULL)):
                     with zipfile.ZipFile(folder / docx_name) as z:
                         xml = z.read("word/document.xml").decode("utf-8")
                     self.assertFalse(
                         CJK.search(xml), f"{docx_name} 残留汉字 ({lang}): {CJK.findall(xml)}"
                     )
-                html_text = (
-                    (folder / "会议回听.html").read_text(encoding="utf-8").replace('src="录音.m4a"', "")
-                )
+                html_text = (folder / files.name(files.PAGE)).read_text(encoding="utf-8")
+                self.assertIn(f'src="{files.name(files.AUDIO)}"', html_text)
                 self.assertFalse(
-                    CJK.search(html_text), f"会议回听.html 残留汉字 ({lang}): {CJK.findall(html_text)}"
+                    CJK.search(html_text), f"回听页残留汉字 ({lang}): {CJK.findall(html_text)}"
                 )
                 for plain in (
                     "全文.txt",
@@ -704,7 +710,7 @@ class TestTrapsAndLocalization(unittest.TestCase):
                     "全文.csv",
                     "双语全文.txt",
                 ):
-                    content = (folder / plain).read_text(encoding="utf-8")
+                    content = (folder / files.name(plain)).read_text(encoding="utf-8")
                     self.assertFalse(
                         CJK.search(content), f"{plain} 残留汉字 ({lang}): {CJK.findall(content)}"
                     )

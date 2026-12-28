@@ -1,6 +1,6 @@
 """存档里的会议数据。
 
-每个存档文件夹有一份「会议数据.json」，存原始的分段、译文和纪要。Word、网页、字幕都由它生成，
+每个存档文件夹有一份「会议数据.json」（文件名跟随界面语言，见 files.py），存原始的分段、译文和纪要。Word、网页、字幕都由它生成，
 改名、重写纪要、换译文语言时重新生成一遍就行。旧存档没有这份文件，从「全文.txt」里读出能读的部分。
 """
 
@@ -14,11 +14,10 @@ import re
 import time
 from pathlib import Path
 
-from . import i18n, notes, quality
+from . import files, i18n, notes, quality
 from .config import UserFileNotFoundError, UserValueError, atomic_json, load_config, output_dir
 from .i18n import t
 
-DATA = "会议数据.json"
 VERSION = 1
 KEEP = ("start", "end", "speaker", "text", "zh", "unclear", "uncertain", "translation_failed")
 KEEP += ("mic_original",)
@@ -91,8 +90,8 @@ def rename(text, names):
     return re.sub(f"(?:{pattern})(?!\\d)", lambda m: names[m[0]], text) if pattern else text
 
 
-def save(folder, meeting):
-    atomic_json(Path(folder) / DATA, meeting)
+def save(folder, meeting, lang=None):
+    atomic_json(Path(folder) / files.name(files.DATA, lang or files.language(folder)), meeting)
 
 
 def seconds(stamp):
@@ -105,12 +104,12 @@ _DATE_TEXT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 _TRAILING_TIME = re.compile(r"(\d{1,3}:\d{2}(?::\d{2})?)\s*$")
 
 
-def _from_text(folder):
+def _from_text(folder, text):
     """旧存档：全文.txt 第一行是「名称　日期　时长」（或「名称 | 日期 | Duration」），之后每段一行原文、一行缩进的译文。
 
     两种写法的冒号和缩进不同，按第一行认定是哪种。名字和原话里都可能有另一种冒号，不能逐行猜。
     """
-    lines = (folder / "全文.txt").read_text(encoding="utf-8").splitlines()
+    lines = text.read_text(encoding="utf-8").splitlines()
     first = lines[0] if lines else ""
     zh_head = first.split("　") if first else []
     alt_head = first.rsplit(" | ", 2) if first else []
@@ -153,16 +152,15 @@ def _from_text(folder):
 
 def load(folder):
     folder = Path(folder)
-    path = folder / DATA
-    if path.is_file():
+    if path := files.find(folder, files.DATA):
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not isinstance(data.get("paragraphs"), list):
             raise UserValueError(t("会议数据损坏"))
         if data.get("version", 0) > VERSION:
             raise UserValueError(t("这份记录由更新版本的 Hearlate 生成，请先升级"))
         return data
-    if (folder / "全文.txt").is_file():
-        return _from_text(folder)
+    if text := files.find(folder, files.TEXT):
+        return _from_text(folder, text)
     raise UserFileNotFoundError(t("这个文件夹里没有会议记录"))
 
 
@@ -187,6 +185,7 @@ def locate(folder):
 
 
 def brief(folder, meeting):
+    audio = files.find(folder, files.AUDIO)
     return {
         "folder": str(folder),
         "name": meeting["name"] or folder.name,
@@ -194,8 +193,9 @@ def brief(folder, meeting):
         "duration": meeting["duration"],
         "language": meeting["language"],
         "target_language": meeting["target_language"],
-        "has_summary": bool(meeting["summary"]) or (folder / "会议纪要.docx").is_file(),
-        "has_audio": (folder / "录音.m4a").is_file(),
+        "has_summary": bool(meeting["summary"]) or files.find(folder, files.SUMMARY) is not None,
+        "has_audio": audio is not None,
+        "audio": audio.name if audio else "",  # 文件名跟随界面语言，界面照这个名字去打开
         "note": meeting["note"],
     }
 

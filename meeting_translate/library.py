@@ -17,6 +17,7 @@ from . import (
     cloud,
     config,
     exports,
+    files,
     fixes,
     i18n,
     notes,
@@ -34,7 +35,6 @@ from .config import UserError
 from .i18n import t
 
 AVCONVERT = "/usr/bin/avconvert"
-AUDIO = "录音.m4a"
 
 
 def explain(exc, name):
@@ -163,7 +163,7 @@ def show(folder):
 def export(folder, kind, mode="both", out=""):
     folder = records.locate(folder)
     content = exports.render(records.shown(records.load(folder)), kind, mode)
-    path = Path(out).expanduser().absolute() if out else folder / exports.FORMATS[kind]
+    path = Path(out).expanduser().absolute() if out else files.path(folder, exports.FORMATS[kind])
     path.write_text(content, encoding="utf-8", newline="")
     return path
 
@@ -227,7 +227,8 @@ def redo(folder, language="", listen=None):
     meeting = records.load(folder)
     if language and language != "auto" and language not in providers.LANGUAGE_NAMES:
         raise UserError(t("会议语言无效"))
-    if not (folder / "录音.m4a").is_file():
+    audio = files.find(folder, files.AUDIO)
+    if audio is None:
         raise UserError(t("这场会议没有留下录音"))
     cfg = config.load_config()
     source = meeting.get("source", "")
@@ -239,7 +240,7 @@ def redo(folder, language="", listen=None):
             listen("running", t("读取录音"))
         raw, ready = Path(stage, "raw.wav"), Path(stage, "meeting")
         ready.mkdir(mode=0o700)
-        command = [AFCONVERT, "-f", "WAVE", "-d", f"LEI16@{SR}", str(folder / "录音.m4a"), str(raw)]
+        command = [AFCONVERT, "-f", "WAVE", "-d", f"LEI16@{SR}", str(audio), str(raw)]
         try:
             subprocess.run(command, check=True, capture_output=True, timeout=3600)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -535,8 +536,7 @@ def storage():
     """各场会议的录音占多少空间，大的在前。"""
     found = []
     for folder, meeting in records.every():
-        audio = folder / AUDIO
-        if audio.is_file():
+        if audio := files.find(folder, files.AUDIO):
             found.append({**records.brief(folder, meeting), "bytes": audio.stat().st_size})
     return {
         "bytes": sum(x["bytes"] for x in found),
@@ -560,15 +560,15 @@ def drop_audio(folders=(), days=0):
     root = config.data_path(cfg["trash_dir"]) / f"Hearlate_{dt.date.today():%Y%m%d}"
     freed, moved = 0, []
     for folder in chosen:
-        audio = folder / AUDIO
         with records.editing(folder):
-            if not audio.is_file() or audio.is_symlink():
+            audio = files.find(folder, files.AUDIO)
+            if audio is None or audio.is_symlink():
                 continue
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            dest, n = root / f"{folder.name} {AUDIO}", 1
+            dest, n = root / f"{folder.name} {audio.name}", 1
             while dest.exists():  # 不盖掉废纸篓里已有的
                 n += 1
-                dest = root / f"{folder.name} {n} {AUDIO}"
+                dest = root / f"{folder.name} {n} {audio.name}"
             size = audio.stat().st_size
             shutil.move(str(audio), str(dest))
         freed += size

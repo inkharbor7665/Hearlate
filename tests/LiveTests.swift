@@ -244,6 +244,83 @@ final class FakeTranslator: Translating {
         try interfaceTests()
         try await followUpTests()
         try localizationTests()
+        try await updateTests()
+    }
+
+    /// 新版本提醒。用假的回答，不联网。
+    @MainActor static func updateTests() async throws {
+        for (a, b, wanted) in [("1.10.0", "1.9.9", true), ("1.4.1", "1.4", true), ("2.0", "1.99.99", true), ("1.4", "1.4.0", false),
+                               ("1.4.0", "1.4.0", false), ("1.3.9", "1.4.0", false), ("1.5.0-beta", "1.4.0", false), ("", "1.4.0", false), ("1..5", "1.4.0", false)] {
+            precondition(Updates.newer(a, than: b) == wanted, "\(a) \(b)")
+        }
+        func release(_ tag: String, _ file: String = "Hearlate-9.9.9-macOS-arm64.dmg") -> Data {
+            try! JSONSerialization.data(withJSONObject: ["tag_name": tag, "html_url": "https://example.invalid", "assets": [["name": "SHA256SUMS.txt"], ["name": file]]])
+        }
+        let mac = try Updates.latest(release("v1.5.0")), windows = try Updates.latest(release("v1.5.0", "Hearlate-1.5.0-Windows-x64.exe"))
+        precondition(mac == "1.5.0" && windows == nil)   // 没有 Mac 安装包的发布不提醒
+        for bad in [Data("oops".utf8), Data("[]".utf8), Data("{}".utf8), release("nightly")] {
+            precondition((try? Updates.latest(bad)) == nil)
+        }
+
+        let real = Updates.shared
+        defer { Updates.shared = real }
+        var answer: Result<Data, Error> = .success(release("v1.5.0"))
+        var asked = 0
+        let fetch: () async throws -> Data = { asked += 1; return try answer.get() }
+        func wait(_ done: () -> Bool) async throws {
+            for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(done())
+        }
+        let updates = Updates(current: "1.4.0", fetch: fetch)
+        Updates.shared = updates
+        let c = Controller()
+        c.updateItem = NSMenuItem()
+        updates.onChange = { c.refreshUpdateItem() }
+
+        // 默认打开。启动时查一次，菜单里多一行
+        updates.start()
+        precondition(updates.notice == nil && c.updateItem?.isHidden == true)
+        try await wait { updates.notice == "1.5.0" }
+        precondition(asked == 1 && c.updateItem?.isHidden == false && c.updateItem!.title.contains("1.5.0"))
+
+        // 自动检查没连上时留着上次的结果，自己点的要说没查成
+        answer = .failure(URLError(.notConnectedToInternet))
+        await updates.check()
+        precondition(updates.notice == "1.5.0")
+        await updates.check(manual: true)
+        precondition(updates.state == .failed && updates.notice == nil && !updates.checking)
+
+        // 关掉的版本不再提醒，重开应用也记得；出了更新的版本再提醒
+        answer = .success(release("v1.5.0"))
+        await updates.check()
+        updates.skip()
+        precondition(updates.notice == nil && updates.state == .available("1.5.0") && c.updateItem?.isHidden == true)
+        let again = Updates(current: "1.4.0", fetch: fetch)
+        again.start()
+        try await wait { again.state == .available("1.5.0") }
+        precondition(again.notice == nil)
+        answer = .success(release("v1.6.0"))
+        await again.check()
+        precondition(again.notice == "1.6.0")
+
+        // 已经是最新
+        let newest = Updates(current: "1.6.0", fetch: fetch)
+        await newest.check(manual: true)
+        precondition(newest.state == .latest)
+
+        // 关掉开关、没有版本号时都不联网。关掉开关后自己点仍然能查
+        asked = 0
+        precondition(Config.set("check_updates", false))
+        let off = Updates(current: "1.4.0", fetch: fetch), source = Updates(current: nil, fetch: fetch)
+        off.start()
+        precondition(Config.set("check_updates", true))
+        source.start()
+        await source.check(manual: true)
+        try await Task.sleep(for: .milliseconds(50))
+        precondition(asked == 0 && source.state == .idle)
+        await off.check(manual: true)
+        precondition(asked == 1 && off.state == .available("1.6.0") && off.notice == nil)
+        print("PASS updates")
     }
 
     /// 用 tests/run.sh 建的临时钥匙串，不碰个人钥匙串。
@@ -720,9 +797,8 @@ final class FakeTranslator: Translating {
         // - MeetingTranslate.swift: CoreAudio 私有虚拟设备名（用户不可见）
         // - Privacy.swift: 中文数字正则字符集
         // - Settings.swift: 匹配 install_local.py 标准输出的中文进度前缀
-        // - UI/Library.swift: 存档文件名「/录音.m4a」；DetailModel.Tab rawValue（显示时走 .title）
+        // - UI/Library.swift: DetailModel.Tab rawValue（显示时走 .title）
         // - UI/MainWindow.swift / UI/MeetingDetail.swift: 存档里的「待补」标记判断（显示时走 DisplayText.pending）
-        // - UI/Review.swift: 存档文件名「/录音.m4a」
         // - UI/SettingsView.swift: SettingsModel.Pane rawValue（显示时走 .title）
         // - UI/Theme.swift: 存档发言人「我」的颜色判断；数字高亮认的中文单位和日期连接词「年月」
         // - UI/Todos.swift: PushService.name 与 push.py 对齐的规范名（显示时走 .displayName）
@@ -733,10 +809,9 @@ final class FakeTranslator: Translating {
             "MeetingDetector.swift": ["微信", "浏览器", "腾讯会议", "企业微信", "钉钉", "飞书"],
             "MeetingTranslate.swift": ["Hearlate 采集"],
             "Privacy.swift": ["零〇一二三四五六七八九幺"],
-            "UI/Library.swift": ["/录音.m4a", "纪要", "全文", "提问"],
+            "UI/Library.swift": ["纪要", "全文", "提问"],
             "UI/MainWindow.swift": ["待补"],
             "UI/MeetingDetail.swift": ["待补"],
-            "UI/Review.swift": ["/录音.m4a"],
             "UI/SettingsView.swift": ["服务", "字幕", "词库", "发到群里", "通用"],
             "UI/Theme.swift": ["我", "吨|千克|公斤|毫克|克|万元|元|美元|雷亚尔|年|个月|月|日|天|小时|分钟|点|万", "年月"],
             "UI/Todos.swift": ["飞书", "钉钉", "企业微信", "自定义地址"],

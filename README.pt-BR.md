@@ -84,7 +84,7 @@ Depois de pronto, o reconhecimento local assume automaticamente as legendas se a
 
 ### Atualizar e desinstalar
 
-- **Atualizar:** Encerre o Hearlate e substitua a cópia antiga em Aplicativos pela nova versão. Reuniões, ajustes e chaves no Keychain são mantidos. O macOS pode pedir novamente a liberação do app e as permissões de gravação.
+- **Atualizar:** O Hearlate verifica uma vez por dia se há uma versão nova e avisa na janela principal e no menu. Ele nunca baixa nem instala nada sozinho. Para atualizar, encerre o Hearlate e substitua a cópia antiga em Aplicativos pela nova versão. Reuniões, ajustes e chaves no Keychain são mantidos. O macOS pode pedir novamente a liberação do app e as permissões de gravação.
 - **Desinstalar:** Remova primeiro as chaves nos Ajustes e arraste o Hearlate para o Lixo. Reuniões e ajustes ficam em `~/Library/Application Support/Hearlate`; apague a pasta se não precisar mais dela.
 
 ### Instalar a partir do código-fonte
@@ -121,7 +121,7 @@ Quando Zoom, Teams ou outros apps de reunião ativam o microfone, o Hearlate per
 - **Importar:** Processe gravações de áudio ou vídeo já existentes (vários arquivos ou pastas inteiras; os originais são apenas lidos).
 - **Limpeza:** Veja quanto espaço os áudios ocupam em **Ajustes → Geral** e mova gravações antigas para o Lixo mantendo textos e atas.
 
-Cada reunião é salva em uma pasta contendo `会议回听.html`, `会议纪要.docx`, `全文_原文与中文.docx`, `全文.txt` e `录音.m4a`. Ao mover a pasta, mantenha o áudio e o HTML juntos. No M4A estéreo, o canal esquerdo é o seu microfone e o direito é o áudio do sistema.
+Cada reunião é salva em uma pasta contendo `Reprodução.html`, `Ata.docx`, `Transcrição (original e tradução).docx`, `Transcrição.txt` e `Audio.m4a`. Os nomes seguem o idioma da interface quando a reunião é processada pela primeira vez e depois não mudam; reuniões antigas mantêm os nomes em chinês. Ao mover a pasta, mantenha o áudio e o HTML juntos. No M4A estéreo, o canal esquerdo é o seu microfone e o direito é o áudio do sistema.
 
 **As atas são geradas por IA e podem conter erros de reconhecimento.** As marcas de tempo são verificadas apenas para garantir que correspondem a um trecho existente. Confirme sempre valores, datas, compromissos e quem disse o quê na gravação.
 
@@ -134,6 +134,7 @@ Todo esse fluxo também funciona por linha de comando, além de incluir um servi
 - Ativar **Ocultar números** em **Ajustes → Serviços** substitui telefones, e-mails, documentos de identidade chineses e números de cartão por marcadores antes de enviar texto à tradução em nuvem. Nomes e endereços não são ocultados, e o reconhecimento em nuvem continua ouvindo o áudio original.
 - Enviar tarefas para o Lembretes apenas cria novos lembretes; nunca altera nem apaga os existentes.
 - A integração com o Calendário vem desligada por padrão. Quando ativada, é somente leitura; nomes dos participantes entram no glossário de reconhecimento.
+- A verificação diária consulta no GitHub o número da versão mais recente. Não envia conteúdo das reuniões nem ajustes; o GitHub vê seu endereço IP, como qualquer site. Desative em **Ajustes → Geral**.
 - O envio para grupos de chat compartilha apenas a ata e as tarefas, sempre após confirmação manual. As URLs de webhook ficam no Keychain.
 - Gravações, transcrições, estados e arquivos ficam no seu computador sem criptografia própria do Hearlate. Se escolher uma pasta sincronizada em nuvem, valem as regras daquele serviço.
 - O processamento pós-reunião valida quantidade de trilhas e duração. Só depois que tudo termina com sucesso as gravações temporárias gerenciadas pelo app vão para o Lixo (ou são mantidas com `keep_raw`). Se tradução ou ata falharem, o áudio original e os resultados parciais são preservados para nova tentativa pelo menu.
@@ -153,6 +154,7 @@ O diretório de dados padrão é `~/Library/Application Support/Hearlate`. A mai
 | `meeting_context`, `vocabulary` | Contexto opcional da reunião e vocabulário geral separado por vírgulas |
 | `customer_glossaries` | Mapa de glossários por nome para termos separados por vírgulas |
 | `detect_meetings` | Perguntar se deve gravar quando um app de reunião usa o microfone |
+| `check_updates` | Consultar o GitHub uma vez por dia e avisar quando houver uma versão nova (ativado por padrão) |
 | `record_hotkey`, `mark_hotkey` | Atalhos globais para gravar e marcar pontos importantes (ex.: `control+option+M`); vazio desativa |
 | `use_calendar` | Preencher título e participantes pelo Calendário (desativado por padrão) |
 | `caption_size`, `caption_opacity` | Tamanho da fonte e opacidade do fundo das legendas |
@@ -258,6 +260,7 @@ Relatos de bugs, melhorias de documentação e pull requests são bem-vindos. Le
 | `Services.swift`, `Settings.swift` | Catálogo de provedores, Keychain e instalador opcional de reconhecimento local |
 | `LiveSpeech.swift`, `LiveWorker.swift`, `LiveRouting.swift`, `LiveTranslate.swift` | Reconhecimento ao vivo em nuvem e local, reconexão e tradução ao vivo |
 | `Privacy.swift` | Ocultação de números sensíveis antes da tradução em nuvem |
+| `Updates.swift` | Verificação diária de versões novas |
 | `Sentences.swift`, `Glossary.swift`, `MeetingNotes.swift` | Quebra de frases, mesclagem de glossários, anotações e marcações |
 | `CaptionWatch.swift`, `RecordingWatch.swift`, `AudioClip.swift` | Detecção de falta de texto ou idioma errado, áudio não salvo ou microfone desconectado; recorte de trechos de áudio |
 | `MeetingDetector.swift`, `MeetingCalendar.swift`, `TodoReminders.swift`, `HotKey.swift` | Detecção de apps de reunião, Calendário, Lembretes e atalhos globais |

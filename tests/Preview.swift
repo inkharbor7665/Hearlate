@@ -151,8 +151,19 @@ import SwiftUI
         transcript.panel.orderOut(nil)
     }
 
+    /// 屏幕不够高时，设置页最下面要滚过去才拍得到。
+    @MainActor static func scrollToEnd(_ view: NSView?) {
+        guard let view else { return }
+        if let scroll = view as? NSScrollView, let page = scroll.documentView, page.frame.height > scroll.contentSize.height + 200 {
+            page.scroll(NSPoint(x: 0, y: page.isFlipped ? page.frame.height : 0))
+        }
+        view.subviews.forEach(scrollToEnd)
+    }
+
     @MainActor static func windows(_ suffix: String, _ name: NSAppearance.Name) async {
         NSApp.appearance = NSAppearance(named: name)
+        Config.set("skipped_update", "")
+        Updates.shared = Updates(current: "1.4.0") { Data(#"{"tag_name":"v1.5.0","assets":[{"name":"Hearlate-1.5.0-macOS-arm64.dmg"}]}"#.utf8) }
         let library = LibraryModel(), live = LiveState(), start = StartModel(), transcript = TranscriptModel()
         let small = StartPreview.window(start)
         await save(small, "开会小窗_还没配置" + suffix)
@@ -165,6 +176,9 @@ import SwiftUI
                              content: MainView(library: library, live: live, start: start, transcript: transcript, actions: MainActions()))
         library.reload()
         await save(main.window, "主窗口_开始会议" + suffix, wait: 1.5)
+        Updates.shared.start()
+        await save(main.window, "主窗口_有新版" + suffix)
+        Updates.shared.skip()   // 后面的图不带提醒，设置里仍然看得到
         start.room = true
         start.name = say("季度规划", "Quarterly planning")
         await save(main.window, "主窗口_线下会议" + suffix)
@@ -284,6 +298,8 @@ import SwiftUI
         settings.pane = .general
         window.window.setContentSize(NSSize(width: 740, height: 1260))
         await save(window.window, "设置_通用_全部" + suffix)
+        scrollToEnd(window.window.contentView)
+        await save(window.window, "设置_关于" + suffix)
         settings.pane = .services
         window.window.setContentSize(NSSize(width: 740, height: 1000))
         await save(window.window, "设置_服务_全部" + suffix)
