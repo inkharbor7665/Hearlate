@@ -663,14 +663,16 @@ private extension SettingsModel {
         precondition(height(StartForm(model:form, begin:{}, settings:{}, cancel:{}), 480, 408) <= 408, "开会小窗")
         precondition(overflow(SettingsView(model:options, prefs:CaptionPrefs()), 640, 480) == 0, "设置")
 
-        // 工具条没露出来时，点它的位置等于点字幕窗，不会误按「结束」
+        // 工具条没露出来时，点其他按钮位置等于点字幕窗（不会误按「结束」），而右上角常驻的一键隐藏小图标可直接点中
         let live = LiveState()
         live.recording = true
         let panel = CaptionPanel(live:live, prefs:prefs, actions:CaptionActions()) {}
         panel.setContentSize(NSSize(width:720, height:CaptionPanel.fullHeight))
-        let content = panel.contentView!
+        let content = panel.contentView as! CaptionContainer
         content.layoutSubtreeIfNeeded()
-        precondition(content.hitTest(NSPoint(x:690, y:CaptionPanel.fullHeight - 18)) === content)
+        precondition(content.hitTest(NSPoint(x:560, y:CaptionPanel.fullHeight - 18)) === content)
+        let quickPoint = NSPoint(x: content.quickHide.frame.midX, y: content.quickHide.frame.midY)
+        precondition(content.hitTest(quickPoint)?.isDescendant(of: content.quickHide) == true)
         precondition(content.hitTest(NSPoint(x:200, y:80)) === content && !panel.canBecomeKey)
         print("PASS highlights, services, meeting list, time links, speakers, caption panel")
     }

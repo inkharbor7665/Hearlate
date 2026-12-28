@@ -270,6 +270,20 @@ button.primary:hover {
   width: auto;
   padding: 0 10px;
 }
+#overlay header button.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  background: #ffffff14;
+  border: 1px solid #ffffff24;
+}
+#overlay header button.icon-btn:hover {
+  background: #ffffff24;
+}
 #clock {
   font-variant-numeric: tabular-nums;
 }

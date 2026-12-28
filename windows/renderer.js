@@ -112,6 +112,7 @@ function setMode(next) {
 }
 $('compact').onclick = () => setMode('compact');
 $('history').onclick = () => setMode('history');
+$('hideOverlay').onclick = () => api.cmd('min');
 $('shareHide').onclick = async () => {
   shareHidden = !shareHidden;
   await api.cmd('shareHide', shareHidden);

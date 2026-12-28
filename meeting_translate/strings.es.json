@@ -142,6 +142,8 @@
   "一对一谈话": "Reunión 1 a 1",
   "一年以前": "Más de 1 año",
   "一把密钥即可使用。音频和文字发给 xAI，按用量收费。测试只用静音和示例文字，可能产生少量费用。通过后密钥存入本机钥匙串。": "Una clave para todo. xAI recibe el audio y el texto y cobra por uso. La prueba usa silencio y texto de ejemplo y puede tener un pequeño coste. La clave se guarda en el Llavero solo si pasa la prueba.",
+  "一键隐藏字幕窗": "Ocultar subtítulos",
+  "一键隐藏字幕窗，录音不受影响": "Ocultar subtítulos en un clic (la grabación continúa)",
   "上一场会议已整理好": "Última reunión procesada",
   "上一场会议整理失败（录音还在）": "Error al procesar la última reunión (audio guardado)",
   "上一场整理完，会自动接着整理这一场。": "Se procesará automáticamente al terminar la anterior.",

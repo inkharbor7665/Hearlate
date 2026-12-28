@@ -142,6 +142,8 @@
   "一对一谈话": "1-on-1",
   "一年以前": "Older than 1 year",
   "一把密钥即可使用。音频和文字发给 xAI，按用量收费。测试只用静音和示例文字，可能产生少量费用。通过后密钥存入本机钥匙串。": "One key covers all services. xAI receives audio and text and bills by usage. The test uses silence and sample text and may incur a small charge. The key is saved in Keychain only after the test passes.",
+  "一键隐藏字幕窗": "Hide captions",
+  "一键隐藏字幕窗，录音不受影响": "Hide captions with one click (recording continues)",
   "上一场会议已整理好": "Last meeting finished processing",
   "上一场会议整理失败（录音还在）": "Last meeting failed to process (recording saved)",
   "上一场整理完，会自动接着整理这一场。": "It will process automatically after the previous one finishes.",
