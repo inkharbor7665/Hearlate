@@ -592,7 +592,9 @@ class TestTrapsAndLocalization(unittest.TestCase):
                 with patch.object(archive, "to_docx"):
                     archive.write_documents(meeting, str(folder))
                 if lang == "zh-Hans":
-                    first_line = (folder / files.name(files.TEXT)).read_text(encoding="utf-8").splitlines()[0]
+                    first_line = (
+                        (folder / files.name(files.TEXT)).read_text(encoding="utf-8").splitlines()[0]
+                    )
                     self.assertEqual(first_line, "Northport Sync\u30002026-03-02 10:00\u3000时长 02:21")
                 (folder / files.name(files.DATA)).unlink()
                 loaded = records.load(folder)
