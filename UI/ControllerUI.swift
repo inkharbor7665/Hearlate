@@ -8,18 +8,34 @@ extension Controller {
     // MARK: 字幕窗
 
     func buildWindow() {
+        transcript.jots.onAdd = { [weak self] jot, saved in self?.jotted(jot, saved) }
+        transcript.onRememberFix = { [weak self] fix in self?.rememberTermFix(fix) }
+        library.wordsChanged = { [weak self] in self?.settings.model.reload() }
+        panel = makeCaptionPanel()
+        applyHideFromShare()
+        watchCompact()
+        watchHideFromShare()
+    }
+
+    private func makeCaptionPanel() -> CaptionPanel {
         let recap = { [weak self] in
             self?.showHistory()
             self?.transcript.assist.run(.recap)
         }
-        transcript.jots.onAdd = { [weak self] jot, saved in self?.jotted(jot, saved) }
-        library.wordsChanged = { [weak self] in self?.settings.model.reload() }
-        let actions = CaptionActions(transcript: { [weak self] in self?.showHistory() }, recap: recap, star: { [weak self] in self?.markMoment() }, hide: { [weak self] in self?.toggleWindow() },
+        let openMinutes = { [weak self] in
+            guard let self else { return }
+            self.transcript.mode = .minutes
+            self.showHistory()
+            if !self.transcript.minutes.hasContent, !self.transcript.minutes.busy {
+                self.transcript.minutes.refresh(force: true)
+            }
+        }
+        let actions = CaptionActions(transcript: { [weak self] in self?.showHistory() }, minutes: openMinutes, recap: recap, star: { [weak self] in self?.markMoment() },
+                                     toggleShareHide: { [weak self] in self?.toggleHideFromShare() }, hide: { [weak self] in self?.toggleWindow() },
                                      stop: { [weak self] in self?.stopMeeting() }, settings: { [weak self] in self?.settings.show(pane: .services) },
                                      toggleCompact: { [weak self] in self?.toggleCompact() }, language: { [weak self] in self?.askLanguage() },
                                      languageFine: { [weak self] in self?.languageFine = true; self?.live.notice = nil })
-        panel = CaptionPanel(live: live, prefs: prefs, actions: actions) { [weak self] in self?.captionClicked() }
-        watchCompact()
+        return CaptionPanel(live: live, prefs: prefs, actions: actions) { [weak self] in self?.captionClicked() }
     }
 
     /// 设置窗口里也能切精简模式，窗口高度跟着变。
@@ -33,6 +49,48 @@ extension Controller {
             }
         }
     }
+
+    private func watchHideFromShare() {
+        withObservationTracking { _ = prefs.hideFromShare } onChange: { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.applyHideFromShare()
+                self.watchHideFromShare()
+            }
+        }
+    }
+
+    func applyHideFromShare() {
+        let hidden = prefs.hideFromShare
+        let type: NSWindow.SharingType = hidden ? .none : .readOnly
+        if !hidden, let old = panel, old.sharingType == .none {
+            // macOS 窗口一旦设为 .none 就不能原位改回 .readOnly，需要原位置重建窗口才能恢复共享可见
+            let visible = old.isVisible
+            let frame = old.frame
+            old.orderOut(nil)
+            let fresh = makeCaptionPanel()
+            fresh.setFrame(frame, display: true)
+            if visible { fresh.orderFrontRegardless() }
+            panel = fresh
+        } else {
+            panel?.sharingType = type
+        }
+        if !hidden, let old = transcriptPanel, old.panel.sharingType == .none {
+            let visible = old.panel.isVisible
+            let frame = old.panel.frame
+            old.panel.orderOut(nil)
+            let fresh = TranscriptPanel(live: live, model: transcript, hideFromShare: false)
+            fresh.panel.setFrame(frame, display: true)
+            if visible { fresh.show() }
+            transcriptPanel = fresh
+        } else {
+            transcriptPanel?.panel.sharingType = type
+        }
+        AppWindow.hideFromShare = hidden
+        hideShareItem?.state = hidden ? .on : .off
+    }
+
+    @objc func toggleHideFromShare() { prefs.hideFromShare.toggle() }
 
     private func captionClicked() {
         if recording { showHistory() }
@@ -83,7 +141,7 @@ extension Controller {
     // MARK: 其他窗口
 
     @objc func showHistory() {
-        if transcriptPanel == nil { transcriptPanel = TranscriptPanel(live: live, model: transcript) }
+        if transcriptPanel == nil { transcriptPanel = TranscriptPanel(live: live, model: transcript, hideFromShare: prefs.hideFromShare) }
         transcriptPanel?.show()
     }
 
@@ -159,6 +217,7 @@ extension Controller {
         settings.model.onChange = { [weak self] key in
             if ["credentials", "service_route", "free_translator", "target_language"].contains(key) { self?.start.refresh() }
             if key == "detect_meetings" { self?.switchDetector() }
+            if key == "live_minutes" { self?.transcript.minutes.autoUpdate = Config.load().raw["live_minutes"] as? Bool ?? true }
             if key == "push" { self?.library.refreshPush() }
             if key == "audio" { self?.library.audioDropped() }
             if key == "ui_language" || key == "target_language" { self?.endLanguagePrompt() }   // 在设置里选过，就不用再问
@@ -250,6 +309,7 @@ extension Controller {
         showLanguages(config, spoken: language)
         live.assisted = Services.canTranslate(config)
         transcript.assist.directory = live.assisted ? recordingDir : nil
+        transcript.minutes.begin(live.assisted ? recordingDir : nil)
         transcript.jots.begin(recordingDir, at: startedAt)
         library.page = .live
         startItem.title = L("结束会议")
@@ -297,6 +357,7 @@ extension Controller {
     func meetingEnded() {
         live.recording = false
         transcript.assist.end()
+        transcript.minutes.end()
         transcript.jots.end()
         markItem?.isEnabled = false
         live.notice = nil
@@ -349,6 +410,7 @@ extension Controller {
             let line = finals[i]
             func row(_ text: String, _ kind: LiveState.Row.Kind) {
                 var made = LiveState.Row(id: i, text: text, kind: kind)
+                made.calibrated = line.calibrated
                 if kind == .done, translated, !line.check.isEmpty { (made.check, made.source) = (line.check, line.source) }
                 rows.append(made)
             }
@@ -470,6 +532,8 @@ extension Controller {
         captions.addItem(withTitle: L("显示或隐藏"), action: #selector(toggleWindow), keyEquivalent: "")
         compactItem = captions.addItem(withTitle: L("精简模式"), action: #selector(toggleCompact), keyEquivalent: "")
         compactItem?.state = prefs.compact ? .on : .off
+        hideShareItem = captions.addItem(withTitle: L("屏幕共享时隐藏窗口"), action: #selector(toggleHideFromShare), keyEquivalent: "")
+        hideShareItem?.state = prefs.hideFromShare ? .on : .off
         captions.addItem(.separator())
         captions.addItem(withTitle: L("移到屏幕顶部"), action: #selector(moveTop), keyEquivalent: "")
         captions.addItem(withTitle: L("移到屏幕底部"), action: #selector(moveBottom), keyEquivalent: "")

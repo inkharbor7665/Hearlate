@@ -6,8 +6,10 @@ import SwiftUI
 @MainActor
 struct CaptionActions {
     var transcript: () -> Void = {}
+    var minutes: (() -> Void)?
     var recap: (() -> Void)?
     var star: () -> Void = {}
+    var toggleShareHide: () -> Void = {}
     var hide: () -> Void = {}
     var stop: () -> Void = {}
     var settings: () -> Void = {}
@@ -49,6 +51,11 @@ struct CaptionView: View {
                 Text(live.engine).lineLimit(1)
             } else {
                 Text("Hearlate")
+            }
+            if prefs.hideFromShare {
+                Image(systemName: "lock.desktopcomputer")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.mint)
             }
             Spacer(minLength: 0)
         }
@@ -166,8 +173,10 @@ struct CaptionToolbar: View {
             if live.recording {
                 button("star", L("标重点"), run: actions.star)
                 button("text.justify.left", L("回看本场字幕，随手记一句"), run: actions.transcript)
+                if live.assisted, let minutes = actions.minutes { button("list.bullet.rectangle.portrait", L("实时纪要"), run: minutes) }
                 if live.assisted, let recap = actions.recap { button("questionmark.bubble", L("刚才说了什么"), run: recap) }
             }
+            button("lock.desktopcomputer", prefs.hideFromShare ? L("已对屏幕共享隐藏，点击恢复可见") : L("屏幕共享时隐藏窗口"), on: prefs.hideFromShare, run: actions.toggleShareHide)
             button("eye.slash", L("隐藏字幕窗，录音不受影响"), run: actions.hide)
             if live.recording {
                 Button(action: actions.stop) {
@@ -346,6 +355,7 @@ final class CaptionPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         hidesOnDeactivate = false
+        sharingType = prefs.hideFromShare ? .none : .readOnly
         allowsToolTipsWhenApplicationIsInactive = true
         minSize = NSSize(width: 420, height: 104)
         appearance = NSAppearance(named: .darkAqua)

@@ -250,6 +250,7 @@ private extension SettingsModel {
         try interfaceTests()
         try await followUpTests()
         try localizationTests()
+        try await phase1Tests()
         try await updateTests()
     }
 
@@ -1151,5 +1152,150 @@ private extension SettingsModel {
         if let prevEnv { setenv("MEETING_UI_LANG", prevEnv, 1) } else { unsetenv("MEETING_UI_LANG") }
         precondition(L("设置") == "设置")
         print("PASS localization tables (\(enKeys.count) keys), CJK check, auto matching, first-launch Chinese default, English trouble alert")
+    }
+
+    @MainActor static func phase1Tests() async throws {
+        // 1. 零延迟词库模糊匹配（大小写、拆词、编辑距离 1）
+        let fuzzy = FuzzyGlossary(["Hearlate", "OpenAI", "DeepSeek", "Kubernetes"])
+        let r1 = fuzzy.apply("We run hearlate on kubernates with open ai and deep-seek.")
+        precondition(r1.text == "We run Hearlate on Kubernetes with OpenAI and DeepSeek.", r1.text)
+        precondition(r1.fixes.count == 4, "\(r1.fixes)")
+        let r2 = fuzzy.apply("Normal words stay untouched.")
+        precondition(r2.text == "Normal words stay untouched." && r2.fixes.isEmpty)
+
+        // 2. LiveCalibrator JSON 解析与幻觉过滤
+        let inputs = [
+            CalibrationInput(index: 0, source: "We met cube net ease team", zh: "我们见了立方团队"),
+            CalibrationInput(index: 1, source: "Budget is $48,500", zh: "预算 48500 美元"),
+        ]
+        let rawReply = """
+        <think>checking proper nouns</think>
+        ```json
+        {"items":[
+          {"id":0,"source":"We met Kubernetes team.","zh":"我们见了 Kubernetes 团队。","fixes":[
+            {"wrong":"cube net ease","right":"Kubernetes"},
+            {"wrong":"ghost term","right":"Hallucination"}
+          ]},
+          {"id":1,"source":"","zh":"预算 48,500 美元。","fixes":[]}
+        ]}
+        ```
+        """
+        let parsed = LiveCalibrator.parse(rawReply, inputs: inputs, translated: true)
+        precondition(parsed.count == 2)
+        precondition(parsed[0].source == "We met Kubernetes team." && parsed[0].zh == "我们见了 Kubernetes 团队。")
+        precondition(parsed[0].fixes == [TermFix(wrong: "cube net ease", right: "Kubernetes")])
+        precondition(parsed[1].source == "Budget is $48,500" && parsed[1].zh == "预算 48,500 美元。")
+
+        // 3. Controller 二次校准 + AI 专有名词自动纠错 + 会话沉淀 + live.jsonl 覆盖 + 记住到永久词表
+        final class FakeCalibrator: LiveCalibrating {
+            var glossary = ""
+            var calls = 0
+            func calibrate(_ items: [CalibrationInput], context: [String], translated: Bool,
+                           correctTerms: Bool, refineCaptions: Bool) async throws -> [CalibrationItem] {
+                calls += 1
+                return items.map { item in
+                    let src = item.source.replacingOccurrences(of: "海尔雷特", with: "Hearlate")
+                    let zh = item.zh + "（已校准）"
+                    let fixes = item.source.contains("海尔雷特") ? [TermFix(wrong: "海尔雷特", right: "Hearlate")] : []
+                    return CalibrationItem(index: item.index, source: src, zh: zh, fixes: fixes)
+                }
+            }
+        }
+        let recDir = Paths.recordings + "/phase1-test-" + UUID().uuidString.prefix(6)
+        try FileManager.default.createDirectory(atPath: recDir, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: recDir + "/live.jsonl", contents: nil)
+        let c = Controller()
+        c.buildWindow()
+        c.buildStatusItem()
+        c.recording = true
+        c.recordingDir = recDir
+        c.liveLog = FileHandle(forWritingAtPath: recDir + "/live.jsonl")
+        c.translator = FakeTranslator()
+        let fakeCal = FakeCalibrator()
+        c.calibrator = fakeCal
+        c.fuzzyGlossary = FuzzyGlossary(["Kubernetes"])
+        c.prefs.captionCalibration = true
+        c.prefs.aiTermCorrection = true
+        c.live.translated = true
+        c.handle(["t": "final", "uid": 10, "start": 1.0, "end": 3.0, "text": "海尔雷特 runs on kubernates"])
+        c.handle(["t": "final", "uid": 11, "start": 4.0, "end": 6.0, "text": "Second line"])
+        for _ in 0..<80 where !(c.finals.count == 2 && c.finals[0].calibrated && c.finals[1].calibrated) {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        precondition(fakeCal.calls == 1, "calls=\(fakeCal.calls)")
+        precondition(c.finals[0].source == "Hearlate runs on Kubernetes", c.finals[0].source)
+        precondition(c.finals[0].zh?.hasSuffix("（已校准）") == true, c.finals[0].zh ?? "")
+        precondition(c.live.termFixes.contains(TermFix(wrong: "海尔雷特", right: "Hearlate")))
+        precondition(c.live.termFixes.contains(TermFix(wrong: "kubernates", right: "Kubernetes")))
+        // 会话内学到的纠错词对后续 partial 立刻生效
+        c.handle(["t": "partial", "uid": 12, "text": "海尔雷特 is fast"])
+        precondition(c.partialText == "Hearlate is fast", c.partialText)
+        // live_fixes.json 落盘且 live.jsonl 追加校准记录
+        let savedFixesData = FileManager.default.contents(atPath: recDir + "/live_fixes.json") ?? Data()
+        let savedFixes = (try? JSONSerialization.jsonObject(with: savedFixesData)) as? [String: String] ?? [:]
+        precondition(savedFixes["海尔雷特"] == "Hearlate", "\(savedFixes)")
+        try? c.liveLog?.close()
+        let logText = (try? String(contentsOfFile: recDir + "/live.jsonl", encoding: .utf8)) ?? ""
+        precondition(logText.contains("\"calibrated\":true") && logText.contains("Hearlate runs on Kubernetes"))
+        // 记住到 config.json 的 replacements
+        c.rememberTermFix(TermFix(wrong: "海尔雷特", right: "Hearlate"))
+        let rep = Config.load().raw["replacements"] as? [String: String] ?? [:]
+        precondition(rep["海尔雷特"] == "Hearlate")
+        c.cancelTranslations()
+        c.recording = false
+
+        // 4. 实时滚动会议纪要与议题/结论/待办模型
+        let minutes = LiveMinutesModel()
+        minutes.autoUpdate = true
+        var fetchCalls = 0
+        minutes.fetcher = { _, _ in
+            fetchCalls += 1
+            return [
+                "processed_count": 3,
+                "summary": "讨论了 Q3 报价与交付排期。",
+                "topics": [
+                    ["title": "报价条款", "time": "00:05", "start": 5.0, "status": "ongoing", "points": ["48,500 美元含运费"]],
+                ],
+                "decisions": [
+                    ["text": "先按 48,500 美元出合同草稿", "time": "00:20", "start": 20.0],
+                ],
+                "todos": [
+                    ["text": "周五前发合同", "owner": "Elena", "due": "周五", "time": "00:35", "start": 35.0],
+                ],
+            ]
+        }
+        minutes.begin(recDir)
+        minutes.noteLines(count: 2)
+        precondition(fetchCalls == 0)   // 少于 3 句不触发
+        minutes.noteLines(count: 3)
+        for _ in 0..<40 where minutes.busy || !minutes.hasContent {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        precondition(fetchCalls == 1 && minutes.summary.contains("Q3"))
+        precondition(minutes.topics.count == 1 && minutes.topics[0].ongoing)
+        precondition(minutes.decisions.count == 1 && minutes.todos.count == 1 && minutes.todos[0].owner == "Elena")
+        minutes.toggleTodo("周五前发合同")
+        precondition(minutes.checkedTodos.contains("周五前发合同"))
+        let md = minutes.markdown()
+        precondition(md.contains("报价条款") && md.contains("[x] 周五前发合同") && md.contains("Elena"))
+        minutes.end()
+
+        // 5. 屏幕共享隐藏窗口（CaptionPanel / TranscriptPanel / AppWindow）
+        c.showHistory()
+        let appWin = AppWindow(title: "Test", size: NSSize(width: 400, height: 300), minimum: NSSize(width: 200, height: 200), autosave: "", content: EmptyView())
+        c.prefs.hideFromShare = true
+        c.applyHideFromShare()
+        precondition(c.panel?.sharingType == NSWindow.SharingType.none)
+        precondition(c.transcriptPanel?.panel.sharingType == NSWindow.SharingType.none)
+        precondition(appWin.window.sharingType == NSWindow.SharingType.none)
+        precondition(c.hideShareItem?.state == .on)
+        c.prefs.hideFromShare = false
+        c.applyHideFromShare()
+        precondition(c.panel?.sharingType == NSWindow.SharingType.readOnly)
+        precondition(c.transcriptPanel?.panel.sharingType == NSWindow.SharingType.readOnly)
+        let freshAppWin = AppWindow(title: "Test2", size: NSSize(width: 400, height: 300), minimum: NSSize(width: 200, height: 200), autosave: "", content: EmptyView())
+        precondition(freshAppWin.window.sharingType == NSWindow.SharingType.readOnly)
+        precondition(c.hideShareItem?.state == .off)
+        print("PASS Phase 1: fuzzy glossary, AI term correction, secondary calibration, live minutes, screen-share privacy")
     }
 }

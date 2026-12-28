@@ -38,6 +38,10 @@
     "md"
   ],
   "compact": false,
+  "hide_from_share": false,
+  "live_minutes": true,
+  "caption_calibration": true,
+  "ai_term_correction": true,
   "caption_size": 22,
   "caption_opacity": 90,
   "caption_original": true,

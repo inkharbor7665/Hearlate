@@ -302,16 +302,32 @@ enum LiveSources {
         let target = config.string("target_language")
         guard !Services.sameLanguage(language, target) else { return nil }
         if FreeRoute.on(config) { return FreeTranslator.chosen(config).live(config, language: language, target: target) }
-        let services = [Services.chat(config, role: .live), fallback(config)].compactMap { $0 }.compactMap { e -> LiveTranslator.Service? in
-            let key = Services.key(e) ?? ""
-            guard !e.baseURL.isEmpty, !e.model.isEmpty, !key.isEmpty || e.keyOptional else { return nil }
-            return .init(endpoint: e, key: key)
-        }
+        let services = chatServices(config)
         guard !services.isEmpty else { return nil }
         let translator = LiveTranslator(services: services, target: englishName(target), meeting: config.string("meeting_context"))
         translator.glossary = terms.joined(separator: ", ")
         translator.hideNumbers = config.raw["hide_numbers"] as? Bool ?? false
         return translator
+    }
+
+    /// 字幕二次校准与 AI 专有名词纠错。免费路线或未配置 AI 对话服务时返回 nil（仅保留本机词库匹配）。
+    static func calibrator(_ config: Config, terms: [String]) -> LiveCalibrating? {
+        guard !FreeRoute.on(config) else { return nil }
+        let services = chatServices(config)
+        guard !services.isEmpty else { return nil }
+        let target = config.string("target_language")
+        let cal = LiveCalibrator(services: services, target: englishName(target), meeting: config.string("meeting_context"))
+        cal.glossary = terms.joined(separator: ", ")
+        cal.hideNumbers = config.raw["hide_numbers"] as? Bool ?? false
+        return cal
+    }
+
+    private static func chatServices(_ config: Config) -> [LiveTranslator.Service] {
+        [Services.chat(config, role: .live), fallback(config)].compactMap { $0 }.compactMap { e -> LiveTranslator.Service? in
+            let key = Services.key(e) ?? ""
+            guard !e.baseURL.isEmpty, !e.model.isEmpty, !key.isEmpty || e.keyOptional else { return nil }
+            return .init(endpoint: e, key: key)
+        }
     }
 
     /// 备用服务商用它自己的地址和模型，不套用主服务商的。规则和 providers.py 一致。

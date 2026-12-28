@@ -422,14 +422,16 @@ final class MicCapture {
 
 // MARK: - 一场会议的字幕状态
 
-struct FinalLine {
+struct FinalLine: Equatable {
     let uid: Int
-    let source: String
+    var source: String
     var zh: String?
     let start: Double
     let end: Double
-    var draft = ""   // 定稿前已经翻出来的草稿，正式译文到之前先顶着
-    var check = ""   // 译文里要对照原文核对的地方
+    var draft = ""          // 定稿前已经翻出来的草稿，正式译文到之前先顶着
+    var check = ""          // 译文里要对照原文核对的地方
+    var calibrated = false  // 已通过二次自动校准
+    var fixes: [TermFix] = []
 }
 
 // MARK: - 主控
@@ -456,6 +458,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     var historyItem: NSMenuItem?
     var markItem: NSMenuItem?
     var compactItem: NSMenuItem?
+    var hideShareItem: NSMenuItem?
     var updateItem: NSMenuItem?
     let languageMenu = NSMenu()
 
@@ -493,6 +496,13 @@ final class Controller: NSObject, NSApplicationDelegate {
 
     // 字幕
     var translator: Translating?
+    var calibrator: LiveCalibrating?
+    var fuzzyGlossary = FuzzyGlossary([])
+    var sessionFixes: [String: String] = [:]
+    var sessionCorrections = Corrections([:])
+    var calibratedUpTo = 0
+    var calibrateTask: Task<Void, Never>?
+    var calibrateTimer: Timer?
     var finals: [FinalLine] = []
     var finalQueue: [Int] = []          // finals 里待翻译的下标
     var partialUID = 0
@@ -589,6 +599,8 @@ final class Controller: NSObject, NSApplicationDelegate {
         selectedGlossary = nil
         extraTerms = ""
         translator = LiveSources.translator(config, language: language, terms: terms)
+        calibrator = LiveSources.calibrator(config, terms: terms)
+        fuzzyGlossary = FuzzyGlossary(terms)
 
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyyMMdd-HHmmss"
@@ -762,6 +774,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         liveLog = nil
         partialTask?.cancel()
         translator = nil   // 本机翻译模型这时退出，把内存留给会后整理
+        calibrator = nil
 
         var meta = readMeta(recordingDir)
         meta["ended"] = ISO8601DateFormatter().string(from: Date())
@@ -824,6 +837,10 @@ final class Controller: NSObject, NSApplicationDelegate {
     func cancelTranslations() {
         sessionID = UUID()
         clearPartial()
+        calibrateTimer?.invalidate()
+        calibrateTimer = nil
+        calibrateTask?.cancel()
+        calibrateTask = nil
         for task in finalTasks.values { task.cancel() }
         finalTasks.removeAll()
         finalQueue.removeAll()
@@ -835,9 +852,13 @@ final class Controller: NSObject, NSApplicationDelegate {
         live.lines = []
         live.rows = []
         live.source = ""
+        live.termFixes = []
         finals = []
         pendingResults = [:]
         nextCommit = 0
+        calibratedUpTo = 0
+        sessionFixes = [:]
+        sessionCorrections = Corrections([:])
         workerReady = false
     }
 
@@ -858,16 +879,26 @@ final class Controller: NSObject, NSApplicationDelegate {
         case "partial":
             if partialUID != uid { clearPartial() }
             partialUID = uid
-            partialText = event["text"] as? String ?? ""
+            let raw = event["text"] as? String ?? ""
+            partialText = prefs.aiTermCorrection ? sessionCorrections.apply(raw) : raw
             render()
             requestPartial()
         case "final":
-            let text = event["text"] as? String ?? ""
+            let rawText = event["text"] as? String ?? ""
             let draft = partialUID == uid ? partialZh : ""
             if partialUID == uid { clearPartial() }
-            guard !text.isEmpty else { return }
+            guard !rawText.isEmpty else { return }
+            var text = rawText
+            var instantFixes: [TermFix] = []
+            if prefs.aiTermCorrection {
+                text = sessionCorrections.apply(text)
+                let fuzzy = fuzzyGlossary.apply(text)
+                text = fuzzy.text
+                instantFixes = fuzzy.fixes
+                if !instantFixes.isEmpty { recordTermFixes(instantFixes) }
+            }
             finals.append(FinalLine(uid: uid, source: text, zh: nil, start: event["start"] as? Double ?? 0,
-                                    end: event["end"] as? Double ?? 0, draft: draft))
+                                    end: event["end"] as? Double ?? 0, draft: draft, fixes: instantFixes))
             finalQueue.append(finals.count-1)
             render()
             drainFinals()
@@ -951,20 +982,140 @@ final class Controller: NSObject, NSApplicationDelegate {
     }
 
     func commitReady() {
+        var added = false
         while nextCommit < finals.count, let zh = pendingResults.removeValue(forKey:nextCommit) {
             finals[nextCommit].zh = zh
             writeLive(finals[nextCommit], zh: zh)
             nextCommit += 1
+            added = true
         }
         live.lines = finals
         render()
+        if added {
+            scheduleCalibration()
+            transcript.minutes.noteLines(count: nextCommit)
+        }
     }
 
-    func writeLive(_ line: FinalLine, zh: String) {
-        let obj: [String: Any] = ["start": line.start, "end": line.end, "text": line.source, "zh": zh]
+    func writeLive(_ line: FinalLine, zh: String, calibrated: Bool = false) {
+        var obj: [String: Any] = ["uid": line.uid, "start": line.start, "end": line.end, "text": line.source, "zh": zh]
+        if calibrated { obj["calibrated"] = true }
         if var data = try? JSONSerialization.data(withJSONObject: obj) {
             data.append(0x0A)
-            try? liveLog?.append(data)   // 只给会中帮手用，存不下就算了，会后会重新识别
+            try? liveLog?.append(data)   // 只给会中帮手和实时纪要用，存不下就算了，会后会重新识别
+        }
+    }
+
+    // MARK: 字幕二次校准与 AI 专有名词自动纠错
+
+    func scheduleCalibration() {
+        guard recording, calibrator != nil, prefs.captionCalibration || prefs.aiTermCorrection else { return }
+        guard calibrateTask == nil else { return }
+        let pending = nextCommit - calibratedUpTo
+        guard pending > 0 else { return }
+        calibrateTimer?.invalidate()
+        calibrateTimer = nil
+        if pending >= 2 {
+            runCalibration()
+        } else {
+            calibrateTimer = Timer.scheduledTimer(withTimeInterval: 3.5, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.runCalibration() }
+            }
+        }
+    }
+
+    func runCalibration() {
+        calibrateTimer?.invalidate()
+        calibrateTimer = nil
+        guard recording, calibrateTask == nil, let calibrator,
+              prefs.captionCalibration || prefs.aiTermCorrection else { return }
+        let start = calibratedUpTo
+        let end = min(nextCommit, start + 4)
+        guard end > start else { return }
+
+        let translated = live.translated || translator != nil
+        let inputs = (start..<end).map { i in
+            CalibrationInput(index: i, source: finals[i].source, zh: finals[i].zh ?? "")
+        }
+        let prior = Array(finals.prefix(start).suffix(2).map { $0.source })
+        let id = sessionID
+        let correctTerms = prefs.aiTermCorrection
+        let refineCaptions = prefs.captionCalibration
+        let activeTranslator = translator
+
+        calibrateTask = Task { [weak self] in
+            var results: [CalibrationItem] = []
+            do {
+                results = try await calibrator.calibrate(inputs, context: prior, translated: translated,
+                                                         correctTerms: correctTerms, refineCaptions: refineCaptions)
+            } catch {
+                if !Task.isCancelled { log("caption calibration error \(error.localizedDescription)") }
+            }
+            guard let self, self.sessionID == id, self.recording else { return }
+            self.calibratedUpTo = max(self.calibratedUpTo, end)
+            var changed = false
+            for item in results where item.index >= start && item.index < end && item.index < self.finals.count {
+                let i = item.index
+                var line = self.finals[i]
+                let oldSource = line.source
+                let oldZh = line.zh ?? ""
+                if !item.source.isEmpty { line.source = item.source }
+                if translated, let newZh = item.zh, !newZh.isEmpty { line.zh = newZh }
+                line.calibrated = true
+                if !item.fixes.isEmpty {
+                    let existing = Set(line.fixes.map(\.id))
+                    line.fixes.append(contentsOf: item.fixes.filter { !existing.contains($0.id) })
+                    self.recordTermFixes(item.fixes)
+                }
+                let updated = line.source != oldSource || (line.zh ?? "") != oldZh
+                if updated, translated, let activeTranslator {
+                    line.check = await activeTranslator.check(line.source, line.zh ?? "")
+                }
+                guard self.sessionID == id, self.recording, i < self.finals.count else { return }
+                self.finals[i] = line
+                if updated {
+                    self.writeLive(line, zh: line.zh ?? "", calibrated: true)
+                    changed = true
+                } else {
+                    changed = true
+                }
+            }
+            if changed {
+                self.live.lines = self.finals
+                self.render()
+            }
+            self.calibrateTask = nil
+            self.scheduleCalibration()
+        }
+    }
+
+    func recordTermFixes(_ fixes: [TermFix]) {
+        var added = false
+        for fix in fixes {
+            let key = fix.wrong.trimmingCharacters(in: .whitespacesAndNewlines)
+            let val = fix.right.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, !val.isEmpty, key != val else { continue }
+            if sessionFixes[key] == nil {
+                sessionFixes[key] = val
+                added = true
+            }
+            if !live.termFixes.contains(where: { $0.id == fix.id }) {
+                live.termFixes.append(TermFix(wrong: key, right: val))
+            }
+        }
+        guard added else { return }
+        sessionCorrections = Corrections(sessionFixes)
+        if !recordingDir.isEmpty,
+           let data = try? JSONSerialization.data(withJSONObject: sessionFixes, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: recordingDir + "/live_fixes.json"), options: .atomic)
+        }
+    }
+
+    func rememberTermFix(_ fix: TermFix) {
+        var table = Config.load().raw["replacements"] as? [String: String] ?? [:]
+        table[fix.wrong] = fix.right
+        if Config.set("replacements", table) {
+            settings.model.reload()
         }
     }
 

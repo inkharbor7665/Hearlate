@@ -234,6 +234,10 @@ struct Localized<Content: View>: View {
 @MainActor
 final class AppWindow: NSObject, NSWindowDelegate {
     private static var open = Set<ObjectIdentifier>()
+    private static var all = NSHashTable<NSWindow>.weakObjects()
+    static var hideFromShare = false {
+        didSet { applySharing() }
+    }
     let window: NSWindow
     var onClose: (() -> Void)?
 
@@ -247,10 +251,17 @@ final class AppWindow: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.minSize = minimum
         window.setContentSize(size)
+        window.sharingType = Self.hideFromShare ? .none : .readOnly
         window.center()
         super.init()
+        Self.all.add(window)
         if !autosave.isEmpty { window.setFrameAutosaveName(autosave) }
         window.delegate = self
+    }
+
+    static func applySharing() {
+        let type: NSWindow.SharingType = hideFromShare ? .none : .readOnly
+        for win in all.allObjects { win.sharingType = type }
     }
 
     func show() {

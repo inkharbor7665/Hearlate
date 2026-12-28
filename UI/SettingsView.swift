@@ -995,6 +995,18 @@ private struct CaptionsPane: View {
                 Toggle(L("精简模式，只留译文"), isOn: $prefs.compact)
                 Toggle(L("显示原文"), isOn: $prefs.original).disabled(prefs.compact)
                 Toggle(L("标出数字、金额和日期"), isOn: $prefs.highlight)
+                Toggle(isOn: $prefs.hideFromShare) {
+                    Text(L("屏幕共享时隐藏窗口"))
+                    Text(L("共享屏幕或录屏时自动隐藏 Hearlate 窗口，防止对方看到字幕和纪要。"))
+                }
+                Toggle(isOn: $prefs.captionCalibration) {
+                    Text(L("字幕二次自动校准"))
+                    Text(L("结合上下文在后台自动修正刚定稿的字幕原文与译文，不拖慢首次出字速度。"))
+                }
+                Toggle(isOn: $prefs.aiTermCorrection) {
+                    Text(L("AI 专有名词自动纠错"))
+                    Text(L("自动结合词库和上下文纠正识别错误的人名、产品名和术语，并同步到会后记录。"))
+                }
             }
             .formStyle(.grouped)
         }
@@ -1180,6 +1192,10 @@ private struct GeneralPane: View {
                     if let note = model.calendarNote { Text(note).foregroundStyle(Theme.caution) } else {
                         Text(L("准备开会时，把日历里这场会的名称和参会人填好，你可以改。参会人的名字会随录音发给云端识别服务，好少认错人名。"))
                     }
+                }
+                Toggle(isOn: model.flag("live_minutes")) {
+                    Text(L("实时滚动会议纪要"))
+                    Text(L("开会时自动滚动更新摘要、议题、结论和待办。需要配置 AI 翻译与纪要服务。"))
                 }
                 Toggle(isOn: model.flag("auto_title")) {
                     Text(L("自动起名"))
