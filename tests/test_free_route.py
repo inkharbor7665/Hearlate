@@ -65,7 +65,8 @@ class Case(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.tool = self.root / "translate-tool"
-        self.tool.write_text(f"#!{sys.executable}\n{FAKE_TOOL}", encoding="utf-8")
+        # 子进程不会继承父进程的 -B。禁止往已签名的应用包里写入字节码。
+        self.tool.write_text(f"#!{sys.executable} -IB\n{FAKE_TOOL}", encoding="utf-8")
         self.tool.chmod(0o755)
         # 任何联网都算失败
         self.net = Mock(side_effect=AssertionError("免费路线联了网"))

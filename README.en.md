@@ -7,7 +7,7 @@
 
 Hearlate displays live translated captions for meetings playing on your computer and turns each call into a timestamped bilingual transcript, minutes, and interactive review page afterwards. It is built first for people who want to follow foreign-language meetings in Chinese, and also comes in English, Spanish, and Portuguese. Both the macOS menu bar app and the standalone [Windows client](windows/) record system audio directly, so no bot joins the call.
 
-**Download 1.0.6** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/SHA256SUMS.txt)
+**Download 1.0.7** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt)
 
 > **App interface note:** The Mac app starts in Simplified Chinese and translates into Chinese. On first launch, pick **English**, **Español**, or **Português (BR)** at the top of the main window; the translation language changes with it. Later, change it under **Settings → General** (「设置 → 通用」 in the Chinese interface), where you can also follow the system language. If you upgrade from an earlier version, your languages stay as they were. The Windows app interface is available in Chinese only.
 
@@ -228,7 +228,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Windows client main screen (Chinese interface)">
 
-Download and run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Windows-x64.exe). It installs to your user directory and bundles Electron, so Node.js is not needed. Because the installer is unsigned, Windows may display an unknown publisher prompt—verify the download source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/SHA256SUMS.txt).
+Download and run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe). It installs to your user directory and bundles Electron, so Node.js is not needed. Because the installer is unsigned, Windows may display an unknown publisher prompt—verify the download source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt).
 
 To run from source, you need Node.js 22 and npm. From the project root in PowerShell:
 

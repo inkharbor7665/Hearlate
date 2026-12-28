@@ -7,7 +7,7 @@
 
 Hearlate muestra subtítulos traducidos en vivo de las reuniones que se reproducen en tu equipo y genera al terminar una transcripción bilingüe con marcas de tiempo, un acta y una página interactiva de revisión. Está pensado para cualquier persona que necesite seguir y verificar reuniones en otro idioma. Tanto la aplicación de barra de menús en macOS como el [cliente independiente para Windows](windows/) graban el audio del sistema directamente, sin que ningún bot entre en la llamada.
 
-**Descargar 1.0.6** · [Demostración interactiva](https://inkharbor7665.github.io/Hearlate/?lang=es) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Windows-x64.exe) · [ZIP de demostración sin conexión](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/SHA256SUMS.txt)
+**Descargar 1.0.7** · [Demostración interactiva](https://inkharbor7665.github.io/Hearlate/?lang=es) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe) · [ZIP de demostración sin conexión](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt)
 
 > **Nota sobre la interfaz:** La aplicación de Mac se abre en chino simplificado y traduce al chino. La primera vez, elige **English**, **Español** o **Português (BR)** en la parte superior de la ventana principal; el idioma de traducción cambia a la vez. Después puedes cambiarlo en **Ajustes → General** (「设置 → 通用」 en la interfaz china), donde también puedes seguir el idioma del sistema. Si actualizas desde una versión anterior, tus idiomas no cambian. La aplicación de Windows solo está disponible en chino.
 
@@ -228,7 +228,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Pantalla principal de Windows (interfaz en chino)">
 
-Descarga y ejecuta el [instalador de Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Windows-x64.exe). Se instala para tu usuario e incluye Electron, sin necesidad de instalar Node.js. El instalador no está firmado, por lo que Windows puede avisar de editor desconocido; verifica el origen y el [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/SHA256SUMS.txt).
+Descarga y ejecuta el [instalador de Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe). Se instala para tu usuario e incluye Electron, sin necesidad de instalar Node.js. El instalador no está firmado, por lo que Windows puede avisar de editor desconocido; verifica el origen y el [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt).
 
 Para ejecutarlo desde el código fuente necesitas Node.js 22 y npm. En PowerShell desde la raíz del proyecto:
 

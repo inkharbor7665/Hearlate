@@ -7,7 +7,7 @@
 
 Hearlate 给要把外语会议听成中文的人用：电脑里播放的发言实时翻成中文字幕，会后生成带时间的双语全文、纪要和回听页面。界面和译文默认中文，也支持英语、西班牙语和葡萄牙语。macOS 版常驻菜单栏，在主窗口里看、搜、问；另有一个独立的 [Windows 客户端](windows/)。两端都直接录制系统声音，不会有机器人加入会议。
 
-**下载 1.0.6**　[在线体验示例](https://inkharbor7665.github.io/Hearlate/?lang=zh)　[macOS · Apple 芯片](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-macOS-arm64.dmg)　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Windows-x64.exe)　[离线示例包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Demo.zip)　[SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/SHA256SUMS.txt)
+**下载 1.0.7**　[在线体验示例](https://inkharbor7665.github.io/Hearlate/?lang=zh)　[macOS · Apple 芯片](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-macOS-arm64.dmg)　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe)　[离线示例包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Demo.zip)　[SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt)
 
 > **界面语言：** macOS 版默认显示简体中文界面，译成中文。第一次打开时，主窗口上方可以改成 English、Español 或 Português (BR)，译文语言跟着换。以后在「设置 → 通用」里换，也可以选「跟随系统」。从旧版升级的，原来的语言不变。Windows 客户端只有中文界面。
 
@@ -225,7 +225,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Windows 主界面">
 
-下载并运行 [Windows x64 安装包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/Hearlate-1.0.6-Windows-x64.exe)。它会安装到当前用户目录，无需单独安装 Node.js。安装包没有代码签名，系统可能提示未知发布者。请核对下载来源和 [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.6/SHA256SUMS.txt)。
+下载并运行 [Windows x64 安装包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe)。它会安装到当前用户目录，无需单独安装 Node.js。安装包没有代码签名，系统可能提示未知发布者。请核对下载来源和 [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt)。
 
 从源码运行需要 Node.js 22 和 npm。打开 PowerShell，在项目根目录运行下列命令。
 
