@@ -96,6 +96,18 @@ async function testLibrarySearchQAAndEditing() {
     fs.writeFileSync(notePath, '# My custom Obsidian edit\n');
     library.syncToNotesDir(d1, cfg);
     assert.equal(fs.readFileSync(notePath, 'utf8'), '# My custom Obsidian edit\n');
+    // 换了笔记文件夹：新文件夹里要有一份；在新文件夹里删掉后不再放回去
+    const otherDir = path.join(root, 'obsidian-2');
+    fs.mkdirSync(otherDir);
+    const moved = { ...cfg, notes_dir: otherDir };
+    const copied = library.syncToNotesDir(d1, moved);
+    assert.equal(path.dirname(copied), otherDir);
+    assert.equal(library.syncToNotesDir(d1, moved), copied);
+    fs.unlinkSync(copied);
+    assert.equal(library.syncToNotesDir(d1, moved), null);
+    assert.ok(!fs.existsSync(copied));
+    library.syncToNotesDir(d1, cfg);
+    assert.equal(fs.readFileSync(notePath, 'utf8'), '# My custom Obsidian edit\n');
 
     // Word correction + remember in config
     const fixed = library.correctWords(d1, { wrong: 'Hearlote', right: 'Hearlate', remember: true }, cfg, cfgStore);

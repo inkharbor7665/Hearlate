@@ -203,22 +203,33 @@ class LiveMinutesManager {
     if (this.busy) return this.state ? { ...this.state, changed: false } : null;
     this.busy = true;
     this.lastAttempt = Date.now();
+    // 等回复时字幕和笔记还在往原数组里加，这里只认发出请求那一刻的内容
+    lines = [...lines];
+    notes = [...notes];
     try {
       const ctxParts = [this.meetingContext];
       if (this.meetingName) ctxParts.push(`会议名称：${this.meetingName}`);
       if (this.vocabulary) ctxParts.push(`专有名词参考：${this.vocabulary}`);
       const system = buildLiveMinutesPrompt(this.targetName, ctxParts.filter(Boolean).join('\n'));
 
-      const windowStart = this.state && prevCount > 0 ? Math.max(0, prevCount - 3) : 0;
-      const chunk = lines.slice(windowStart);
+      const row = (line) =>
+        `[${fmtClock(line.sec)}] ${line.text}` + (line.zh && line.zh !== line.text ? `（${line.zh}）` : '');
+      // 先放新发言，放不下的留给下一次；还有余量再往前带最多三条旧发言做衔接
       const formatted = [];
       let chars = 0;
-      for (const line of chunk) {
-        let row = `[${fmtClock(line.sec)}] ${line.text}`;
-        if (line.zh && line.zh !== line.text) row += `（${line.zh}）`;
-        if (chars + row.length > 36000) break;
-        formatted.push(row);
-        chars += row.length;
+      let processed = prevCount;
+      while (processed < lines.length) {
+        const text = row(lines[processed]);
+        if (formatted.length && chars + text.length > 36000) break;
+        formatted.push(text);
+        chars += text.length;
+        processed++;
+      }
+      for (let i = prevCount - 1; i >= Math.max(0, prevCount - 3); i--) {
+        const text = row(lines[i]);
+        if (chars + text.length > 36000) break;
+        formatted.unshift(text);
+        chars += text.length;
       }
 
       const sections = [];
@@ -252,7 +263,7 @@ class LiveMinutesManager {
       );
       const parsed = parseJsonLoose(raw);
       if (!parsed) throw Error('实时纪要返回格式异常');
-      const cleaned = cleanLiveMinutes(parsed, lines, lines.length, notes.length);
+      const cleaned = cleanLiveMinutes(parsed, lines, processed, notes.length);
       this.state = cleaned;
       if (this.folder) {
         const file = path.join(this.folder, 'live_minutes.json');

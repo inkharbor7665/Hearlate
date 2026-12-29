@@ -485,6 +485,35 @@ async function testCalibratorAndLiveAi() {
     const md = minutesToMarkdown(res);
     assert.ok(md.includes('## 实时滚动纪要') && md.includes('发送正式合同'));
 
+    // 等回复时新来的字幕和笔记不能算作已处理
+    const growing = lines.map((l) => ({ ...l }));
+    const jots = [];
+    const sent = [];
+    const slow = new LiveMinutesManager(async (messages) => {
+      sent.push(messages[1].content);
+      if (sent.length === 1) {
+        for (let i = 0; i < 10; i++) growing.push({ i: 3 + i, sec: 40 + i, text: `late-${i}.`, zh: '' });
+        jots.push({ sec: 41, text: '后加的笔记' });
+      }
+      return JSON.stringify({ summary: '进行中', topics: [], decisions: [], todos: [] });
+    });
+    const early = await slow.refresh(growing, jots);
+    assert.deepEqual([early.processed_count, early.notes_count], [3, 0]);
+    const later = await slow.refresh(growing, jots);
+    assert.deepEqual([later.processed_count, later.notes_count], [13, 1]);
+    for (let i = 0; i < 10; i++) assert.ok(sent[1].includes(`late-${i}.`));
+
+    // 一次放不下的发言分几次送，不能漏
+    const long = Array.from({ length: 6 }, (_, i) => ({ i, sec: i * 60, text: `part-${i} ${'x'.repeat(9000)}`, zh: '' }));
+    const parts = [];
+    const chunked = new LiveMinutesManager(async (messages) => {
+      parts.push(messages[1].content);
+      return JSON.stringify({ summary: '进行中', topics: [], decisions: [], todos: [] });
+    });
+    for (let i = 0; i < 6 && (chunked.state?.processed_count || 0) < long.length; i++) await chunked.refresh(long);
+    assert.equal(chunked.state.processed_count, 6);
+    for (let i = 0; i < 6; i++) assert.ok(parts.join('').includes(`part-${i} `));
+
     const recap = await assistLive(async () => '正在确认 48,500 美元报价。', lines, { mode: 'recap' });
     assert.ok(recap.includes('48,500'));
     await assert.rejects(() => assistLive(async () => 'ok', lines, { mode: 'say', text: '' }));

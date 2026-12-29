@@ -161,15 +161,14 @@ function syncToNotesDir(dir, cfg = null) {
     prev?.fileName || `${m.date || m.id.slice(0, 8)} ${safeFileName(m.name)} (${m.id.slice(-8)}).md`;
   const dest = path.join(effective.notes_dir, targetName);
 
-  // 如果之前同步过，但用户已删掉或手动改过笔记文件，尊重用户改动不再覆盖
-  if (prev) {
-    if (!fs.existsSync(dest)) return null;
-    const curHash = crypto.createHash('sha256').update(fs.readFileSync(dest, 'utf8'), 'utf8').digest('hex');
-    if (curHash !== prev.hash) return null;
-  }
+  // 在笔记里改过的不覆盖，删掉或挪走的不再放回去；换了笔记文件夹则在新文件夹里另放一份
+  const curHash = fs.existsSync(dest)
+    ? crypto.createHash('sha256').update(fs.readFileSync(dest, 'utf8'), 'utf8').digest('hex')
+    : '';
+  if ((curHash || prev?.dest === dest) && curHash !== prev?.hash) return null;
 
   atomic(dest, md);
-  atomic(markerFile, JSON.stringify({ fileName: targetName, hash }));
+  atomic(markerFile, JSON.stringify({ fileName: targetName, dest, hash }));
   return dest;
 }
 
