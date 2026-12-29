@@ -48,6 +48,13 @@ app.once('browser-window-created', (_, win) => {
         await win.webContents.executeJavaScript('window.meeting.cmd(' + JSON.stringify(name) + ')');
         return (await loaded).webContents;
       }
+      const hide = (on) =>
+        win.webContents.executeJavaScript('window.meeting.cmd("shareHide",' + on + ')');
+      assert.deepEqual(await hide(true), { hidden: true });
+      if (process.platform !== 'linux') assert.equal(win.isContentProtected(), true);
+      assert.deepEqual(await hide(false), { hidden: false });
+      // macOS 上设了就改不回来，这个客户端只在 Windows 上用
+      if (process.platform === 'win32') assert.equal(win.isContentProtected(), false);
       const demo = await openReview('demo');
       assert.equal(
         await demo.executeJavaScript("typeof window.review + '/' + typeof window.meeting"),

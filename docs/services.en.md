@@ -115,6 +115,8 @@ Valid values for `chat_provider`: `deepseek`, `openai`, `anthropic`, `gemini`, `
 | Moment | Sent to recognition service | Sent to translation service |
 | --- | --- | --- |
 | During a meeting | System audio, glossary | Other party's utterances, recent context lines, glossary, meeting context |
+| During a meeting: live minutes (on by default) | Nothing | Other party's new utterances and translations, the live minutes so far, your notes, meeting title, glossary, meeting context. At most every 25 seconds |
+| During a meeting: caption calibration and term correction (on by default) | Nothing | The latest finalized lines with translations, the two lines before them, glossary, meeting context. Sent throughout the meeting |
 | Post-meeting processing | Audio segments from both tracks, glossary | Full transcript, your meeting notes, meeting title, timestamp, glossary, meeting context. If no title was set, the generated minutes are sent once more to propose a title |
 | Asking about one meeting | None | That meeting's transcript, your notes, and your question |
 | Cross-meeting Q&A and digests | None | Transcripts or minutes from **multiple meetings** (plus your notes for Q&A) |

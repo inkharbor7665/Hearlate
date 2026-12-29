@@ -53,7 +53,14 @@ class TestPhase1Backend(unittest.TestCase):
             [
                 {"uid": 1, "start": 2.0, "end": 5.0, "text": "hear late draft", "zh": "草稿译文"},
                 {"uid": 2, "start": 6.0, "end": 9.0, "text": "Second line", "zh": "第二句"},
-                {"uid": 1, "start": 2.0, "end": 5.0, "text": "Hearlate calibrated", "zh": "Hearlate 校准译文", "calibrated": True},
+                {
+                    "uid": 1,
+                    "start": 2.0,
+                    "end": 5.0,
+                    "text": "Hearlate calibrated",
+                    "zh": "Hearlate 校准译文",
+                    "calibrated": True,
+                },
             ]
         )
         lines = assistant._read_live_lines(self.rec)
@@ -65,9 +72,27 @@ class TestPhase1Backend(unittest.TestCase):
     def test_live_minutes_rolling_incremental_and_cache(self):
         self._write_live(
             [
-                {"uid": 1, "start": 5.0, "end": 10.0, "text": "Quote is USD 48,500", "zh": "报价 48,500 美元"},
-                {"uid": 2, "start": 18.0, "end": 24.0, "text": "We agree on the draft", "zh": "我们同意先出草稿"},
-                {"uid": 3, "start": 32.0, "end": 38.0, "text": "Elena will send contract Friday", "zh": "Elena 周五前发合同"},
+                {
+                    "uid": 1,
+                    "start": 5.0,
+                    "end": 10.0,
+                    "text": "Quote is USD 48,500",
+                    "zh": "报价 48,500 美元",
+                },
+                {
+                    "uid": 2,
+                    "start": 18.0,
+                    "end": 24.0,
+                    "text": "We agree on the draft",
+                    "zh": "我们同意先出草稿",
+                },
+                {
+                    "uid": 3,
+                    "start": 32.0,
+                    "end": 38.0,
+                    "text": "Elena will send contract Friday",
+                    "zh": "Elena 周五前发合同",
+                },
             ]
         )
         (self.rec / "notes.jsonl").write_text(
@@ -77,15 +102,18 @@ class TestPhase1Backend(unittest.TestCase):
             {
                 "summary": "双方对齐 48,500 美元报价并确认先出草稿。",
                 "topics": [
-                    {"title": "报价与合同", "time": "00:05", "status": "ongoing", "points": ["48,500 美元"]}
+                    {
+                        "title": "报价与合同",
+                        "time": "00:05",
+                        "status": "ongoing",
+                        "points": ["48,500 美元"],
+                    }
                 ],
                 "decisions": [
                     {"text": "先出合同草稿", "time": "00:18"},
                     {"text": "先出合同草稿", "time": "00:18"},
                 ],
-                "todos": [
-                    {"text": "发送合同", "owner": "Elena", "due": "周五", "time": "00:32"}
-                ],
+                "todos": [{"text": "发送合同", "owner": "Elena", "due": "周五", "time": "00:32"}],
             },
             ensure_ascii=False,
         )
@@ -107,13 +135,35 @@ class TestPhase1Backend(unittest.TestCase):
 
         # 新增发言后增量更新，会带上已有纪要
         with (self.rec / "live.jsonl").open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"uid": 4, "start": 65.0, "end": 72.0, "text": "Next topic: rollout", "zh": "下个议题：上线排期"}, ensure_ascii=False) + "\n")
+            f.write(
+                json.dumps(
+                    {
+                        "uid": 4,
+                        "start": 65.0,
+                        "end": 72.0,
+                        "text": "Next topic: rollout",
+                        "zh": "下个议题：上线排期",
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
         reply2 = json.dumps(
             {
                 "summary": "报价已定，正在讨论上线排期。",
                 "topics": [
-                    {"title": "报价与合同", "time": "00:05", "status": "done", "points": ["48,500 美元"]},
-                    {"title": "上线排期", "time": "01:05", "status": "ongoing", "points": ["确认发布窗口"]},
+                    {
+                        "title": "报价与合同",
+                        "time": "00:05",
+                        "status": "done",
+                        "points": ["48,500 美元"],
+                    },
+                    {
+                        "title": "上线排期",
+                        "time": "01:05",
+                        "status": "ongoing",
+                        "points": ["确认发布窗口"],
+                    },
                 ],
                 "decisions": [{"text": "先出合同草稿", "time": "00:18"}],
                 "todos": [{"text": "发送合同", "owner": "Elena", "due": "周五", "time": "00:32"}],
@@ -132,7 +182,9 @@ class TestPhase1Backend(unittest.TestCase):
 
     def test_live_minutes_cli_and_guards(self):
         self._write_live([{"uid": 1, "start": 0.0, "end": 3.0, "text": "Hello", "zh": "你好"}])
-        reply = json.dumps({"summary": "开场问候", "topics": [], "decisions": [], "todos": []}, ensure_ascii=False)
+        reply = json.dumps(
+            {"summary": "开场问候", "topics": [], "decisions": [], "todos": []}, ensure_ascii=False
+        )
         buf = io.StringIO()
         with patch.object(cloud, "chat", return_value=reply), patch.object(sys, "stdout", buf):
             code = hearlate.main(["live-minutes", "--force", str(self.rec)])
@@ -153,29 +205,7 @@ class TestPhase1Backend(unittest.TestCase):
         with self.assertRaises(config.UserError):
             assistant.live_minutes(str(other), force=True)
 
-    def test_ai_term_correction_and_session_fixes(self):
-        paras = [
-            {"start": 0.0, "end": 4.0, "speaker": "对方", "text": "We deployed cube net ease for 海尔雷特."},
-            {"start": 5.0, "end": 8.0, "speaker": "我", "text": "Great, 海尔雷特 works well."},
-        ]
-        cfg = {**config.DEFAULT_CONFIG, "vocabulary": "Hearlate, Kubernetes"}
-        reply = json.dumps(
-            {
-                "replacements": [
-                    {"wrong": "cube net ease", "right": "Kubernetes"},
-                    {"wrong": "海尔雷特", "right": "Hearlate"},
-                    {"wrong": "absent term", "right": "Ignored"},
-                    {"wrong": "We", "right": "TooShort"},
-                ]
-            },
-            ensure_ascii=False,
-        )
-        with patch.object(cloud, "chat", return_value=reply):
-            applied = fixes.ai_correct_terms(cfg, paras)
-        self.assertEqual(applied, {"cube net ease": "Kubernetes", "海尔雷特": "Hearlate"})
-        self.assertEqual(paras[0]["text"], "We deployed Kubernetes for Hearlate.")
-        self.assertEqual(paras[1]["text"], "Great, Hearlate works well.")
-
+    def test_session_fixes(self):
         # 读取 live_fixes.json
         (self.rec / "live_fixes.json").write_text(
             json.dumps({"海尔雷特": "Hearlate", "same": "same", "": "x"}, ensure_ascii=False),

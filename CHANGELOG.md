@@ -4,6 +4,22 @@
 
 ## 未发布
 
+### English
+
+- On Mac, live minutes keep a running summary, topics, decisions and tasks during the meeting. Requires a translation service.
+- On Mac, finalized captions are refined in the background using context. A change that alters a number, amount or date is discarded.
+- On Mac, misheard names and terms are corrected using your glossary. Ordinary words and plurals are left alone, and only high-confidence fixes carry into the final record.
+- The three features above are on by default and make extra calls to your translation service, which may cost more. Turn them off in Settings.
+- On Mac and Windows, you can ask the system to hide Hearlate windows during screen sharing. Newer macOS versions and some meeting apps ignore this, so test before relying on it.
+
+### 简体中文
+
+- Mac 开会时自动更新实时纪要：摘要、议题、结论和待办。需要配置翻译服务。
+- Mac 在后台结合上下文校准刚定稿的字幕。数字、金额或日期有变动的修改不采用。
+- Mac 按词库纠正认错的人名和术语。普通单词和单复数不动，把握大的改法才同步到会后记录。
+- 以上三项默认打开，会多调用翻译服务，可能增加费用，可在设置里关掉。
+- Mac 和 Windows 可以请求系统在屏幕共享时隐藏 Hearlate 窗口。较新的 macOS 和一些会议软件不理会，用之前请先试。
+
 ## 1.0.7（2026-12-28）
 
 ### English

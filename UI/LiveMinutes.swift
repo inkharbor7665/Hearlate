@@ -93,9 +93,9 @@ final class LiveMinutesModel {
         totalLines = count
         guard autoUpdate, directory != nil, !busy, count > processedCount else { return }
         let elapsed = Date().timeIntervalSince(lastAttempt)
-        let shouldRun = (processedCount == 0 && count >= 3 && elapsed >= 8)
-            || (count - processedCount >= 4 && elapsed >= 25)
-            || (elapsed >= 60)
+        // 攒够 3 句才写第一份；之后攒够 4 句，或隔了一分钟又有新话，再更新。失败了也至少隔 25 秒再试
+        let fresh = count - processedCount
+        let shouldRun = processedCount == 0 ? count >= 3 && elapsed >= 25 : (fresh >= 4 && elapsed >= 25) || elapsed >= 60
         if shouldRun { refresh(force: false) }
     }
 
