@@ -51,6 +51,8 @@ def parse(argv):
     sub.add_argument("--mode", default="recap", choices=["recap", "reply", "say"])
     sub.add_argument("--text", default="")
     sub.add_argument("--minutes", type=int, default=5)
+    sub = add("live-minutes", t("生成或更新实时滚动会议纪要"), "directory")
+    sub.add_argument("--force", action="store_true")
     sub = add("draft", t("起草会后要发的邮件或情况说明，不会发送"), "folder")
     sub.add_argument("--kind", default="email", choices=["email", "update"])
     sub.add_argument("--language", default="", help=t("默认：邮件用对方的语言，情况说明用译文语言"))
@@ -139,6 +141,8 @@ def run(args, listen):
             return {
                 "answer": assistant.assist(args.directory, args.mode, args.text, max(1, args.minutes))
             }
+        case "live-minutes":
+            return assistant.live_minutes(args.directory, force=args.force)
         case "draft":
             return assistant.draft(args.folder, args.kind, args.language, args.instructions)
         case "chapters":

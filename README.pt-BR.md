@@ -7,7 +7,7 @@
 
 O Hearlate exibe legendas traduzidas em tempo real para reuniões reproduzidas no computador e gera, ao final, uma transcrição bilíngue com horários, ata e página interativa de revisão. Foi feito para quem precisa acompanhar e conferir reuniões em outro idioma. Tanto o aplicativo de barra de menus do macOS quanto o [cliente independente para Windows](windows/) capturam o áudio do sistema diretamente, sem colocar nenhum bot na chamada.
 
-**Baixar 1.0.7** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt)
+**Baixar 1.0.8** · [Demonstração interativa](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Windows-x64.exe) · [ZIP da demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/SHA256SUMS.txt)
 
 > **Nota sobre a interface:** O app para Mac abre em chinês simplificado e traduz para o chinês. Na primeira abertura, escolha **English**, **Español** ou **Português (BR)** no topo da janela principal; o idioma da tradução muda junto. Depois, troque em **Ajustes → Geral** (「设置 → 通用」 na interface chinesa), onde também é possível seguir o idioma do sistema. Ao atualizar de uma versão anterior, seus idiomas não mudam. A interface do aplicativo para Windows continua disponível apenas em chinês.
 
@@ -133,6 +133,8 @@ Todo esse fluxo também funciona por linha de comando, além de incluir um servi
 
 - Com reconhecimento em nuvem, as legendas ao vivo enviam o áudio do sistema e o glossário; o processamento pós-reunião envia trechos de ambas as trilhas e o glossário. Os serviços podem cobrar por uso.
 - **Trocar o reconhecimento para local continua enviando texto para a tradução online**, salvo se você também escolher Ollama ou LM Studio (sem provedor reserva em nuvem). O serviço de tradução recebe falas, contexto recente e glossário; na ata recebe também título, horário, transcrição completa e suas notas. Se houver provedor reserva, ele recebe os mesmos dados quando o principal falhar. Detalhes em [What each service receives](docs/services.en.md#what-each-service-receives).
+- Com um serviço de tradução configurado, **a ata ao vivo, a calibração de legendas e a correção de termos vêm ativadas por padrão**. Durante a reunião, elas enviam continuamente falas, traduções e glossário a esse serviço; a ata ao vivo envia também suas notas e o título. Isso aumenta o uso e o custo. Você pode desativá-las nos ajustes gerais e de legendas. A rota gratuita nunca chama um serviço online para esses recursos.
+- **Ocultar janelas no compartilhamento de tela** é apenas um pedido ao sistema. Versões recentes do macOS e alguns apps de reunião o ignoram, então outras pessoas ainda podem ver as janelas. Em reuniões importantes, compartilhe uma única janela.
 - Ativar **Ocultar números** em **Ajustes → Serviços** substitui telefones, e-mails, documentos de identidade chineses e números de cartão por marcadores antes de enviar texto à tradução em nuvem. Nomes e endereços não são ocultados, e o reconhecimento em nuvem continua ouvindo o áudio original.
 - Enviar tarefas para o Lembretes apenas cria novos lembretes; nunca altera nem apaga os existentes.
 - A integração com o Calendário vem desligada por padrão. Quando ativada, é somente leitura; nomes dos participantes entram no glossário de reconhecimento.
@@ -228,7 +230,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Tela principal no Windows (interface em chinês)">
 
-Baixe e execute o [instalador Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe). Ele instala no diretório do usuário e já inclui Electron, dispensando Node.js. Como o instalador não é assinado, o Windows pode avisar sobre editor desconhecido — confira a origem e o [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt).
+Baixe e execute o [instalador Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Windows-x64.exe). Ele instala no diretório do usuário e já inclui Electron, dispensando Node.js. Como o instalador não é assinado, o Windows pode avisar sobre editor desconhecido — confira a origem e o [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/SHA256SUMS.txt).
 
 Para rodar a partir do código-fonte, você precisa de Node.js 22 e npm. No PowerShell, a partir da raiz do projeto:
 

@@ -170,6 +170,7 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         try await withoutKeys()
         try selection()
         try await onThisMac()
+        try await liveCalibratorHTTP()
         try await freeRoute()
         meetings()
         hotKeys()
@@ -918,5 +919,33 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
         precondition(finals == ["en Demo"], "\(finals)")
         router.finish()
         print("PASS on-device recognition")
+    }
+
+    @MainActor static func liveCalibratorHTTP() async throws {
+        // 主服务失败时自动回退备用服务，且对云端脱敏号码后再还原
+        let payload = #"{"items":[{"id":0,"source":"Call Hearlate at PHONE_1","zh":"致电 Hearlate PHONE_1","fixes":[{"wrong":"hear late","right":"Hearlate"}]}]}"#
+        let escaped = payload.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let okBody = "{\"choices\":[{\"message\":{\"content\":\"\(escaped)\"}}]}"
+        let okResp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(okBody.utf8.count)\r\nConnection: close\r\n\r\n" + okBody
+        let bad = try HTTPServer([HTTPServer.status(500)])
+        let good = try HTTPServer([okResp])
+        let e1 = Endpoint(id: "primary", name: "primary", api: "openai", baseURL: bad.url, keyService: "", env: "", keyOptional: true, model: "m1", options: [:])
+        let e2 = Endpoint(id: "backup", name: "backup", api: "openai", baseURL: good.url, keyService: "", env: "", keyOptional: true, model: "m2", options: [:])
+        let cal = LiveCalibrator(services: [.init(endpoint: e1, key: "k1"), .init(endpoint: e2, key: "k2")],
+                                 target: "Simplified Chinese (简体中文)", meeting: "Product sync")
+        cal.glossary = "Hearlate"
+        cal.hideNumbers = true
+        cal.localHosts = []   // 测试脱敏路径
+        let out = try await cal.calibrate(
+            [CalibrationInput(index: 0, source: "Call hear late at 13800138000", zh: "打给 hear late 13800138000")],
+            context: [], translated: true, correctTerms: true, refineCaptions: true
+        )
+        precondition(bad.requests.count == 1 && good.requests.count == 1)
+        precondition(!good.requests[0].text.contains("13800138000"))
+        precondition(out.count == 1)
+        precondition(out[0].source == "Call Hearlate at 13800138000", out[0].source)
+        precondition(out[0].zh == "致电 Hearlate 13800138000", out[0].zh ?? "")
+        precondition(out[0].fixes == [TermFix(wrong: "hear late", right: "Hearlate")])
+        print("PASS live calibrator HTTP fallback and number masking")
     }
 }

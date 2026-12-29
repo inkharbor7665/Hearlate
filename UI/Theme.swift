@@ -234,23 +234,81 @@ struct Localized<Content: View>: View {
 @MainActor
 final class AppWindow: NSObject, NSWindowDelegate {
     private static var open = Set<ObjectIdentifier>()
-    let window: NSWindow
+    private static var all = NSHashTable<AppWindow>.weakObjects()
+    static var hideFromShare = false {
+        didSet { for item in all.allObjects { item.applySharing() } }
+    }
+    private(set) var window: NSWindow
+    private var sheetWait: NSObjectProtocol?
     var onClose: (() -> Void)?
 
     init(title: String, size: NSSize, minimum: NSSize, autosave: String, content: some View) {
         let host = NSHostingController(rootView: Localized { content.tint(Theme.accent) })
         host.sceneBridgingOptions = [.toolbars, .title]
         host.sizingOptions = []
-        window = NSWindow(contentViewController: host)
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window = Self.make(host)
         window.title = title
-        window.isReleasedWhenClosed = false
         window.minSize = minimum
         window.setContentSize(size)
+        window.sharingType = Self.hideFromShare ? .none : .readOnly
         window.center()
         super.init()
+        Self.all.add(self)
         if !autosave.isEmpty { window.setFrameAutosaveName(autosave) }
         window.delegate = self
+    }
+
+    private static func make(_ content: NSViewController) -> NSWindow {
+        let window = NSWindow(contentViewController: content)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    private func applySharing() {
+        if Self.hideFromShare { window.sharingType = .none } else if window.sharingType == .none { rebuild() }
+    }
+
+    /// 设成不共享的窗口改不回来，只能把内容搬进一个新窗口。界面状态跟着内容走，不会丢。
+    private func rebuild() {
+        let old = window
+        guard let content = old.contentViewController else { return }
+        guard old.attachedSheet == nil else {   // 正开着对话框，等它关了再换
+            guard sheetWait == nil else { return }
+            sheetWait = NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification, object: old, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if let wait = self.sheetWait { NotificationCenter.default.removeObserver(wait) }
+                    self.sheetWait = nil
+                    self.applySharing()
+                }
+            }
+            return
+        }
+        let (frame, title, minimum, autosave) = (old.frame, old.title, old.minSize, old.frameAutosaveName)
+        let (visible, key, small) = (old.isVisible, old.isKeyWindow, old.isMiniaturized)
+        // 系统设成「总是合并成标签页」时，几个窗口在同一组里，换完要留在原位、选中的不变
+        let group = (old.tabGroup?.windows.count ?? 0) > 1 ? old.tabGroup : nil
+        let place = group?.windows.firstIndex(of: old), front = group?.selectedWindow
+        old.setFrameAutosaveName("")
+        old.delegate = nil
+        old.contentViewController = nil
+        if group == nil { old.orderOut(nil) }
+        window = Self.make(content)
+        window.title = title
+        window.minSize = minimum
+        window.setFrame(frame, display: false)
+        if !autosave.isEmpty { window.setFrameAutosaveName(autosave) }
+        window.delegate = self
+        if let group, let place {
+            group.insertWindow(window, at: place)
+            group.removeWindow(old)
+            old.orderOut(nil)
+            if visible { window.orderFront(nil) }
+            group.selectedWindow = front === old ? window : front
+            if key { window.makeKey() }
+        } else if key { window.makeKeyAndOrderFront(nil) } else if visible { window.orderFront(nil) }
+        if small { window.miniaturize(nil) }
     }
 
     func show() {

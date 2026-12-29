@@ -7,7 +7,7 @@
 
 Hearlate displays live translated captions for meetings playing on your computer and turns each call into a timestamped bilingual transcript, minutes, and interactive review page afterwards. It is built first for people who want to follow foreign-language meetings in Chinese, and also comes in English, Spanish, and Portuguese. Both the macOS menu bar app and the standalone [Windows client](windows/) record system audio directly, so no bot joins the call.
 
-**Download 1.0.7** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt)
+**Download 1.0.8** · [Interactive demo](https://inkharbor7665.github.io/Hearlate/?lang=en) · [macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-macOS-arm64.dmg) · [Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Windows-x64.exe) · [Offline demo ZIP](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/SHA256SUMS.txt)
 
 > **App interface note:** The Mac app starts in Simplified Chinese and translates into Chinese. On first launch, pick **English**, **Español**, or **Português (BR)** at the top of the main window; the translation language changes with it. Later, change it under **Settings → General** (「设置 → 通用」 in the Chinese interface), where you can also follow the system language. If you upgrade from an earlier version, your languages stay as they were. The Windows app interface is available in Chinese only.
 
@@ -133,6 +133,8 @@ All post-meeting workflows are also available from the command line, alongside a
 
 - With cloud speech recognition, live captions send system audio and your glossary; post-meeting processing sends speech segments from both tracks and your glossary. Providers may bill by usage.
 - **Switching speech recognition to on-device still sends text to an online translation service** unless you also pick Ollama or LM Studio (with no cloud fallback provider). Translation services receive utterances, recent context, and your glossary; minutes also receive the meeting title, timestamp, full transcript, and your notes. If a fallback provider is configured, it receives the same data when the primary provider fails. See [What each service receives](docs/services.en.md#what-each-service-receives).
+- With a translation service set up, **live minutes, caption calibration and term correction are on by default**. During a meeting they keep sending utterances, translations and your glossary to that service; live minutes also send your notes and the meeting title. This adds usage and cost. Turn them off under **Settings → General** and **Settings → Captions**. The free route never calls an online service for them.
+- **Hide windows during screen sharing** is only a request to the system. Newer macOS versions and some meeting apps ignore it, so others may still see the windows. For important calls, share a single window.
 - Enabling **Hide numbers** under **Settings → Services** replaces phone numbers, email addresses, Chinese ID numbers, and bank card numbers with placeholders before sending text to cloud translation. Names and street addresses are not masked, and cloud speech recognition still hears the raw audio.
 - Sending tasks to Apple Reminders only adds new reminders; it never edits or deletes existing ones.
 - Calendar integration is off by default. When enabled, it is read-only; attendee names are added to the recognition vocabulary.
@@ -228,7 +230,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Windows client main screen (Chinese interface)">
 
-Download and run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe). It installs to your user directory and bundles Electron, so Node.js is not needed. Because the installer is unsigned, Windows may display an unknown publisher prompt—verify the download source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt).
+Download and run the [Windows x64 installer](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Windows-x64.exe). It installs to your user directory and bundles Electron, so Node.js is not needed. Because the installer is unsigned, Windows may display an unknown publisher prompt—verify the download source and [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/SHA256SUMS.txt).
 
 To run from source, you need Node.js 22 and npm. From the project root in PowerShell:
 

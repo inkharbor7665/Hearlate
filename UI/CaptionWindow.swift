@@ -6,8 +6,10 @@ import SwiftUI
 @MainActor
 struct CaptionActions {
     var transcript: () -> Void = {}
+    var minutes: (() -> Void)?
     var recap: (() -> Void)?
     var star: () -> Void = {}
+    var toggleShareHide: () -> Void = {}
     var hide: () -> Void = {}
     var stop: () -> Void = {}
     var settings: () -> Void = {}
@@ -50,7 +52,12 @@ struct CaptionView: View {
             } else {
                 Text("Hearlate")
             }
-            Spacer(minLength: 0)
+            if prefs.hideFromShare {
+                Image(systemName: "rectangle.on.rectangle.slash")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.mint)
+            }
+            Spacer(minLength: 32)
         }
         .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.62))
         .frame(height: 19)
@@ -166,9 +173,11 @@ struct CaptionToolbar: View {
             if live.recording {
                 button("star", L("标重点"), run: actions.star)
                 button("text.justify.left", L("回看本场字幕，随手记一句"), run: actions.transcript)
+                if live.assisted, let minutes = actions.minutes { button("list.bullet.rectangle.portrait", L("实时纪要"), run: minutes) }
                 if live.assisted, let recap = actions.recap { button("questionmark.bubble", L("刚才说了什么"), run: recap) }
             }
-            button("eye.slash", L("隐藏字幕窗，录音不受影响"), run: actions.hide)
+            button("rectangle.on.rectangle.slash", prefs.hideFromShare ? L("屏幕共享时隐藏已打开，点击关闭") : L("屏幕共享时隐藏窗口"), on: prefs.hideFromShare, run: actions.toggleShareHide)
+            button("eye.slash.fill", L("一键隐藏字幕窗，录音不受影响"), run: actions.hide)
             if live.recording {
                 Button(action: actions.stop) {
                     Label(L("结束"), systemImage: "stop.fill").font(.system(size: 11, weight: .semibold))
@@ -194,6 +203,28 @@ struct CaptionToolbar: View {
         }
         .buttonStyle(.plain).foregroundStyle(on ? Theme.mint : .white.opacity(0.85))
         .help(title).accessibilityLabel(title)
+    }
+}
+
+/// 悬浮字幕窗右上角常驻的一键隐藏图标按钮（鼠标移入展开完整工具条时自动让位）。
+struct CaptionQuickHide: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "eye.slash.fill")
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 28, height: 22)
+                .foregroundStyle(.white.opacity(0.82))
+                .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.white.opacity(0.16)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L("一键隐藏字幕窗，录音不受影响"))
+        .accessibilityLabel(L("一键隐藏字幕窗"))
+        .fixedSize()
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -245,10 +276,12 @@ private final class ClickHost<Content: View>: NSHostingView<Content> {
 @MainActor
 final class CaptionContainer: NSVisualEffectView {
     var onClick: (() -> Void)?
+    let quickHide: NSView
     private let toolbar: NSView
     private let buttons: NSView
 
     init(live: LiveState, prefs: CaptionPrefs, actions: CaptionActions) {
+        quickHide = ClickHost(rootView: Localized { CaptionQuickHide(action: actions.hide) })
         toolbar = ClickHost(rootView: Localized { CaptionToolbar(live: live, prefs: prefs, actions: actions) })
         buttons = ClickHost(rootView: Localized { CaptionMessageButtons(live: live, actions: actions) })
         super.init(frame: .zero)
@@ -258,14 +291,17 @@ final class CaptionContainer: NSVisualEffectView {
         maskImage = Self.mask
         let text = PassiveHost(rootView: Localized { CaptionView(live: live, prefs: prefs) })
         text.sizingOptions = []
-        for view in [text, toolbar, buttons] {
+        for view in [text, quickHide, toolbar, buttons] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         toolbar.alphaValue = 0
+        quickHide.alphaValue = 1
         NSLayoutConstraint.activate([
             text.leadingAnchor.constraint(equalTo: leadingAnchor), text.trailingAnchor.constraint(equalTo: trailingAnchor),
             text.topAnchor.constraint(equalTo: topAnchor), text.bottomAnchor.constraint(equalTo: bottomAnchor),
+            quickHide.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            quickHide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             toolbar.topAnchor.constraint(equalTo: topAnchor, constant: 7),
             toolbar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
@@ -300,6 +336,7 @@ final class CaptionContainer: NSVisualEffectView {
         NSAnimationContext.runAnimationGroup {
             $0.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
             toolbar.animator().alphaValue = visible ? 1 : 0
+            quickHide.animator().alphaValue = visible ? 0 : 1
         }
     }
 
@@ -308,7 +345,17 @@ final class CaptionContainer: NSVisualEffectView {
     private var moved = false
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        return hit?.isDescendant(of: toolbar) == true && toolbar.alphaValue < 0.1 ? self : hit
+        if hit?.isDescendant(of: toolbar) == true, toolbar.alphaValue < 0.1 {
+            // 工具条未展开时，若点在常驻一键隐藏图标上则交由 quickHide 处理，否则回退为拖动/点击字幕窗
+            let local = convert(point, from: superview)
+            if quickHide.alphaValue >= 0.1, quickHide.frame.contains(local),
+               let quickHit = quickHide.hitTest(local) {
+                return quickHit
+            }
+            return self
+        }
+        if hit?.isDescendant(of: quickHide) == true, quickHide.alphaValue < 0.1 { return self }
+        return hit
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { dragStart = event.locationInWindow; moved = false }
@@ -346,6 +393,7 @@ final class CaptionPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         hidesOnDeactivate = false
+        sharingType = prefs.hideFromShare ? .none : .readOnly
         allowsToolTipsWhenApplicationIsInactive = true
         minSize = NSSize(width: 420, height: 104)
         appearance = NSAppearance(named: .darkAqua)

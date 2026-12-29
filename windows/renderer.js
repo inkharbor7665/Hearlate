@@ -13,7 +13,8 @@ let mic,
   mode = 'normal',
   last = '',
   hasDraft = false,
-  heard = false;
+  heard = false,
+  shareHidden = false;
 const tracks = () => [...(mic?.getTracks() || []), ...(desktop?.getTracks() || [])];
 function note(msg = '') {
   $('message').hidden = !msg;
@@ -111,6 +112,11 @@ function setMode(next) {
 }
 $('compact').onclick = () => setMode('compact');
 $('history').onclick = () => setMode('history');
+$('hideOverlay').onclick = () => api.cmd('min');
+$('shareHide').onclick = async () => {
+  shareHidden = (await api.cmd('shareHide', !shareHidden)).hidden;
+  $('shareHide').textContent = shareHidden ? '已隐藏' : '防共享';
+};
 $('min').onclick = () => api.cmd('min');
 $('close').onclick = () => api.cmd('close');
 $('demo').onclick = () => api.cmd('demo');

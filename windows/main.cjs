@@ -37,6 +37,7 @@ let win,
   writer,
   folder,
   busy = false,
+  shareHidden = false,
   blocker;
 const emit = (kind, payload) => {
   if (win && !win.isDestroyed()) win.webContents.send('notice', kind, payload);
@@ -140,6 +141,7 @@ function reviewWindow(demo) {
       ...(demo ? {} : { preload: path.join(__dirname, 'review-preload.cjs') }),
     },
   });
+  view.setContentProtection(shareHidden);
   reader = view;
   readerIsDemo = demo;
   view.on('closed', () => {
@@ -176,6 +178,12 @@ function bind() {
       if (cmd === 'size') {
         fit(opt);
         return;
+      }
+      if (cmd === 'shareHide') {
+        shareHidden = !!opt;
+        win.setContentProtection(shareHidden);
+        if (reader && !reader.isDestroyed()) reader.setContentProtection(shareHidden);
+        return { hidden: shareHidden };
       }
       if (cmd === 'state') return state();
       if (cmd === 'site') {

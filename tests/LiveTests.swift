@@ -250,6 +250,7 @@ private extension SettingsModel {
         try interfaceTests()
         try await followUpTests()
         try localizationTests()
+        try await phase1Tests()
         try await updateTests()
     }
 
@@ -662,14 +663,16 @@ private extension SettingsModel {
         precondition(height(StartForm(model:form, begin:{}, settings:{}, cancel:{}), 480, 408) <= 408, "开会小窗")
         precondition(overflow(SettingsView(model:options, prefs:CaptionPrefs()), 640, 480) == 0, "设置")
 
-        // 工具条没露出来时，点它的位置等于点字幕窗，不会误按「结束」
+        // 工具条没露出来时，点其他按钮位置等于点字幕窗（不会误按「结束」），而右上角常驻的一键隐藏小图标可直接点中
         let live = LiveState()
         live.recording = true
         let panel = CaptionPanel(live:live, prefs:prefs, actions:CaptionActions()) {}
         panel.setContentSize(NSSize(width:720, height:CaptionPanel.fullHeight))
-        let content = panel.contentView!
+        let content = panel.contentView as! CaptionContainer
         content.layoutSubtreeIfNeeded()
-        precondition(content.hitTest(NSPoint(x:690, y:CaptionPanel.fullHeight - 18)) === content)
+        precondition(content.hitTest(NSPoint(x:560, y:CaptionPanel.fullHeight - 18)) === content)
+        let quickPoint = NSPoint(x: content.quickHide.frame.midX, y: content.quickHide.frame.midY)
+        precondition(content.hitTest(quickPoint)?.isDescendant(of: content.quickHide) == true)
         precondition(content.hitTest(NSPoint(x:200, y:80)) === content && !panel.canBecomeKey)
         print("PASS highlights, services, meeting list, time links, speakers, caption panel")
     }
@@ -910,6 +913,7 @@ private extension SettingsModel {
 
         // 明确的未本地化汉字白名单（按 文件: 字面量集合，均注明原因）：
         // - Configuration.swift: 磁盘目录名「/录制中」
+        // - LiveCalibrator.swift: 核对数字和日期有没有变的正则字符集
         // - LiveTranslate.swift: 发给模型的英文提示词里附带的中文语言名
         // - Localization.swift: 界面语言原生名「简体中文」、存档里的发言人称呼和「待补」标记（只做判断，显示时走 L）
         // - MeetingDetector.swift: 会议软件内部标识（显示时经 displayName 走 L）
@@ -923,6 +927,8 @@ private extension SettingsModel {
         // - UI/Todos.swift: PushService.name 与 push.py 对齐的规范名（显示时走 .displayName）
         let rawWhitelist: [String: Set<String>] = [
             "Configuration.swift": ["/录制中"],
+            "LiveCalibrator.swift": ["零〇一二两三四五六七八九十百千万亿半", "月日号点折成倍年天周块元美欧台件吨箱", "周|星期|礼拜|第", "一二三四五六日天",
+                                     "美元|欧元|英镑|日元|人民币|今天|明天|后天|昨天"],
             "LiveTranslate.swift": ["Simplified Chinese (简体中文)", "Traditional Chinese (繁體中文)"],
             "Localization.swift": ["简体中文", "我", "对方", "现场", "发言人", "对方 ", "现场 ", "发言人 ", "待补：", "翻译", "纪要", "待补"],
             "MeetingDetector.swift": ["微信", "浏览器", "腾讯会议", "企业微信", "钉钉", "飞书"],
@@ -1151,5 +1157,208 @@ private extension SettingsModel {
         if let prevEnv { setenv("MEETING_UI_LANG", prevEnv, 1) } else { unsetenv("MEETING_UI_LANG") }
         precondition(L("设置") == "设置")
         print("PASS localization tables (\(enKeys.count) keys), CJK check, auto matching, first-launch Chinese default, English trouble alert")
+    }
+
+    @MainActor static func phase1Tests() async throws {
+        // 1. 零延迟词库模糊匹配（大小写、拆词、编辑距离 1）
+        let ordinary: Set<String> = ["invoice", "invoices", "container", "containers", "notion", "notions", "convey", "apple", "stripe",
+                                     "stripes", "pay", "letter", "of", "credit", "cube", "net", "ease", "the", "balance"]
+        func glossary(_ terms: [String]) -> FuzzyGlossary { FuzzyGlossary(terms) { ordinary.contains($0.lowercased()) } }
+        let fuzzy = glossary(["Hearlate", "OpenAI", "DeepSeek", "Kubernetes"])
+        let r1 = fuzzy.apply("We run hearlate on kubernates with open ai and deep-seek.")
+        precondition(r1.text == "We run Hearlate on Kubernetes with OpenAI and DeepSeek.", r1.text)
+        precondition(r1.fixes.count == 4, "\(r1.fixes)")
+        let r2 = fuzzy.apply("Normal words stay untouched.")
+        precondition(r2.text == "Normal words stay untouched." && r2.fixes.isEmpty)
+
+        // 普通单词、单复数、句首大写和型号都不能动
+        let trade = glossary(["invoice", "container", "Notion", "Convex", "Apple", "Stripe", "Letter of Credit", "Kubernetes", "SKU1234X"])
+        for text in ["Please send the invoices for three containers.", "Invoice attached.", "Those notions convey little.",
+                     "an apple with stripes", "a letter of credit", "ship SKU1235X today", "two Kubernete"] {
+            let kept = trade.apply(text)
+            precondition(kept.text == text && kept.fixes.isEmpty, kept.text)
+        }
+        // 真的系统词典也要认得这些常用词；词典缺语言时按「不改」处理
+        for word in ["invoices", "containers", "convey", "pay", "Notions"] { precondition(CommonWords.contains(word), word) }
+        // 改法能不能扩散到全场和会后记录
+        precondition(!trade.canSpread(TermFix(wrong: "Pay", right: "PayPal")))
+        precondition(!trade.canSpread(TermFix(wrong: "the balance", right: "Balance Inc")))
+        precondition(!trade.canSpread(TermFix(wrong: "公司", right: "工思")))
+        precondition(!trade.canSpread(TermFix(wrong: "Boeing 737", right: "Boeing 747")))
+        precondition(trade.canSpread(TermFix(wrong: "cube net ease", right: "Kubernetes")))
+        precondition(trade.canSpread(TermFix(wrong: "kubernates", right: "Kubernetes")))
+
+        // 数字守卫
+        for (a, b) in [("Budget is 48500 dollars", "Budget is 48,500 dollars."), ("May I ask", "May I ask?"), ("预算 48500 美元", "预算 48,500 美元。"),
+                       ("We may march on", "We may march on."), ("我们一起看一下", "我们一起看一下。")] {
+            precondition(NumberGuard.same(a, b), "\(a) / \(b): \(NumberGuard.figures(a)) \(NumberGuard.figures(b))")
+        }
+        for (a, b) in [("Pay 30% deposit", "Pay 50% deposit"), ("30% now, 70% later", "70% now, 30% later"), ("USD 48,500", "USD 45,800"), ("USD 48,500", "EUR 48,500"), ("by May 15", "by May 5"),
+                       ("by May 15", "by March 15"), ("thirty days", "sixty days"), ("付三成定金", "付五成定金"), ("周五交货", "周四交货"),
+                       ("15 million", "15 billion"), ("48.5k", "48.5"), ("今天付款", "明天付款"), ("treinta días", "sesenta días"),
+                       ("$-5", "$5"), ("9 am", "9 pm"), ("三十万", "三十"), ("48.500", "48,500"), ("15 de março", "15 de maio")] {
+            precondition(!NumberGuard.same(a, b), "\(a) / \(b): \(NumberGuard.figures(a))")
+        }
+
+        // 2. LiveCalibrator JSON 解析与幻觉过滤
+        let inputs = [
+            CalibrationInput(index: 0, source: "We met cube net ease team", zh: "我们见了立方团队"),
+            CalibrationInput(index: 1, source: "Budget is $48,500", zh: "预算 48500 美元"),
+        ]
+        let rawReply = """
+        <think>checking proper nouns</think>
+        ```json
+        {"items":[
+          {"id":0,"source":"We met Kubernetes team.","zh":"我们见了 Kubernetes 团队。","fixes":[
+            {"wrong":"cube net ease","right":"Kubernetes"},
+            {"wrong":"ghost term","right":"Hallucination"}
+          ]},
+          {"id":1,"source":"","zh":"预算 48,500 美元。","fixes":[]}
+        ]}
+        ```
+        """
+        // 乱序和截断的模型回复应当被丢弃，不能构造反向区间导致录音进程退出。
+        for broken in ["} {", "</think> <think>", "<think>" + #"{"items":[{"id":0}]}"#] {
+            precondition(LiveCalibrator.parse(broken, inputs: inputs, translated: true).isEmpty)
+        }
+        let parsed = LiveCalibrator.parse(rawReply, inputs: inputs, translated: true)
+        precondition(parsed.count == 2)
+        precondition(parsed[0].source == "We met Kubernetes team." && parsed[0].zh == "我们见了 Kubernetes 团队。")
+        precondition(parsed[0].fixes == [TermFix(wrong: "cube net ease", right: "Kubernetes")])
+        precondition(parsed[1].source == "Budget is $48,500" && parsed[1].zh == "预算 48,500 美元。")
+
+        // 改了金额或日期的整句不用，连同它给的纠错；没改的照常
+        let altered = #"{"items":[{"id":0,"source":"We met Kubernetes team.","zh":"我们见了 Kubernetes 团队。","fixes":[]},"#
+            + #"{"id":1,"source":"Budget is $45,800","zh":"预算 45800 美元","fixes":[{"wrong":"Budget","right":"Budgeto"}]}]}"#
+        precondition(LiveCalibrator.parse(altered, inputs: inputs, translated: true).map(\.index) == [0])
+        // 只有译文的数字变了也不行
+        let half = #"{"items":[{"id":1,"source":"Budget is $48,500","zh":"预算 45800 美元","fixes":[]}]}"#
+        precondition(LiveCalibrator.parse(half, inputs: inputs, translated: true).isEmpty)
+
+        // 3. Controller 二次校准 + AI 专有名词自动纠错 + 会话沉淀 + live.jsonl 覆盖 + 记住到永久词表
+        final class FakeCalibrator: LiveCalibrating {
+            var glossary = ""
+            var calls = 0
+            func calibrate(_ items: [CalibrationInput], context: [String], translated: Bool,
+                           correctTerms: Bool, refineCaptions: Bool) async throws -> [CalibrationItem] {
+                calls += 1
+                return items.map { item in
+                    let src = item.source.replacingOccurrences(of: "海尔雷特", with: "Hearlate")
+                    let zh = item.zh + "（已校准）"
+                    let fixes = item.source.contains("海尔雷特") ? [TermFix(wrong: "海尔雷特", right: "Hearlate")] : []
+                    return CalibrationItem(index: item.index, source: src, zh: zh, fixes: fixes)
+                }
+            }
+        }
+        let recDir = Paths.recordings + "/phase1-test-" + UUID().uuidString.prefix(6)
+        try FileManager.default.createDirectory(atPath: recDir, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: recDir + "/live.jsonl", contents: nil)
+        let c = Controller()
+        c.buildWindow()
+        c.buildStatusItem()
+        c.recording = true
+        c.recordingDir = recDir
+        c.liveLog = FileHandle(forWritingAtPath: recDir + "/live.jsonl")
+        c.translator = FakeTranslator()
+        let fakeCal = FakeCalibrator()
+        c.calibrator = fakeCal
+        c.fuzzyGlossary = glossary(["Kubernetes"])
+        c.prefs.captionCalibration = true
+        c.prefs.aiTermCorrection = true
+        c.live.translated = true
+        c.handle(["t": "final", "uid": 10, "start": 1.0, "end": 3.0, "text": "海尔雷特 runs on kubernates"])
+        c.handle(["t": "final", "uid": 11, "start": 4.0, "end": 6.0, "text": "Second line"])
+        for _ in 0..<80 where !(c.finals.count == 2 && c.finals[0].calibrated && c.finals[1].calibrated) {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        precondition(fakeCal.calls == 1, "calls=\(fakeCal.calls)")
+        precondition(c.finals[0].source == "Hearlate runs on Kubernetes", c.finals[0].source)
+        precondition(c.finals[0].zh?.hasSuffix("（已校准）") == true, c.finals[0].zh ?? "")
+        precondition(c.live.termFixes.contains(TermFix(wrong: "海尔雷特", right: "Hearlate")))
+        precondition(c.live.termFixes.contains(TermFix(wrong: "kubernates", right: "Kubernetes")))
+        // 会话内学到的纠错词对后续 partial 立刻生效
+        c.handle(["t": "partial", "uid": 12, "text": "海尔雷特 is fast"])
+        precondition(c.partialText == "Hearlate is fast", c.partialText)
+        // live_fixes.json 落盘且 live.jsonl 追加校准记录
+        let savedFixesData = FileManager.default.contents(atPath: recDir + "/live_fixes.json") ?? Data()
+        let savedFixes = (try? JSONSerialization.jsonObject(with: savedFixesData)) as? [String: String] ?? [:]
+        precondition(savedFixes["海尔雷特"] == "Hearlate", "\(savedFixes)")
+        // 普通单词的改法只留在当句，不进会后记录，也不改后面的字幕
+        c.recordTermFixes([TermFix(wrong: "Pay", right: "PayPal")])
+        c.handle(["t": "partial", "uid": 13, "text": "we pay monthly"])
+        precondition(c.partialText == "we pay monthly" && c.sessionFixes["Pay"] == nil, c.partialText)
+        try? c.liveLog?.close()
+        let logText = (try? String(contentsOfFile: recDir + "/live.jsonl", encoding: .utf8)) ?? ""
+        precondition(logText.contains("\"calibrated\":true") && logText.contains("Hearlate runs on Kubernetes"))
+        // 记住到 config.json 的 replacements
+        c.rememberTermFix(TermFix(wrong: "海尔雷特", right: "Hearlate"))
+        let rep = Config.load().raw["replacements"] as? [String: String] ?? [:]
+        precondition(rep["海尔雷特"] == "Hearlate")
+        c.cancelTranslations()
+        c.recording = false
+
+        // 4. 实时滚动会议纪要与议题/结论/待办模型
+        let minutes = LiveMinutesModel()
+        minutes.autoUpdate = true
+        var fetchCalls = 0
+        minutes.fetcher = { _, _ in
+            fetchCalls += 1
+            return [
+                "processed_count": 3,
+                "summary": "讨论了 Q3 报价与交付排期。",
+                "topics": [
+                    ["title": "报价条款", "time": "00:05", "start": 5.0, "status": "ongoing", "points": ["48,500 美元含运费"]],
+                ],
+                "decisions": [
+                    ["text": "先按 48,500 美元出合同草稿", "time": "00:20", "start": 20.0],
+                ],
+                "todos": [
+                    ["text": "周五前发合同", "owner": "Elena", "due": "周五", "time": "00:35", "start": 35.0],
+                ],
+            ]
+        }
+        minutes.begin(recDir)
+        minutes.noteLines(count: 1)
+        minutes.noteLines(count: 2)
+        try await Task.sleep(for: .milliseconds(100))   // 请求是异步发的，等一下再看
+        precondition(fetchCalls == 0 && !minutes.busy)   // 少于 3 句不触发
+        minutes.noteLines(count: 3)
+        for _ in 0..<40 where minutes.busy || !minutes.hasContent {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        minutes.noteLines(count: 9)   // 刚更新过，25 秒内不再发
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(fetchCalls == 1 && minutes.summary.contains("Q3"))
+        precondition(minutes.topics.count == 1 && minutes.topics[0].ongoing)
+        precondition(minutes.decisions.count == 1 && minutes.todos.count == 1 && minutes.todos[0].owner == "Elena")
+        minutes.toggleTodo("周五前发合同")
+        precondition(minutes.checkedTodos.contains("周五前发合同"))
+        let md = minutes.markdown()
+        precondition(md.contains("报价条款") && md.contains("[x] 周五前发合同") && md.contains("Elena"))
+        minutes.end()
+
+        // 5. 屏幕共享隐藏窗口（CaptionPanel / TranscriptPanel / AppWindow）
+        c.showHistory()
+        let appWin = AppWindow(title: "Test", size: NSSize(width: 400, height: 300), minimum: NSSize(width: 200, height: 200), autosave: "", content: EmptyView())
+        let content = appWin.window.contentViewController
+        appWin.window.setFrame(NSRect(x: 80, y: 90, width: 420, height: 330), display: false)
+        c.prefs.hideFromShare = true
+        c.applyHideFromShare()
+        precondition(c.panel?.sharingType == NSWindow.SharingType.none)
+        precondition(c.transcriptPanel?.panel.sharingType == NSWindow.SharingType.none)
+        precondition(appWin.window.sharingType == NSWindow.SharingType.none)
+        precondition(c.hideShareItem?.state == .on)
+        c.prefs.hideFromShare = false
+        c.applyHideFromShare()
+        precondition(c.panel?.sharingType == NSWindow.SharingType.readOnly)
+        precondition(c.transcriptPanel?.panel.sharingType == NSWindow.SharingType.readOnly)
+        // 关掉以后，原来就开着的窗口也要恢复，内容、标题和位置不变
+        precondition(appWin.window.sharingType == .readOnly && appWin.window.contentViewController === content)
+        precondition(appWin.window.title == "Test" && appWin.window.frame == NSRect(x: 80, y: 90, width: 420, height: 330), "\(appWin.window.frame)")
+        precondition(appWin.window.delegate === appWin && appWin.window.minSize == NSSize(width: 200, height: 200))
+        let freshAppWin = AppWindow(title: "Test2", size: NSSize(width: 400, height: 300), minimum: NSSize(width: 200, height: 200), autosave: "", content: EmptyView())
+        precondition(freshAppWin.window.sharingType == NSWindow.SharingType.readOnly)
+        precondition(c.hideShareItem?.state == .off)
+        print("PASS Phase 1: fuzzy glossary, AI term correction, secondary calibration, live minutes, screen-share privacy")
     }
 }

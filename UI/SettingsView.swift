@@ -995,6 +995,18 @@ private struct CaptionsPane: View {
                 Toggle(L("精简模式，只留译文"), isOn: $prefs.compact)
                 Toggle(L("显示原文"), isOn: $prefs.original).disabled(prefs.compact)
                 Toggle(L("标出数字、金额和日期"), isOn: $prefs.highlight)
+                Toggle(isOn: $prefs.hideFromShare) {
+                    Text(L("屏幕共享时隐藏窗口"))
+                    Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(L("新版 macOS 可能会让此功能失效"))").foregroundStyle(Theme.caution)
+                }
+                Toggle(isOn: $prefs.captionCalibration) {
+                    Text(L("字幕二次自动校准"))
+                    Text(L("结合上下文在后台修正刚定稿的字幕原文与译文，不拖慢首次出字。数字和日期有变动的修改不采用。开会时会一直多调用翻译服务，可能增加费用。"))
+                }
+                Toggle(isOn: $prefs.aiTermCorrection) {
+                    Text(L("AI 专有名词自动纠错"))
+                    Text(L("按词库和上下文纠正认错的人名、产品名和术语，把握大的同步到会后记录。配了翻译服务时会多调用它，可能增加费用。"))
+                }
             }
             .formStyle(.grouped)
         }
@@ -1180,6 +1192,10 @@ private struct GeneralPane: View {
                     if let note = model.calendarNote { Text(note).foregroundStyle(Theme.caution) } else {
                         Text(L("准备开会时，把日历里这场会的名称和参会人填好，你可以改。参会人的名字会随录音发给云端识别服务，好少认错人名。"))
                     }
+                }
+                Toggle(isOn: model.flag("live_minutes")) {
+                    Text(L("实时滚动会议纪要"))
+                    Text(L("开会时自动更新摘要、议题、结论和待办，最快每 25 秒一次。每次都会调用翻译服务，可能增加费用。"))
                 }
                 Toggle(isOn: model.flag("auto_title")) {
                     Text(L("自动起名"))
