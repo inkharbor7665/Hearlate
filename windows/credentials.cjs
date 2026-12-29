@@ -1,15 +1,42 @@
 'use strict';
 const fs = require('node:fs');
+const path = require('node:path');
 
-// 旧版只存 {x,d}。不能把损坏的双密钥记录当成用户选择了单服务。
+const validSecret = (value) => typeof value === 'string' && /^[!-~]{1,2048}$/.test(value);
+const validServiceName = (name) =>
+  typeof name === 'string' && /^[a-z0-9][a-z0-9._-]{1,80}$/i.test(name);
+
+// 旧版只存 {x,d} 或 {x, provider:'xai'}。不能把损坏的双密钥记录当成用户选择了单服务。
+// 新版多服务商格式为 { v: 2, providers: { [keyService]: secret } }。
 function normalize(keys) {
-  const valid = (value) => typeof value === 'string' && /^[!-~]{1,2048}$/.test(value);
-  if (!valid(keys?.x)) return null;
+  if (!keys || typeof keys !== 'object' || Array.isArray(keys)) return null;
+  if (keys.v === 2) {
+    if (!keys.providers || typeof keys.providers !== 'object' || Array.isArray(keys.providers)) {
+      return null;
+    }
+    const clean = {};
+    for (const [service, value] of Object.entries(keys.providers)) {
+      if (!validServiceName(service) || !validSecret(value)) return null;
+      clean[service] = value;
+    }
+    return { v: 2, providers: clean };
+  }
+  if (!validSecret(keys.x)) return null;
   if (keys.provider === 'xai' && keys.d === undefined) return { x: keys.x, provider: 'xai' };
-  return keys.provider === undefined && valid(keys.d) ? { x: keys.x, d: keys.d } : null;
+  return keys.provider === undefined && validSecret(keys.d) ? { x: keys.x, d: keys.d } : null;
 }
+
+function toProviderMap(raw) {
+  if (!raw) return {};
+  if (raw.v === 2) return { ...raw.providers };
+  const map = {};
+  if (raw.x) map['hearlate-xai'] = raw.x;
+  if (raw.d) map['hearlate-chat'] = raw.d;
+  return map;
+}
+
 function createStore(file, storage) {
-  function read() {
+  function readRaw() {
     if (!fs.existsSync(file)) throw Error('请先配置密钥');
     if (!storage.isEncryptionAvailable()) throw Error('Windows 本地加密不可用');
     try {
@@ -20,11 +47,15 @@ function createStore(file, storage) {
       throw Error('请先配置密钥');
     }
   }
-  function save(keys) {
-    const value = normalize(keys);
-    if (!value) return { error: '请填写有效的 API 密钥' };
+
+  function read() {
+    return readRaw();
+  }
+
+  function writeSealed(value) {
     if (!storage.isEncryptionAvailable()) return { error: 'Windows 加密服务不可用' };
     try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
       const sealed = storage.encryptString(JSON.stringify(value));
       fs.writeFileSync(file + '.new', sealed, { mode: 0o600 });
       fs.renameSync(file + '.new', file);
@@ -33,6 +64,13 @@ function createStore(file, storage) {
       return { error: '密钥保存失败，请检查系统加密服务和目录权限' };
     }
   }
+
+  function save(keys) {
+    const value = normalize(keys);
+    if (!value) return { error: '请填写有效的 API 密钥' };
+    return writeSealed(value);
+  }
+
   async function connect(keys, verify) {
     const value = normalize(keys);
     if (!value) return { error: '请填写有效的 API 密钥' };
@@ -42,11 +80,65 @@ function createStore(file, storage) {
     const saved = save(value);
     return saved.ok ? { ok: true, sample: result.sample } : saved;
   }
+
+  function readMap() {
+    if (!fs.existsSync(file)) return {};
+    try {
+      return toProviderMap(readRaw());
+    } catch {
+      return {};
+    }
+  }
+
+  function getKey(service, envName = '') {
+    if (envName && process.env[envName]) return process.env[envName].trim();
+    if (!service) return '';
+    return readMap()[service] || '';
+  }
+
+  function hasKey(service, envName = '') {
+    return !!getKey(service, envName);
+  }
+
+  function setKey(service, secret) {
+    if (!validServiceName(service) || !validSecret(secret)) {
+      return { error: '请填写有效的 API 密钥' };
+    }
+    const map = readMap();
+    map[service] = secret;
+    return writeSealed({ v: 2, providers: map });
+  }
+
+  function deleteKey(service) {
+    if (!validServiceName(service)) return { error: '服务名无效' };
+    const map = readMap();
+    delete map[service];
+    if (!Object.keys(map).length) return forget();
+    return writeSealed({ v: 2, providers: map });
+  }
+
+  function listSaved() {
+    return Object.keys(readMap());
+  }
+
   function forget() {
     fs.rmSync(file, { force: true });
     fs.rmSync(file + '.new', { force: true });
     return { ok: true };
   }
-  return { read, save, connect, forget };
+
+  return {
+    read,
+    save,
+    connect,
+    forget,
+    readMap,
+    getKey,
+    hasKey,
+    setKey,
+    deleteKey,
+    listSaved,
+  };
 }
-module.exports = { createStore };
+
+module.exports = { createStore, normalize, toProviderMap };

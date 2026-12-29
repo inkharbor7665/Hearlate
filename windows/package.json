@@ -10,7 +10,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node tests/credentials.cjs && node tests/engine.cjs && node tests/interface.cjs && node tests/review.cjs && electron tests/desktop.cjs",
+    "test": "node tests/credentials.cjs && node tests/engine.cjs && node tests/phase1.cjs && node tests/phase2.cjs && node tests/interface.cjs && node tests/review.cjs && electron tests/desktop.cjs",
     "dist": "node scripts/icon.cjs && electron-builder --win --x64 --publish never"
   },
   "devDependencies": {
@@ -35,6 +35,16 @@
       {
         "from": "../LICENSE",
         "to": "LICENSE.txt"
+      },
+      {
+        "from": "../meeting_translate",
+        "to": "shared",
+        "filter": [
+          "providers.json",
+          "languages.json",
+          "templates.json",
+          "strings.*.json"
+        ]
       }
     ],
     "win": {

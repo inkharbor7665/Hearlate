@@ -9,12 +9,30 @@ const {
   safeStorage,
   clipboard,
   powerSaveBlocker,
+  globalShortcut,
+  dialog,
 } = require('electron');
-const fs = require('node:fs'),
-  path = require('node:path'),
-  crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+const pkg = require('./package.json');
 const engine = require('./engine.cjs');
+const { loadCatalog, createConfigStore, isStandardXai } = require('./config.cjs');
+const { createI18n } = require('./i18n.cjs');
+const {
+  getSpeechEndpoint,
+  getChatEndpoint,
+  isServiceReady,
+  listModels,
+  testChatProvider,
+} = require('./providers.cjs');
+const { testSpeechProvider } = require('./speech.cjs');
+const library = require('./library.cjs');
+const todosMod = require('./todos.cjs');
+const pushMod = require('./push.cjs');
+const updatesMod = require('./updates.cjs');
+
 app.setName('Hearlate');
 app.setPath(
   'userData',
@@ -22,23 +40,39 @@ app.setPath(
     ? path.resolve(process.env.MEETING_HOME)
     : path.join(app.getPath('appData'), 'Hearlate'),
 );
-// 界面只能传代号，打开哪个网址由这里决定
-const KEY_SITES = {
-  x: 'https://console.x.ai/team/default/api-keys',
-  d: 'https://platform.deepseek.com/api_keys',
-};
+
 const root = process.env.MEETING_OUTPUT_DIR
   ? path.resolve(process.env.MEETING_OUTPUT_DIR)
   : path.join(app.getPath('documents'), 'Hearlate');
 const vault = path.join(app.getPath('userData'), 'keys.bin');
+const configFile = path.join(app.getPath('userData'), 'config.json');
 const entry = path.join(__dirname, 'index.html');
-let win,
-  live,
-  writer,
-  folder,
-  busy = false,
-  shareHidden = false,
-  blocker;
+
+const catalog = loadCatalog();
+const configStore = createConfigStore(configFile);
+const keysStore = require('./credentials.cjs').createStore(vault, safeStorage);
+
+const KEY_SITES = {
+  x: 'https://console.x.ai/team/default/api-keys',
+  d: 'https://platform.deepseek.com/api_keys',
+};
+for (const [id, info] of Object.entries(catalog.speech)) {
+  if (info.key_url) KEY_SITES['speech:' + id] = info.key_url;
+}
+for (const [id, info] of Object.entries(catalog.chat)) {
+  if (info.key_url) KEY_SITES['chat:' + id] = info.key_url;
+}
+
+let win;
+let live;
+let writer;
+let folder;
+let busy = false;
+let shareHidden = false;
+let blocker;
+let updateState = { status: 'idle', version: pkg.version, available: null };
+let updateTimer = null;
+
 const emit = (kind, payload) => {
   if (win && !win.isDestroyed()) win.webContents.send('notice', kind, payload);
 };
@@ -46,8 +80,9 @@ const trusted = (e) =>
   e.sender === win.webContents &&
   e.senderFrame === win.webContents.mainFrame &&
   e.senderFrame.url === pathToFileURL(entry).href;
-const keysStore = require('./credentials.cjs').createStore(vault, safeStorage);
+
 function list() {
+  if (!fs.existsSync(root)) return [];
   return fs
     .readdirSync(root, { withFileTypes: true })
     .filter(
@@ -56,23 +91,153 @@ function list() {
     .flatMap((x) => {
       const dir = path.join(root, x.name);
       try {
-        const { name } = JSON.parse(fs.readFileSync(path.join(dir, 'meeting.json'), 'utf8'));
-        return [{ id: x.name, name, done: fs.existsSync(path.join(dir, '已完成.json')) }];
+        const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meeting.json'), 'utf8'));
+        return [
+          {
+            id: x.name,
+            name: meta.name || x.name,
+            started: meta.start || '',
+            done: fs.existsSync(path.join(dir, '已完成.json')),
+          },
+        ];
       } catch {
         return [];
       }
     })
     .reverse();
 }
-function state() {
-  let active = false, legacy = false;
-  try {
-    const keys = keysStore.read();
-    active = true;
-    legacy = !!keys.d;
-  } catch {}
-  return { active, legacy, list: list() };
+
+function locateMeetingDir(id) {
+  const item = list().find((x) => x.id === id);
+  if (!item) return null;
+  return { item, dir: path.join(root, item.id) };
 }
+
+function getEffectiveConfig() {
+  const cfg = configStore.read();
+  if (!fs.existsSync(configFile)) {
+    try {
+      const rawKeys = keysStore.read();
+      if (rawKeys && rawKeys.d && rawKeys.provider !== 'xai' && rawKeys.v !== 2) {
+        return { ...cfg, chat_provider: 'deepseek' };
+      }
+    } catch {}
+  }
+  return cfg;
+}
+
+function routeDescription(cfg, i18n) {
+  const speech = getSpeechEndpoint(cfg, 'live');
+  const chat = getChatEndpoint(cfg, 'live');
+  if (speech?.id === 'xai' && chat?.id === 'xai' && !cfg.fallback_provider) {
+    return i18n.isZh ? '音频和文字发往 xAI。' : 'Audio and text are sent to xAI.';
+  }
+  if (speech?.id === 'xai' && chat?.id === 'deepseek' && !cfg.fallback_provider) {
+    return i18n.isZh ? '声音发往 xAI，文字发往 DeepSeek。' : 'Audio is sent to xAI; text is sent to DeepSeek.';
+  }
+  const sName = speech ? i18n.t(speech.name) : '';
+  const cName = chat ? i18n.t(chat.name) : '';
+  if (sName && cName && speech.id === chat.id) {
+    return i18n.isZh ? `音频和文字发往 ${sName}。` : `Audio and text are sent to ${sName}.`;
+  }
+  return i18n.isZh
+    ? `声音发往 ${sName}，文字发往 ${cName}。`
+    : `Audio is sent to ${sName}; text is sent to ${cName}.`;
+}
+
+function state() {
+  const cfg = getEffectiveConfig();
+  const i18n = createI18n(cfg.ui_language);
+  let legacy = false;
+  try {
+    const rawKeys = keysStore.read();
+    legacy = !!(rawKeys && rawKeys.d && rawKeys.v !== 2);
+  } catch {}
+  const active = isServiceReady(cfg, keysStore);
+  const noticeVersion =
+    cfg.check_updates &&
+    updateState.status === 'available' &&
+    updateState.available &&
+    updateState.available !== cfg.skipped_update
+      ? updateState.available
+      : null;
+  return {
+    active,
+    legacy,
+    version: pkg.version,
+    updateNotice: noticeVersion,
+    updateState,
+    standard: isStandardXai(cfg),
+    routeText: routeDescription(cfg, i18n),
+    config: cfg,
+    savedKeys: keysStore.listSaved(),
+    pushTargets: pushMod.readyTargets(keysStore),
+    templates: library.listTemplates(),
+    i18n: i18n.exportStrings(),
+    catalog: {
+      speech: catalog.speech,
+      chat: catalog.chat,
+      languages: catalog.languages,
+    },
+    list: list(),
+  };
+}
+
+function registerHotkeys(cfg) {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {}
+  const errors = [];
+  if (cfg.record_hotkey) {
+    try {
+      const ok = globalShortcut.register(cfg.record_hotkey, () => emit('hotkey', 'record'));
+      if (!ok) errors.push(`快捷键 ${cfg.record_hotkey} 被占用`);
+    } catch {
+      errors.push(`快捷键 ${cfg.record_hotkey} 格式无效`);
+    }
+  }
+  if (cfg.mark_hotkey && cfg.mark_hotkey !== cfg.record_hotkey) {
+    try {
+      const ok = globalShortcut.register(cfg.mark_hotkey, () => emit('hotkey', 'mark'));
+      if (!ok) errors.push(`快捷键 ${cfg.mark_hotkey} 被占用`);
+    } catch {
+      errors.push(`快捷键 ${cfg.mark_hotkey} 格式无效`);
+    }
+  }
+  return errors;
+}
+
+async function runUpdateCheck(manual = false) {
+  const cfg = getEffectiveConfig();
+  if (!manual && !cfg.check_updates) return updateState;
+  try {
+    const res = await updatesMod.checkForUpdate(pkg.version);
+    updateState = {
+      status: res.status,
+      version: pkg.version,
+      available: res.status === 'available' ? res.version : null,
+    };
+  } catch {
+    if (manual) updateState = { status: 'failed', version: pkg.version, available: null };
+  }
+  if (
+    cfg.check_updates &&
+    updateState.status === 'available' &&
+    updateState.available !== cfg.skipped_update
+  ) {
+    emit('update', updateState.available);
+  }
+  return updateState;
+}
+
+function scheduleUpdateChecks() {
+  clearInterval(updateTimer);
+  const cfg = getEffectiveConfig();
+  if (!cfg.check_updates || process.env.MEETING_HOME) return;
+  runUpdateCheck(false);
+  updateTimer = setInterval(() => runUpdateCheck(false), 24 * 3600 * 1000);
+}
+
 function stopRecording() {
   live?.close();
   live = null;
@@ -84,13 +249,34 @@ function stopRecording() {
   writer = null;
   last?.close();
 }
+
 async function finish(dir) {
   busy = true;
   try {
-    const count = await engine.organize(dir, keysStore.read(), (p) => emit('progress', p));
+    const cfg = getEffectiveConfig();
+    const count = await engine.organize(dir, keysStore, (p) => emit('progress', p), null, null, {
+      config: cfg,
+    });
+    // 如果没填会议名且开启了自动起名，按纪要生成一个标题
+    try {
+      const metaFile = path.join(dir, 'meeting.json');
+      const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+      const sumFile = path.join(dir, '会议纪要.txt');
+      if (
+        cfg.auto_title &&
+        (!meta.name || meta.name === '未命名会议') &&
+        fs.existsSync(sumFile)
+      ) {
+        const sum = fs.readFileSync(sumFile, 'utf8').replace(/^\uFEFF/, '');
+        const title = await library.autoTitle(sum, keysStore, cfg);
+        if (title) library.renameMeeting(dir, { name: title }, cfg);
+      } else {
+        library.syncToNotesDir(dir, cfg);
+      }
+    } catch {}
     return { count };
   } catch (e) {
-    const msg = /^(转写服务|翻译服务|未录到|没有识别|录音读取|译文缺行|返回内容|请先配置)/.test(
+    const msg = /^(转写服务|翻译服务|未录到|没有识别|录音读取|译文缺行|返回内容|请先配置|请先填写|请先为)/.test(
       e.message,
     )
       ? e.message
@@ -100,15 +286,19 @@ async function finish(dir) {
     busy = false;
   }
 }
+
 function fit(mode) {
-  const size = { normal: [720, 215], compact: [720, 134], history: [720, 555], home: [620, 680] }[
-    mode
-  ];
-  if (!size) return;
+  const size = {
+    normal: [760, 225],
+    compact: [760, 134],
+    history: [760, 580],
+    home: [740, 740],
+  }[mode];
+  if (!size || !win || win.isDestroyed()) return;
   const { screen } = require('electron');
   const area = screen.getDisplayMatching(win.getBounds()).workArea;
-  const w = Math.min(area.width, size[0]),
-    h = Math.min(area.height - 12, size[1]);
+  const w = Math.min(area.width, size[0]);
+  const h = Math.min(area.height - 12, size[1]);
   const old = win.getBounds();
   const x = mode === 'home' ? area.x + Math.round((area.width - w) / 2) : old.x;
   const y = mode === 'home' ? area.y + Math.round((area.height - h) / 2) : old.y + old.height - h;
@@ -120,10 +310,13 @@ function fit(mode) {
     y: Math.min(area.y + area.height - h, Math.max(area.y, y)),
   });
 }
+
 const reviewData = require('./review-data.cjs');
 const profilesFile = path.join(app.getPath('userData'), 'customers.json');
 const reviewURL = path.join(__dirname, 'review', 'index.html');
-let reader, readerIsDemo;
+let reader;
+let readerIsDemo;
+
 function reviewWindow(demo) {
   if (reader && !reader.isDestroyed()) reader.destroy();
   const view = new BrowserWindow({
@@ -151,6 +344,7 @@ function reviewWindow(demo) {
   view.webContents.on('will-navigate', (e) => e.preventDefault());
   view.loadFile(reviewURL);
 }
+
 function bind() {
   ipcMain.handle('review', (e, message) => {
     if (
@@ -160,10 +354,12 @@ function bind() {
       e.sender !== reader.webContents ||
       e.senderFrame !== reader.webContents.mainFrame ||
       e.senderFrame.url !== pathToFileURL(reviewURL).href
-    )
+    ) {
       throw Error('无效窗口');
+    }
     return reviewData.read(root, list, message);
   });
+
   ipcMain.handle('cmd', async (e, cmd, opt = {}) => {
     if (!trusted(e)) return;
     try {
@@ -183,35 +379,470 @@ function bind() {
         shareHidden = !!opt;
         win.setContentProtection(shareHidden);
         if (reader && !reader.isDestroyed()) reader.setContentProtection(shareHidden);
+        configStore.save({ hide_from_share: shareHidden });
         return { hidden: shareHidden };
+      }
+      if (cmd === 'copy') {
+        clipboard.writeText(String(opt || ''));
+        return { ok: true };
       }
       if (cmd === 'state') return state();
       if (cmd === 'site') {
         if (Object.hasOwn(KEY_SITES, opt)) await shell.openExternal(KEY_SITES[opt]);
         return;
       }
+      if (cmd === 'updateCheck') {
+        return { ok: true, state: await runUpdateCheck(opt?.manual !== false) };
+      }
+      if (cmd === 'updateSkip') {
+        configStore.save({ skipped_update: String(opt || '') });
+        return { ok: true };
+      }
+      if (cmd === 'updateOpenPage') {
+        await shell.openExternal(updatesMod.RELEASE_PAGE);
+        return { ok: true };
+      }
+
+      // 进行中会议命令
       if (cmd === 'end' && writer) {
         stopRecording();
         return finish(folder);
       }
+      if (cmd === 'switchLang' && live) {
+        live.setLanguage(String(opt || 'auto'));
+        return { ok: true };
+      }
+      if (cmd === 'addNote' && live) {
+        const note = live.addNote({
+          text: opt?.text || '',
+          mark: !!opt?.mark,
+          sec: opt?.sec ?? writer?.seconds ?? 0,
+        });
+        return note ? { ok: true, note, notes: live.getNotes() } : { error: '请输入笔记内容' };
+      }
+      if (cmd === 'recordGap' && live) {
+        live.recordGap(opt || {});
+        return { ok: true };
+      }
+      if (cmd === 'liveMinutesRefresh' && live) {
+        try {
+          const data = await live.refreshLiveMinutes(opt?.force !== false);
+          return { ok: true, data };
+        } catch (err) {
+          return { error: err.message || '实时纪要更新失败' };
+        }
+      }
+      if (cmd === 'liveMinutesAuto' && live) {
+        live.setLiveMinutesAuto(!!opt);
+        configStore.save({ live_minutes: !!opt });
+        return { ok: true };
+      }
+      if (cmd === 'assist' && live) {
+        try {
+          const reply = await live.assist(opt || {});
+          return { ok: true, reply };
+        } catch (err) {
+          return { error: err.message || '会中帮手暂时不可用' };
+        }
+      }
+
+      if (cmd === 'saveConfig') {
+        const saved = configStore.save(opt || {});
+        if (!saved.ok) return saved;
+        const hotkeyWarnings = registerHotkeys(saved.config);
+        shareHidden = !!saved.config.hide_from_share;
+        win.setContentProtection(shareHidden);
+        scheduleUpdateChecks();
+        return { ok: true, config: saved.config, warnings: hotkeyWarnings };
+      }
+
+      // 会议库只读 & 待办（录音中也可以查）
+      if (cmd === 'meetingShow') {
+        const found = locateMeetingDir(typeof opt === 'string' ? opt : opt?.id);
+        if (!found) return { error: '未找到会议' };
+        return { ok: true, meeting: library.showMeeting(found.dir) };
+      }
+      if (cmd === 'meetingSearch') {
+        return { ok: true, results: library.searchMeetings(root, list, opt?.query || opt) };
+      }
+      if (cmd === 'todosList') {
+        return {
+          ok: true,
+          todos: todosMod.allTodos(root, list, {
+            days: Number(opt?.days) || 0,
+            includeDone: !!opt?.includeDone,
+          }),
+        };
+      }
+      if (cmd === 'todosToggle') {
+        const found = locateMeetingDir(opt?.meetingId || opt?.id);
+        if (!found) return { error: '未找到会议' };
+        const cfg = getEffectiveConfig();
+        const updated = todosMod.markTodos(found.dir, [opt.key], !!opt.done, () =>
+          library.rewriteMeetingFiles(found.dir, cfg),
+        );
+        return { ok: true, todos: updated };
+      }
+      if (cmd === 'storageList') {
+        return { ok: true, ...library.listStorage(root, list) };
+      }
+      if (cmd === 'pushStatus') {
+        return { ok: true, targets: pushMod.readyTargets(keysStore) };
+      }
+
       if (writer || busy) return { error: '会议进行中' };
-      if (cmd === 'open' || cmd === 'retry') {
-        const item = list().find((x) => x.id === opt);
-        if (!item && opt !== 'root') return { error: '未找到记录' };
+
+      // 会议库编辑、AI 分析、重译/重识别、推送、导入、清理
+      if (cmd === 'meetingRename') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        return {
+          ok: true,
+          meeting: library.renameMeeting(found.dir, opt, getEffectiveConfig()),
+        };
+      }
+      if (cmd === 'meetingCorrect') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        return {
+          ok: true,
+          ...library.correctWords(found.dir, opt, getEffectiveConfig(), configStore),
+        };
+      }
+      if (cmd === 'meetingClipboardPrompt') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        const text = library.clipboardPrompt(found.dir, getEffectiveConfig(), opt?.template || '');
+        clipboard.writeText(text);
+        return { ok: true };
+      }
+      if (cmd === 'meetingClip') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        return { ok: true, ...library.exportAudioClip(found.dir, opt) };
+      }
+      if (cmd === 'meetingAsk') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          const answer = await library.askMeeting(
+            found.dir,
+            opt.question,
+            keysStore,
+            getEffectiveConfig(),
+          );
+          return { ok: true, answer };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingAskAll') {
+        busy = true;
+        try {
+          return {
+            ok: true,
+            ...(await library.askAllMeetings(
+              root,
+              list,
+              opt.question,
+              keysStore,
+              getEffectiveConfig(),
+              { days: Number(opt.days) || 0 },
+            )),
+          };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingDigest') {
+        busy = true;
+        try {
+          return {
+            ok: true,
+            ...(await library.digestMeetings(root, list, keysStore, getEffectiveConfig(), {
+              days: Number(opt.days) || 7,
+            })),
+          };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingPrepare') {
+        busy = true;
+        try {
+          return {
+            ok: true,
+            ...(await library.prepareBrief(
+              root,
+              list,
+              opt.about,
+              keysStore,
+              getEffectiveConfig(),
+              { days: Number(opt.days) || 0 },
+            )),
+          };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingResummarize') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          return {
+            ok: true,
+            ...(await library.resummarize(found.dir, keysStore, getEffectiveConfig(), opt)),
+          };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingRetranslate') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          const meeting = await library.retranslate(
+            found.dir,
+            opt.target,
+            keysStore,
+            getEffectiveConfig(),
+            (p) => emit('progress', p),
+          );
+          return { ok: true, meeting };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingRetranscribe') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          const meeting = await library.retranscribe(
+            found.dir,
+            { language: opt.language || '' },
+            keysStore,
+            getEffectiveConfig(),
+            (p) => emit('progress', p),
+          );
+          return { ok: true, meeting };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingChapters') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          const chapters = await library.generateChapters(found.dir, keysStore, getEffectiveConfig());
+          return { ok: true, chapters, meeting: library.showMeeting(found.dir) };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingGuessSpeakers') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          const guesses = await library.guessSpeakers(found.dir, keysStore, getEffectiveConfig());
+          return { ok: true, guesses };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingSuggestTerms') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          const existing = reviewData.profiles(profilesFile).map((p) => p.terms || '');
+          const terms = await library.suggestTerms(
+            found.dir,
+            keysStore,
+            getEffectiveConfig(),
+            existing,
+          );
+          return { ok: true, terms };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'meetingDraft') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          const draft = await library.draftFollowUp(found.dir, keysStore, getEffectiveConfig(), opt);
+          return { ok: true, draft };
+        } finally {
+          busy = false;
+        }
+      }
+
+      // 群机器人推送配置与发送
+      if (cmd === 'pushSave') {
+        const target = String(opt?.target || '');
+        const url = pushMod.validateAddress(target, opt?.url);
+        const r1 = keysStore.setKey(pushMod.serviceName(target, false), url);
+        if (r1.error) return r1;
+        if (opt?.secret) {
+          const r2 = keysStore.setKey(pushMod.serviceName(target, true), String(opt.secret).trim());
+          if (r2.error) return r2;
+        }
+        return { ok: true, targets: pushMod.readyTargets(keysStore) };
+      }
+      if (cmd === 'pushDelete') {
+        const target = String(opt?.target || '');
+        keysStore.deleteKey(pushMod.serviceName(target, false));
+        keysStore.deleteKey(pushMod.serviceName(target, true));
+        return { ok: true, targets: pushMod.readyTargets(keysStore) };
+      }
+      if (cmd === 'pushSend') {
+        const found = locateMeetingDir(opt?.id);
+        if (!found) return { error: '未找到会议' };
+        busy = true;
+        try {
+          const sent = await pushMod.sendToTarget(
+            library.showMeeting(found.dir),
+            String(opt?.target || ''),
+            keysStore,
+          );
+          return { ok: true, sent };
+        } finally {
+          busy = false;
+        }
+      }
+
+      // 导入已有录音 / 视频、选择笔记同步目录、清理旧录音
+      if (cmd === 'pickNotesDir') {
+        const res = await dialog.showOpenDialog(win, {
+          properties: ['openDirectory', 'createDirectory'],
+        });
+        if (res.canceled || !res.filePaths?.length) return { canceled: true };
+        const dir = res.filePaths[0];
+        configStore.save({ notes_dir: dir });
+        return { ok: true, notes_dir: dir };
+      }
+      if (cmd === 'importDialog') {
+        const res = await dialog.showOpenDialog(win, {
+          properties: ['openFile', 'multiSelections'],
+          filters: [
+            {
+              name: 'Audio / Video',
+              extensions: ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'mp4', 'mov', 'mkv', 'webm'],
+            },
+          ],
+        });
+        if (res.canceled || !res.filePaths?.length) return { canceled: true };
+        busy = true;
+        const cfg = getEffectiveConfig();
+        const results = [];
+        try {
+          for (let i = 0; i < res.filePaths.length; i++) {
+            const fp = res.filePaths[i];
+            const prefix = res.filePaths.length > 1 ? `第 ${i + 1}/${res.filePaths.length} 个：` : '';
+            try {
+              const out = await library.importMediaFile(
+                root,
+                fp,
+                { language: opt?.language || '' },
+                keysStore,
+                cfg,
+                (p) => emit('progress', prefix + p),
+              );
+              results.push({ ok: true, id: out.id, name: out.meeting.name });
+            } catch (err) {
+              results.push({ ok: false, file: path.basename(fp), error: err.message });
+            }
+          }
+          return { ok: true, results };
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'storageDrop') {
+        const res = await library.dropAudio(root, list, {
+          ids: opt?.ids || [],
+          days: Number(opt?.days) || 0,
+          trashFn: (p) => shell.trashItem(p),
+        });
+        return { ok: true, ...res };
+      }
+
+      if (cmd === 'open' || cmd === 'retry' || cmd === 'export') {
+        const id = typeof opt === 'string' ? opt : opt?.id;
+        const item = list().find((x) => x.id === id);
+        if (!item && id !== 'root') return { error: '未找到记录' };
         const dir = item ? path.join(root, item.id) : root;
         if (cmd === 'open') {
           const err = await shell.openPath(dir);
           return err ? { error: '打开文件夹失败' } : {};
         }
+        if (cmd === 'export') {
+          if (!item || !item.done) return { error: '会议尚未整理完成' };
+          const res = engine.exportMeeting(dir, opt.format || 'md', opt.mode || 'both', getEffectiveConfig());
+          return { ok: true, ...res };
+        }
         if (item && !item.done) return finish(dir);
         return { error: '无法重新整理' };
       }
+
       if (cmd === 'demo' || cmd === 'review') {
         reviewWindow(cmd === 'demo');
         return { ok: true };
       }
-      if (cmd === 'profiles')
+
+      if (cmd === 'profiles') {
         return { profiles: reviewData.profiles(profilesFile, opt.name ? opt : null) };
+      }
+
+      if (cmd === 'setProviderKey') {
+        if (!opt?.service || !opt?.secret) return { error: '请填写有效的 API 密钥' };
+        return keysStore.setKey(String(opt.service), String(opt.secret).trim());
+      }
+      if (cmd === 'deleteProviderKey') {
+        if (!opt?.service) return { error: '服务名无效' };
+        return keysStore.deleteKey(String(opt.service));
+      }
+      if (cmd === 'testSpeech') {
+        busy = true;
+        try {
+          const cfg = { ...getEffectiveConfig(), ...(opt?.config || {}) };
+          const endpoint = getSpeechEndpoint(cfg, 'final');
+          const key = opt?.key ? String(opt.key).trim() : keysStore.getKey(endpoint?.keyService, endpoint?.env);
+          return await testSpeechProvider(cfg, key);
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'testChat') {
+        busy = true;
+        try {
+          const cfg = { ...getEffectiveConfig(), ...(opt?.config || {}) };
+          const endpoint = getChatEndpoint(cfg, 'live');
+          const key = opt?.key ? String(opt.key).trim() : keysStore.getKey(endpoint?.keyService, endpoint?.env);
+          return await testChatProvider(cfg, key);
+        } finally {
+          busy = false;
+        }
+      }
+      if (cmd === 'listModels') {
+        const cfg = { ...getEffectiveConfig(), ...(opt?.config || {}) };
+        const endpoint = getChatEndpoint(cfg, 'live');
+        const key = opt?.key ? String(opt.key).trim() : keysStore.getKey(endpoint?.keyService, endpoint?.env);
+        try {
+          const models = await listModels(endpoint, key);
+          return { ok: true, models };
+        } catch (err) {
+          return { error: err.message || '获取模型列表失败' };
+        }
+      }
+
       if (cmd === 'saveKeys') {
         if (opt.paste === true) {
           const x = clipboard.readText().trim();
@@ -221,18 +852,45 @@ function bind() {
         }
         busy = true;
         try {
-          return await keysStore.connect(opt, engine.checkKeys);
+          const res = await keysStore.connect(opt, engine.checkKeys);
+          if (res.ok) {
+            configStore.save({
+              live_asr: 'xai',
+              final_asr: 'xai',
+              chat_provider: opt.provider === 'xai' ? 'xai' : 'deepseek',
+            });
+          }
+          return res;
         } finally {
           busy = false;
         }
       }
+
       if (cmd === 'forget') return keysStore.forget();
+
       if (cmd === 'begin') {
-        const keys = keysStore.read();
+        const cfg = getEffectiveConfig();
+        if (!isServiceReady(cfg, keysStore)) {
+          return { error: '请先在设置中配置语音识别与翻译服务的密钥和模型' };
+        }
+        const validLangs = new Set(['auto', ...catalog.languages.map((l) => l.code)]);
+        const validTargets = new Set([
+          'zh-Hans',
+          'zh-Hant',
+          ...catalog.languages.map((l) => l.code).filter((c) => c !== 'zh'),
+        ]);
+        const lang = validLangs.has(opt.lang) ? opt.lang : cfg.language;
+        const targetLang = validTargets.has(opt.target_language)
+          ? opt.target_language
+          : cfg.target_language;
+        const mode = opt.mode === 'in_person' ? 'in_person' : 'online';
         const meta = {
           name: String(opt.name || '未命名会议').slice(0, 100),
-          lang: ['auto', 'pt', 'en', 'es', 'zh'].includes(opt.lang) ? opt.lang : 'auto',
-          terms: String(opt.terms || '')
+          lang,
+          target_language: targetLang,
+          summary_template: cfg.summary_template || 'general',
+          mode,
+          terms: String(opt.terms || cfg.vocabulary || '')
             .split(/[,，;；\n]/)
             .map((x) => x.trim().slice(0, 50))
             .filter(Boolean)
@@ -240,24 +898,25 @@ function bind() {
           start: new Date().toISOString(),
           mic: !!opt.mic,
         };
-        const t = new Date(),
-          local = new Date(t.getTime() - t.getTimezoneOffset() * 60000)
-            .toISOString()
-            .slice(0, 19)
-            .replace(/[-:]/g, '')
-            .replace('T', '-');
+        const t = new Date();
+        const local = new Date(t.getTime() - t.getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 19)
+          .replace(/[-:]/g, '')
+          .replace('T', '-');
         folder = path.join(root, local + '-' + crypto.randomBytes(4).toString('hex'));
         writer = engine.recorder(folder, meta);
-        live = engine.live(keys, meta, emit);
+        live = engine.live(keysStore, meta, emit, undefined, null, { config: cfg, folder });
         blocker = powerSaveBlocker.start('prevent-app-suspension');
-        fit('normal');
-        return { ok: true };
+        fit(cfg.compact ? 'compact' : 'normal');
+        return { ok: true, config: cfg };
       }
-    } catch {
+    } catch (err) {
       if (cmd === 'begin') stopRecording();
-      return { error: '无法完成操作，请检查录音目录和密钥' };
+      return { error: err?.message || '无法完成操作，请检查录音目录和密钥' };
     }
   });
+
   ipcMain.on('pcm', (e, data) => {
     if (!trusted(e) || !writer || !(data instanceof ArrayBuffer) || data.byteLength > 64000) return;
     try {
@@ -273,8 +932,10 @@ function bind() {
     }
   });
 }
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
   app.on('second-instance', () => {
     win?.restore();
     win?.focus();
@@ -282,9 +943,11 @@ else {
   app.whenReady().then(() => {
     fs.mkdirSync(root, { recursive: true });
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    const initialCfg = getEffectiveConfig();
+    shareHidden = !!initialCfg.hide_from_share;
     win = new BrowserWindow({
-      width: 620,
-      height: 680,
+      width: 740,
+      height: 740,
       frame: false,
       transparent: true,
       resizable: false,
@@ -299,6 +962,7 @@ else {
         devTools: false,
       },
     });
+    win.setContentProtection(shareHidden);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e) => e.preventDefault());
     session.defaultSession.setPermissionRequestHandler((wc, p, cb) =>
@@ -329,9 +993,17 @@ else {
       if (!busy) win.destroy();
     });
     bind();
+    registerHotkeys(initialCfg);
+    scheduleUpdateChecks();
     fit('home');
     win.once('ready-to-show', () => win.show());
     win.loadFile(entry);
+  });
+  app.on('will-quit', () => {
+    clearInterval(updateTimer);
+    try {
+      globalShortcut.unregisterAll();
+    } catch {}
   });
   app.on('window-all-closed', () => {
     if (!busy) app.quit();
