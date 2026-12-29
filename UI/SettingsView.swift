@@ -997,15 +997,15 @@ private struct CaptionsPane: View {
                 Toggle(L("标出数字、金额和日期"), isOn: $prefs.highlight)
                 Toggle(isOn: $prefs.hideFromShare) {
                     Text(L("屏幕共享时隐藏窗口"))
-                    Text(L("共享屏幕或录屏时自动隐藏 Hearlate 窗口，防止对方看到字幕和纪要。"))
+                    Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(L("新版 macOS 可能会让此功能失效"))").foregroundStyle(Theme.caution)
                 }
                 Toggle(isOn: $prefs.captionCalibration) {
                     Text(L("字幕二次自动校准"))
-                    Text(L("结合上下文在后台自动修正刚定稿的字幕原文与译文，不拖慢首次出字速度。"))
+                    Text(L("结合上下文在后台修正刚定稿的字幕原文与译文，不拖慢首次出字。数字和日期有变动的修改不采用。开会时会一直多调用翻译服务，可能增加费用。"))
                 }
                 Toggle(isOn: $prefs.aiTermCorrection) {
                     Text(L("AI 专有名词自动纠错"))
-                    Text(L("自动结合词库和上下文纠正识别错误的人名、产品名和术语，并同步到会后记录。"))
+                    Text(L("按词库和上下文纠正认错的人名、产品名和术语，把握大的同步到会后记录。配了翻译服务时会多调用它，可能增加费用。"))
                 }
             }
             .formStyle(.grouped)
@@ -1195,7 +1195,7 @@ private struct GeneralPane: View {
                 }
                 Toggle(isOn: model.flag("live_minutes")) {
                     Text(L("实时滚动会议纪要"))
-                    Text(L("开会时自动滚动更新摘要、议题、结论和待办。需要配置 AI 翻译与纪要服务。"))
+                    Text(L("开会时自动更新摘要、议题、结论和待办，最快每 25 秒一次。每次都会调用翻译服务，可能增加费用。"))
                 }
                 Toggle(isOn: model.flag("auto_title")) {
                     Text(L("自动起名"))

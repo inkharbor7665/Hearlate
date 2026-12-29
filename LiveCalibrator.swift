@@ -1,8 +1,8 @@
 // 字幕二次自动校准与 AI 专有名词自动纠错。
-// 第一层（FuzzyGlossary）：开会时零延迟按本场词库自动修正大小写、拆词与单字母拼写偏差（离线/免费路线也可用）。
+// 第一层（FuzzyGlossary）：开会时按本场词库修正大小写、拆词与单字母拼写偏差，不联网（免费路线也可用）。普通单词一律不动。
 // 第二层（LiveCalibrator）：后台结合前后文对刚定稿的 2-4 句字幕做二次校准，同时识别音近专有名词错误并沉淀到本场纠错表。
 
-import Foundation
+import AppKit
 
 struct TermFix: Equatable, Hashable, Identifiable {
     let wrong: String
@@ -10,8 +10,35 @@ struct TermFix: Equatable, Hashable, Identifiable {
     var id: String { "\(wrong.lowercased())->\(right)" }
 }
 
-// MARK: - 零延迟词库模糊匹配
+// MARK: - 哪些词不能动
 
+/// 系统拼写检查认得的就是普通单词。认错的专有名词多半查不到，「invoices」「convey」这样的词查得到。
+@MainActor
+enum CommonWords {
+    private static var known: [String: Bool] = [:]
+    private static let languages: [String] = {
+        let all = NSSpellChecker.shared.availableLanguages
+        return ["en", "es", "pt"].compactMap { code in all.first { $0 == code } ?? all.first { $0.hasPrefix(code + "_") } }
+    }()
+
+    /// 查不了时当成普通单词，宁可不改。
+    static func contains(_ word: String) -> Bool {
+        let key = word.lowercased()
+        if let hit = known[key] { return hit }
+        let hit = languages.isEmpty || languages.contains { language in
+            [key, key.capitalized].contains {
+                NSSpellChecker.shared.checkSpelling(of: $0, startingAt: 0, language: language, wrap: false,
+                                                    inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+            }
+        }
+        known[key] = hit
+        return hit
+    }
+}
+
+// MARK: - 按本场词库纠错
+
+@MainActor
 struct FuzzyGlossary {
     private struct Variant {
         let regex: NSRegularExpression
@@ -26,9 +53,11 @@ struct FuzzyGlossary {
     private let variants: [Variant]
     private let fuzzyWords: [WordEntry]
     private let exactSet: Set<String>
+    private let isCommon: @MainActor (String) -> Bool
     private static let tokenRegex = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9_-]{4,}(?![A-Za-z0-9])")
 
-    init(_ terms: [String]) {
+    init(_ terms: [String], isCommon: @escaping @MainActor (String) -> Bool = { CommonWords.contains($0) }) {
+        self.isCommon = isCommon
         var seen = Set<String>()
         let unique = terms.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
@@ -37,7 +66,8 @@ struct FuzzyGlossary {
 
         var built: [Variant] = []
         var words: [WordEntry] = []
-        for term in unique {
+        // 词库里全小写的是普通词，只给识别和翻译做参考，不拿来改字幕
+        for term in unique where term.contains(where: { $0.isUppercase || !$0.isASCII }) {
             let ascii = term.allSatisfy(\.isASCII)
             let left = term.first.map { $0.isASCII && ($0.isLetter || $0.isNumber) } == true ? "(?<![A-Za-z0-9])" : ""
             let right = term.last.map { $0.isASCII && ($0.isLetter || $0.isNumber) } == true ? "(?![A-Za-z0-9])" : ""
@@ -59,7 +89,7 @@ struct FuzzyGlossary {
                     built.append(Variant(regex: re, canonical: term))
                 }
             }
-            if ascii, tokens.count == 1, term.count >= 6, term.allSatisfy({ $0.isLetter || $0.isNumber }) {
+            if ascii, tokens.count == 1, term.count >= 6, term.allSatisfy(\.isLetter) {   // 带数字的可能是型号，差一位就是另一件货
                 words.append(WordEntry(canonical: term, lower: term.lowercased()))
             }
         }
@@ -87,6 +117,8 @@ struct FuzzyGlossary {
             for m in matches.reversed() {
                 let matched = out.substring(with: m.range)
                 guard matched != variant.canonical else { continue }
+                // 只差大小写、本身又是普通单词的不改：词库里有 Apple，「an apple」也不能动
+                if matched.lowercased() == variant.canonical.lowercased(), Self.words(matched).allSatisfy(isCommon) { continue }
                 out.replaceCharacters(in: m.range, with: variant.canonical)
                 record(matched, variant.canonical)
                 changed = true
@@ -101,13 +133,14 @@ struct FuzzyGlossary {
             for m in matches.reversed() {
                 let token = out.substring(with: m.range)
                 let lower = token.lowercased()
-                guard !exactSet.contains(lower), token.count >= 6 else { continue }
-                // 仅在编辑距离 = 1 且首字母一致时修正，避免误改普通英文词
+                guard !exactSet.contains(lower), token.count >= 6, token.allSatisfy(\.isLetter) else { continue }
+                // 只差一个字母、首字母一致，并且不是单复数变化、也不是普通单词，才改
                 if let hit = fuzzyWords.first(where: {
                     abs($0.lower.count - lower.count) <= 1
                         && $0.lower.first == lower.first
+                        && lower != $0.lower + "s" && $0.lower != lower + "s"
                         && Self.editDistance(lower, $0.lower, limit: 1) == 1
-                }) {
+                }), !isCommon(token) {
                     out.replaceCharacters(in: m.range, with: hit.canonical)
                     record(token, hit.canonical)
                     changed = true
@@ -116,6 +149,20 @@ struct FuzzyGlossary {
             if changed { current = out as String }
         }
         return (current, fixes)
+    }
+
+    /// 这处改法能不能套用到本场后面的字幕和会后记录。改错一句还能看出来，扩散到全场就把记录改坏了。
+    func canSpread(_ fix: TermFix) -> Bool {
+        guard NumberGuard.same(fix.wrong, fix.right) else { return false }
+        let listed = exactSet.contains(fix.right.lowercased())
+        guard fix.wrong.allSatisfy(\.isASCII) else { return listed || fix.wrong.count >= 3 }
+        let words = Self.words(fix.wrong)
+        guard !words.isEmpty, !words.allSatisfy(isCommon) else { return words.count > 1 && listed }
+        return true
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
     }
 
     private static func splitCamel(_ text: String) -> [String] {
@@ -154,6 +201,55 @@ struct FuzzyGlossary {
             prev = curr
         }
         return prev[t.count]
+    }
+}
+
+// MARK: - 数字不能变
+
+/// 校准前后，数字、金额、百分比和日期必须一样。认不准时当成变了，保留原来的字幕。
+enum NumberGuard {
+    private static let months = "january|february|april|june|july|august|september|october|november|december"
+        + "|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre"
+        + "|janeiro|fevereiro|março|maio|junho|julho|setembro|outubro|novembro|dezembro"
+    private static let days = "monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|yesterday"
+        + "|lunes|martes|miércoles|jueves|viernes|sábado|domingo|mañana|ayer|segunda-feira|terça-feira|quarta-feira|quinta-feira|sexta-feira|amanhã|ontem"
+    private static let words = "zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+        + "|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|quarter|dozen|double|percent"
+        + "|first|second|third|fourth|fifth"
+        + "|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|mil|millón|millones|mitad"
+        + "|dois|duas|três|quatro|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta|quarenta|cinquenta|sessenta|oitenta|cem|cento|milhão|milhões|bilhão|bilhões|metade"
+    private static let units = "usd|eur|gbp|cny|rmb|jpy|brl|mxn|dollars?|euros?|pounds?|yuan|yen|reais|pesos?|dólares|kg|kilos?|tons?|tonnes?|am|pm"
+    // 单个汉字数字只在带单位时算数，「一起」「一下」不算
+    private static let han = "零〇一二两三四五六七八九十百千万亿半"
+    private static let counters = "月日号点折成倍年天周块元美欧台件吨箱"
+    private static let beforeOrdinal = "周|星期|礼拜|第"
+    private static let ordinals = "一二三四五六日天"
+    private static let hanWords = "美元|欧元|英镑|日元|人民币|今天|明天|后天|昨天"
+    private static let pattern = try! NSRegularExpression(pattern:
+        "[0-9]+(?:[.,:/][0-9]+)*"
+        + "|(?<![0-9])[-−](?=[0-9])"
+        + "|[%％$€£¥￥]"
+        + "|[\(han)]*[\(han)]{2,}|[\(han)](?=[\(counters)])|(?<=\(beforeOrdinal))[\(ordinals)]"
+        + "|(?<=[0-9])\\s*[kKmMbB](?![A-Za-z])|(?<=[0-9])\\s*(?:am|pm)(?![a-z])"
+        + "|\(hanWords)"
+        + "|(?<!\\p{L})(?:\(months)|\(days)|\(words)|\(units))(?!\\p{L})"
+        + "|(?<!\\p{L})(?:may|march|mar[çc]o)(?=\\s+(?:the\\s+)?[0-9])|(?<=[0-9]\\s|[0-9](?:st|nd|rd|th)\\s)(?:may|march)(?!\\p{L})",
+        options: .caseInsensitive)
+    private static let grouped = try! NSRegularExpression(pattern: "^[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]+)?$")
+
+    static func same(_ a: String, _ b: String) -> Bool { figures(a) == figures(b) }
+
+    /// 先后也要一样：「先付 30%，后付 70%」对调就是另一回事。
+    static func figures(_ text: String) -> [String] {
+        let whole = text as NSString
+        return pattern.matches(in: text, range: NSRange(location: 0, length: whole.length)).map { match in
+            var found = whole.substring(with: match.range).lowercased().trimmingCharacters(in: .whitespaces)
+            // 「48500」和「48,500」是同一个数，「48.500」不算：有的语言里它是四万八千五
+            if grouped.firstMatch(in: found, range: NSRange(location: 0, length: (found as NSString).length)) != nil {
+                found = found.replacingOccurrences(of: ",", with: "")
+            }
+            return ["％": "%", "￥": "¥", "−": "-"][found] ?? found
+        }
     }
 }
 
@@ -318,19 +414,20 @@ final class LiveCalibrator: NSObject, LiveCalibrating, URLSessionTaskDelegate {
     static func parse(_ content: String, inputs: [CalibrationInput], translated: Bool,
                       show: (String) -> String = { $0 }) -> [CalibrationItem] {
         var text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let start = text.range(of: "<think>"), let end = text.range(of: "</think>") {
+        if let start = text.range(of: "<think>") {
+            guard let end = text.range(of: "</think>", range: start.upperBound..<text.endIndex) else { return [] }
             text.removeSubrange(start.lowerBound..<end.upperBound)
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         if text.hasPrefix("```") {
             let lines = text.components(separatedBy: .newlines)
             if lines.count >= 2 {
-                let inner = lines.dropFirst().drop(while: { _ in false })
+                let inner = lines.dropFirst()
                 let trimmed = inner.last?.trimmingCharacters(in: .whitespaces).hasPrefix("```") == true ? Array(inner.dropLast()) : Array(inner)
                 text = trimmed.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
-        if let firstBrace = text.firstIndex(of: "{"), let lastBrace = text.lastIndex(of: "}") {
+        if let firstBrace = text.firstIndex(of: "{"), let lastBrace = text.lastIndex(of: "}"), firstBrace < lastBrace {
             text = String(text[firstBrace...lastBrace])
         }
         guard let data = text.data(using: .utf8),
@@ -350,6 +447,11 @@ final class LiveCalibrator: NSObject, LiveCalibrating, URLSessionTaskDelegate {
             } else {
                 zh = nil
             }
+            // 原文或译文的数字对不上，这一句整条不用：只换一半会让原文和译文说的不是一回事
+            guard NumberGuard.same(orig.source, source), NumberGuard.same(orig.zh, zh ?? orig.zh) else {
+                log("live calibrate dropped a line: figures changed")
+                continue
+            }
             let haystack = (orig.source + "\n" + orig.zh).lowercased()
             var fixes: [TermFix] = []
             var seen = Set<String>()
@@ -359,7 +461,7 @@ final class LiveCalibrator: NSObject, LiveCalibrating, URLSessionTaskDelegate {
                 guard !wrong.isEmpty, !right.isEmpty, wrong != right,
                       wrong.count <= 60, right.count <= 60,
                       wrong.count >= (wrong.allSatisfy(\.isASCII) ? 3 : 2),
-                      haystack.contains(wrong.lowercased()),
+                      haystack.contains(wrong.lowercased()), NumberGuard.same(wrong, right),
                       seen.insert(wrong.lowercased()).inserted else { continue }
                 fixes.append(TermFix(wrong: wrong, right: right))
             }

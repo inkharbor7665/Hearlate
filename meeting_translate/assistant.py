@@ -336,7 +336,9 @@ def _clean_live_minutes(reply, lines, processed_count, notes_count):
             for p in (item.get("points") or [])
             if isinstance(p, str) and p.strip()
         ][:4]
-        topics.append({"title": title, "time": stamp, "start": start, "status": status, "points": points})
+        topics.append(
+            {"title": title, "time": stamp, "start": start, "status": status, "points": points}
+        )
     decisions, seen_dec = [], set()
     for item in reply.get("decisions") or []:
         if not isinstance(item, dict):
@@ -428,11 +430,12 @@ def live_minutes(directory, force=False):
             "decisions": prev.get("decisions", []),
             "todos": prev.get("todos", []),
         }
-        user_parts.append("已有纪要（请在此基础上增量更新）：\n" + json.dumps(compact_prev, ensure_ascii=False))
+        user_parts.append(
+            "已有纪要（请在此基础上增量更新）：\n" + json.dumps(compact_prev, ensure_ascii=False)
+        )
     if jots:
         jot_lines = [
-            f"[{fmt_time(j['at'])}] " + (j["text"] if j["text"] else "★ 重点")
-            for j in jots[-20:]
+            f"[{fmt_time(j['at'])}] " + (j["text"] if j["text"] else "★ 重点") for j in jots[-20:]
         ]
         user_parts.append("用户笔记与重点：\n" + "\n".join(jot_lines))
     user_parts.append("最新发言：\n" + "\n".join(formatted))
@@ -445,7 +448,10 @@ def live_minutes(directory, force=False):
         raw = cloud.chat(
             cfg,
             "live",
-            [{"role": "system", "content": system}, {"role": "user", "content": "\n\n".join(user_parts)}],
+            [
+                {"role": "system", "content": system},
+                {"role": "user", "content": "\n\n".join(user_parts)},
+            ],
             json_mode=True,
             timeout=45,
             retries=1,

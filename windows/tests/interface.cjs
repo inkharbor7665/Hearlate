@@ -29,6 +29,7 @@ const { chromium } = require('playwright-core'),
             return { profiles };
           }
           if (cmd === 'demo') window.demoOpened = true;
+          if (cmd === 'shareHide') return { hidden: opt };
           if (cmd === 'saveKeys') {
             if (opt.paste) return { error: '剪贴板中没有可识别的 xAI 密钥，请手动粘贴。' };
             authorised = opt.x === 'sample' && opt.provider === 'xai' && !opt.d;
@@ -98,6 +99,10 @@ const { chromium } = require('playwright-core'),
         sec: 14,
       });
     });
+    await p.click('#shareHide');
+    assert.equal(await p.textContent('#shareHide'), '已隐藏');
+    await p.click('#shareHide');
+    assert.equal(await p.textContent('#shareHide'), '防共享');
     await p.click('#history');
     assert.equal(await p.locator('#log div').count(), 2);
     await p.click('#end');

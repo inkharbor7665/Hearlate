@@ -103,8 +103,8 @@ def transcribe(cfg, meta, directory, status):
     )
     mine = quality.filter_speakers(mine, theirs, state.echo)
     paras = quality.paragraphs(theirs + mine)
-    merged_fixes = {**fixes.read_session_fixes(directory), **cfg["replacements"]}
-    fix = fixes.compile_table(merged_fixes)
+    learned = fixes.read_session_fixes(directory) if cfg["ai_term_correction"] else {}
+    fix = fixes.compile_table({**learned, **cfg["replacements"]})  # 用户自己填的优先
     for p in paras:
         p["text"] = fix(p["text"])
     # 导入的文件和纯线下的会议只有一路声音，不分你我

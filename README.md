@@ -7,7 +7,7 @@
 
 Hearlate 给要把外语会议听成中文的人用：电脑里播放的发言实时翻成中文字幕，会后生成带时间的双语全文、纪要和回听页面。界面和译文默认中文，也支持英语、西班牙语和葡萄牙语。macOS 版常驻菜单栏，在主窗口里看、搜、问；另有一个独立的 [Windows 客户端](windows/)。两端都直接录制系统声音，不会有机器人加入会议。
 
-**下载 1.0.7**　[在线体验示例](https://inkharbor7665.github.io/Hearlate/?lang=zh)　[macOS · Apple 芯片](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-macOS-arm64.dmg)　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe)　[离线示例包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Demo.zip)　[SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt)
+**下载 1.0.8**　[在线体验示例](https://inkharbor7665.github.io/Hearlate/?lang=zh)　[macOS · Apple 芯片](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-macOS-arm64.dmg)　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Windows-x64.exe)　[离线示例包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Demo.zip)　[SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/SHA256SUMS.txt)
 
 > **界面语言：** macOS 版默认显示简体中文界面，译成中文。第一次打开时，主窗口上方可以改成 English、Español 或 Português (BR)，译文语言跟着换。以后在「设置 → 通用」里换，也可以选「跟随系统」。从旧版升级的，原来的语言不变。Windows 客户端只有中文界面。
 
@@ -131,6 +131,8 @@ Zoom、Teams、腾讯会议等在用麦克风时，会问一声要不要录，�
 
 - 用云端识别时，实时识别发送系统音频和词表。会后识别会分别发送两路录音的语音片段及词表。服务可能按量计费。
 - **把识别切到本机仍会使用在线翻译和纪要**，除非翻译也选 Ollama 或 LM Studio。翻译服务可收到发言、上下文和词表。写纪要时还会收到会议名称、时间、转写记录和你记的笔记。设了备用服务商，主服务出错时它也会收到这些。各项功能分别发送什么，见[各家会收到什么](docs/services.md#各家会收到什么)。
+- 配了翻译服务时，**实时纪要、字幕二次校准和专有名词纠错默认打开**。它们在开会时持续把发言、译文和词表发给翻译服务，实时纪要还会发你的笔记和会议名，会增加调用量和费用。可在「设置… → 通用」和「设置… → 字幕」里分别关掉。免费路线不会为它们调用在线服务。
+- 「屏幕共享时隐藏窗口」只是向系统提出请求。较新的 macOS 和一些会议软件不理会，对方仍可能看到。重要会议请只共享单个窗口。
 - 在「设置… → 服务」里打开「遮住号码」，手机号、邮箱、身份证号和银行卡号会先换成代号再发给翻译服务。姓名和地址遮不住，云端识别也会听到原声。
 - 放进「提醒事项」只新增，不改也不删已有的提醒。
 - 从日历填会议名称默认不开。打开后只读日历，参会人的名字会作为词表发给识别服务。
@@ -225,7 +227,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="docs/windows-home.png" width="420" alt="Windows 主界面">
 
-下载并运行 [Windows x64 安装包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/Hearlate-1.0.7-Windows-x64.exe)。它会安装到当前用户目录，无需单独安装 Node.js。安装包没有代码签名，系统可能提示未知发布者。请核对下载来源和 [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.7/SHA256SUMS.txt)。
+下载并运行 [Windows x64 安装包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/Hearlate-1.0.8-Windows-x64.exe)。它会安装到当前用户目录，无需单独安装 Node.js。安装包没有代码签名，系统可能提示未知发布者。请核对下载来源和 [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.8/SHA256SUMS.txt)。
 
 从源码运行需要 Node.js 22 和 npm。打开 PowerShell，在项目根目录运行下列命令。
 

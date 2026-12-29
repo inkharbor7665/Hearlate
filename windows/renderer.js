@@ -114,8 +114,7 @@ $('compact').onclick = () => setMode('compact');
 $('history').onclick = () => setMode('history');
 $('hideOverlay').onclick = () => api.cmd('min');
 $('shareHide').onclick = async () => {
-  shareHidden = !shareHidden;
-  await api.cmd('shareHide', shareHidden);
+  shareHidden = (await api.cmd('shareHide', !shareHidden)).hidden;
   $('shareHide').textContent = shareHidden ? '已隐藏' : '防共享';
 };
 $('min').onclick = () => api.cmd('min');

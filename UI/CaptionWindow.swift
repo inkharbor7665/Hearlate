@@ -53,7 +53,7 @@ struct CaptionView: View {
                 Text("Hearlate")
             }
             if prefs.hideFromShare {
-                Image(systemName: "lock.desktopcomputer")
+                Image(systemName: "rectangle.on.rectangle.slash")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.mint)
             }
@@ -176,7 +176,7 @@ struct CaptionToolbar: View {
                 if live.assisted, let minutes = actions.minutes { button("list.bullet.rectangle.portrait", L("实时纪要"), run: minutes) }
                 if live.assisted, let recap = actions.recap { button("questionmark.bubble", L("刚才说了什么"), run: recap) }
             }
-            button("lock.desktopcomputer", prefs.hideFromShare ? L("已对屏幕共享隐藏，点击恢复可见") : L("屏幕共享时隐藏窗口"), on: prefs.hideFromShare, run: actions.toggleShareHide)
+            button("rectangle.on.rectangle.slash", prefs.hideFromShare ? L("屏幕共享时隐藏已打开，点击关闭") : L("屏幕共享时隐藏窗口"), on: prefs.hideFromShare, run: actions.toggleShareHide)
             button("eye.slash.fill", L("一键隐藏字幕窗，录音不受影响"), run: actions.hide)
             if live.recording {
                 Button(action: actions.stop) {

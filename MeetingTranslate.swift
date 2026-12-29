@@ -1073,12 +1073,8 @@ final class Controller: NSObject, NSApplicationDelegate {
                 }
                 guard self.sessionID == id, self.recording, i < self.finals.count else { return }
                 self.finals[i] = line
-                if updated {
-                    self.writeLive(line, zh: line.zh ?? "", calibrated: true)
-                    changed = true
-                } else {
-                    changed = true
-                }
+                if updated { self.writeLive(line, zh: line.zh ?? "", calibrated: true) }
+                changed = true
             }
             if changed {
                 self.live.lines = self.finals
@@ -1095,7 +1091,7 @@ final class Controller: NSObject, NSApplicationDelegate {
             let key = fix.wrong.trimmingCharacters(in: .whitespacesAndNewlines)
             let val = fix.right.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !key.isEmpty, !val.isEmpty, key != val else { continue }
-            if sessionFixes[key] == nil {
+            if sessionFixes[key] == nil, fuzzyGlossary.canSpread(TermFix(wrong: key, right: val)) {
                 sessionFixes[key] = val
                 added = true
             }
