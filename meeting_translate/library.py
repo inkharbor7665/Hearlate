@@ -88,16 +88,19 @@ def models(kind, provider, base_url=""):
         raise explain(exc, endpoint.name) from exc
 
 
-def check_standard(key):
+def check_standard(key, provider="xai"):
     """Only synthetic inputs, official presets and the supplied candidate. Never use fallback."""
+    if provider not in providers.standard_providers():
+        raise UserError(t("没有这个服务商"))
     if not key or len(key) > 2048 or not all(33 <= ord(c) <= 126 for c in key):
         raise UserError(t("请先粘贴密钥"))
-    cfg = {"final_asr": "xai", "chat_provider": "xai"}
+    cfg = {"live_asr": provider, "final_asr": provider, "chat_provider": provider}
+    name = i18n.provider_name(providers.CHAT[provider]["name"])
     target = providers.target_english(config.load_config())
     source = "Nos vemos el viernes." if target == "English" else "See you on Friday."
     stage = t("语音识别")
     try:
-        speech.transcribe(cfg, np.zeros(SR, dtype=np.float32), "en", timeout=12, key=key)
+        speech.transcribe(cfg, np.zeros(SR, dtype=np.float32), "en", timeout=15, key=key)
         for role, prompt in (
             ("live", f"Translate into {target}. Return only the translation: {source}"),
             ("summary", "Summarize in one sentence: We agreed to meet on Friday."),
@@ -116,7 +119,7 @@ def check_standard(key):
             if role == "live":
                 sample = f"{source} → {reply[:120]}"
     except Exception as exc:
-        raise explain(exc, f"xAI Grok · {stage}") from exc
+        raise explain(exc, f"{name} · {stage}") from exc
     return {"ok": True, "sample": sample}
 
 

@@ -235,7 +235,7 @@ struct StartForm: View {
                     microphone
                     if model.offerStandard {
                         if model.canRecognize { recognition }
-                        StatusRow(mark: .attention, title: model.canRecognize ? L("翻译和纪要") : L("语音识别") + " · " + L("翻译和纪要"), detail: L("只需一把 xAI Grok 密钥")) {
+                        StatusRow(mark: .attention, title: model.canRecognize ? L("翻译和纪要") : L("语音识别") + " · " + L("翻译和纪要"), detail: L("只需一把密钥，推荐 xAI Grok 或 OpenAI")) {
                             Button(L("快速连接"), action: settings)
                         }
                     } else {

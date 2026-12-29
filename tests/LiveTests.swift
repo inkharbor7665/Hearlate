@@ -372,8 +372,19 @@ private extension SettingsModel {
         precondition(Services.canTranslate(Config.load()))
         Keychain.remove(service:Services.chat(Config.load(), role:.live)!.keyService)
 
+        precondition(Services.standardProviders.map(\.id) == ["xai", "openai", "gemini", "qwen", "groq", "mistral"])
+        precondition(Services.recommendedStandardIDs == ["xai", "openai"])
+        precondition(Services.isRecommendedStandard("xai") && Services.isRecommendedStandard("openai") && !Services.isRecommendedStandard("gemini"))
+        precondition(Services.looksLikeKey("xai-1234567890abcdef", providerID: "xai") == "xai-1234567890abcdef")
+        precondition(Services.looksLikeKey("sk-1234567890abcdef", providerID: "xai") == nil)
+        precondition(Services.looksLikeKey("sk-proj-1234567890ab", providerID: "openai") == "sk-proj-1234567890ab")
+        precondition(Services.looksLikeKey("AIzaSy1234567890abcdef", providerID: "gemini") == "AIzaSy1234567890abcdef")
+        precondition(Services.looksLikeKey("gsk_1234567890abcdef", providerID: "groq") == "gsk_1234567890abcdef")
+        precondition(Services.looksLikeKey("mistralkey1234567890", providerID: "mistral") == "mistralkey1234567890")
+        precondition(Services.looksLikeKey("https://example.com/123456", providerID: "mistral") == nil)
+
         model.chooseChat("xai")
-        precondition(Services.standard(model.config))
+        precondition(Services.standard(model.config) && Services.standardProvider(model.config)?.id == "xai")
         let endpoint = model.speech!
         precondition(endpoint.keyService == model.chat?.keyService)
         var edited = model.config
@@ -395,6 +406,25 @@ private extension SettingsModel {
         precondition(Keychain.read(service: endpoint.keyService) == "candidate")
         precondition(model.typed[endpoint.keyService] == nil && Services.canTranslate(Config.load()))
         model.removeKey(endpoint, kind: "standard")
+
+        // 快速连接切换到 OpenAI 和 Gemini，识别与翻译一起切换并按各自服务商验证
+        model.chooseStandard("openai")
+        precondition(Services.standardProvider(model.config)?.id == "openai" && model.speech?.id == "openai" && model.chat?.id == "openai")
+        let openaiEndpoint = model.speech!
+        model.typed[openaiEndpoint.keyService] = "sk-candidate123456"
+        model.verifyStandard = { ep, key in
+            precondition(ep.id == "openai" && key == "sk-candidate123456")
+            return "openai ok"
+        }
+        model.saveAndCheck(openaiEndpoint, kind: "standard")
+        await model.checking?.value
+        precondition(Keychain.read(service: openaiEndpoint.keyService) == "sk-candidate123456")
+        precondition(model.checks["standardopenai"] == .good("openai ok"))
+        model.removeKey(openaiEndpoint, kind: "standard")
+
+        model.chooseStandard("gemini")
+        precondition(Services.standardProvider(model.config)?.id == "gemini" && model.speech?.id == "gemini" && model.chat?.id == "gemini")
+        model.chooseStandard("xai")
         model.chooseChat("deepseek")
 
         model.newWrong = " 华东昌 "

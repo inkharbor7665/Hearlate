@@ -178,13 +178,70 @@ enum Services {
 
     // MARK: 给界面用的说法
 
-    /// 只在两条识别路径和三种文字任务都使用官方预设时合并密钥。
+    /// 推荐的一条龙服务商（同时支持流式实时识别、翻译和纪要）。
+    static let recommendedStandardIDs = ["xai", "openai"]
+
+    /// 一条龙服务商：同一家同时提供语音识别、翻译和纪要，共用一把密钥且都有官方默认模型。
+    /// 优先展示 xAI Grok、OpenAI、Google Gemini，其余支持一条龙的供应商排在后面。
+    static let standardProviders: [Provider] = {
+        let speechByID = Dictionary(uniqueKeysWithValues: speechProviders.map { ($0.id, $0) })
+        let indexed = chatProviders.enumerated().filter { _, chat in
+            guard let speech = speechByID[chat.id],
+                  !chat.keyOptional, !speech.keyOptional,
+                  !chat.text("base_url").isEmpty, !speech.text("base_url").isEmpty,
+                  !chat.text("key_service").isEmpty, chat.text("key_service") == speech.text("key_service"),
+                  !chat.needsModel("live_model"), !chat.needsModel("final_model"), !chat.needsModel("summary_model"),
+                  !speech.needsModel("model"), !speech.needsModel("live_model")
+            else { return false }
+            return true
+        }
+        let priority = ["xai", "openai", "gemini", "qwen", "groq", "mistral"]
+        return indexed.sorted { a, b in
+            let ia = priority.firstIndex(of: a.element.id) ?? priority.count
+            let ib = priority.firstIndex(of: b.element.id) ?? priority.count
+            return ia != ib ? ia < ib : a.offset < b.offset
+        }.map(\.element)
+    }()
+
+    static func isRecommendedStandard(_ id: String) -> Bool {
+        recommendedStandardIDs.contains(id)
+    }
+
+    /// 如果当前配置属于「快速连接」（一条龙官方预设），返回对应的服务商。
+    static func standardProvider(_ config: Config) -> Provider? {
+        guard config.valid, !FreeRoute.on(config) else { return nil }
+        let id = config.string("chat_provider")
+        guard !id.isEmpty,
+              config.liveASR == id, config.string("final_asr") == id,
+              let provider = standardProviders.first(where: { $0.id == id }),
+              ["chat_base_url", "stt_base_url", "chat_key_service", "keychain_service", "stt_model",
+               "stt_live_model", "live_model", "final_model", "summary_model", "fallback_provider"]
+                  .allSatisfy({ config.string($0).isEmpty })
+        else { return nil }
+        return provider
+    }
+
+    /// 只在两条识别路径和三种文字任务都使用同一家一条龙官方预设时合并密钥。
     static func standard(_ config: Config) -> Bool {
-        config.valid && !FreeRoute.on(config) && config.liveASR == "xai" && config.string("final_asr") == "xai"
-            && config.string("chat_provider") == "xai"
-            && ["chat_base_url", "stt_base_url", "chat_key_service", "keychain_service", "stt_model",
-                "stt_live_model", "live_model", "final_model", "summary_model", "fallback_provider"]
-                .allSatisfy { config.string($0).isEmpty }
+        standardProvider(config) != nil
+    }
+
+    /// 快速连接「粘贴并连接」时识别各家密钥前缀。没有固定前缀的返回 nil，按长度和字符校验。
+    static func keyPrefix(for providerID: String) -> String? {
+        switch providerID {
+        case "xai": "xai-"
+        case "openai", "qwen": "sk-"
+        case "gemini": "AIza"
+        case "groq": "gsk_"
+        default: nil
+        }
+    }
+
+    /// 剪贴板里的文字像不像这家服务商的密钥。
+    static func looksLikeKey(_ text: String, providerID: String) -> String? {
+        guard let key = Keychain.clean(text), key.count >= 16, !key.contains("://") else { return nil }
+        if let prefix = keyPrefix(for: providerID), !key.hasPrefix(prefix) { return nil }
+        return key
     }
 
     /// 只看自己的密钥那条路线；免费路线的翻译见 FreeTranslator。

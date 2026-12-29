@@ -43,6 +43,12 @@ class Case(unittest.TestCase):
 
 
 class TestStandardConnection(Case):
+    def test_standard_providers_list(self):
+        self.assertEqual(
+            providers.standard_providers(),
+            ["xai", "openai", "gemini", "qwen", "groq", "mistral"],
+        )
+
     def test_candidate_only_and_no_fallback(self):
         with (
             patch.object(cloud, "read_key", side_effect=AssertionError("old key")),
@@ -59,6 +65,45 @@ class TestStandardConnection(Case):
         for call in send.call_args_list:
             self.assertTrue(call.args[0].startswith(providers.CHAT["xai"]["base_url"] + "/"))
             self.assertEqual(call.args[1]["Authorization"], "Bearer candidate")
+
+    def test_all_in_one_providers_verified_with_candidate_key(self):
+        speech_replies = {
+            "openai": {"text": ""},
+            "gemini": {"status": "completed", "steps": []},
+            "qwen": chat_reply(""),
+            "groq": {"text": "", "segments": []},
+            "mistral": {"text": "", "segments": []},
+        }
+        for provider, speech_reply in speech_replies.items():
+            with self.subTest(provider):
+                with (
+                    patch.object(cloud, "read_key", side_effect=AssertionError("old key")),
+                    patch.object(
+                        cloud,
+                        "fetch",
+                        side_effect=[speech_reply, chat_reply("Friday"), chat_reply("meeting")],
+                    ) as send,
+                ):
+                    result = library.check_standard("candidate", provider)
+                    self.assertTrue(result["ok"])
+                    self.assertTrue(result["sample"].endswith("→ Friday"))
+                self.assertEqual(send.call_count, 3)
+                speech_call, live_call, summary_call = send.call_args_list
+                self.assertTrue(
+                    speech_call.args[0].startswith(providers.SPEECH[provider]["base_url"] + "/")
+                )
+                if provider == "gemini":
+                    self.assertEqual(speech_call.args[1]["x-goog-api-key"], "candidate")
+                else:
+                    self.assertEqual(speech_call.args[1]["Authorization"], "Bearer candidate")
+                for call in (live_call, summary_call):
+                    self.assertTrue(call.args[0].startswith(providers.CHAT[provider]["base_url"] + "/"))
+                    self.assertEqual(call.args[1]["Authorization"], "Bearer candidate")
+
+    def test_non_standard_provider_rejected(self):
+        for bad in ("deepseek", "siliconflow", "custom", "nope"):
+            with self.subTest(bad), self.assertRaises(config.UserError):
+                library.check_standard("candidate", bad)
 
     def test_summary_failure_and_malformed_speech(self):
         for replies in (

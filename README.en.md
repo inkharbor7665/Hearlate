@@ -66,7 +66,7 @@ Hearlate separates **speech recognition** (audio to text) from **translation & m
 
 **Free** is selected on supported new installations running macOS 26 or later. Download language packs for Apple speech recognition and translation. You can copy the transcript to an AI for minutes. Optional translators include on-device Hy-MT and Google, which receives your text.
 
-**Your own API key** is the default on earlier macOS versions. Paste and verify one xAI Grok key for recognition, translation and automatic minutes. xAI receives audio and text and charges by usage. You can customize providers. The following table applies to this mode.
+**Your own API key** is the default on earlier macOS versions. In Quick setup, pick an all-in-one provider (**xAI Grok** or **OpenAI** recommended, or **Google Gemini**, **Alibaba Cloud Model Studio (Qwen)**, **Groq**, or **Mistral**), then paste and verify one key for recognition, translation and automatic minutes. The chosen provider receives audio and text and charges by usage. You can also mix providers in Customize services. The following table applies to this mode.
 
 | Role | What it does | If not configured |
 | --- | --- | --- |

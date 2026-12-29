@@ -116,6 +116,13 @@ extension SpeechDialect {
 }
 
 enum SpeechDialects {
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
     static func make(_ endpoint: Endpoint, key: String, language: String, terms: [String]) -> SpeechDialect? {
         switch endpoint.options["stream"] as? String {
         case "xai": return XaiSpeech(endpoint, key, language, terms)
@@ -126,6 +133,52 @@ enum SpeechDialects {
         case "soniox": return SonioxSpeech(endpoint, key, language, terms)
         default: return nil
         }
+    }
+
+    /// REST 转写成功不代表流式实时通道可用。只等就绪事件，不开麦克风；非流式服务商无需检查。
+    static func checkConnection(_ endpoint: Endpoint, key: String) async throws {
+        guard let dialect = make(endpoint, key: key, language: "auto", terms: []) else { return }
+        let failure = BackendError(message: L("实时识别未连接，请检查网络和语音权限后重试"))
+        guard let request = dialect.request() else { throw failure }
+        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+        let socket = session.webSocketTask(with: request)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            socket.cancel()
+        }
+        defer {
+            timeout.cancel()
+            socket.cancel(with: .normalClosure, reason: nil)
+            session.invalidateAndCancel()
+        }
+        socket.resume()
+        do {
+            for frame in dialect.opening() {
+                try await withTaskCancellationHandler {
+                    try await socket.send(frame)
+                } onCancel: { socket.cancel() }
+            }
+            for _ in 0..<16 {
+                let message = try await withTaskCancellationHandler {
+                    try await socket.receive()
+                } onCancel: { socket.cancel() }
+                let data: Data
+                switch message {
+                case .data(let bytes): data = bytes
+                case .string(let text): data = Data(text.utf8)
+                @unknown default: throw failure
+                }
+                guard let event = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw failure }
+                for parsed in dialect.read(event) {
+                    switch parsed {
+                    case .ready: return
+                    case .failed: throw failure
+                    default: break
+                    }
+                }
+            }
+            throw failure
+        } catch { throw failure }
     }
 
     /// https 换成 wss。http 只会是本机地址，配置检查时已经拦过。
@@ -156,43 +209,9 @@ enum SpeechDialects {
 }
 
 final class XaiSpeech: SpeechDialect {
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-            completionHandler(nil)
-        }
-    }
-
     /// REST 转写成功不代表实时通道可用。只等就绪事件，不开麦克风。
     static func checkConnection(_ endpoint: Endpoint, key: String) async throws {
-        let dialect = XaiSpeech(endpoint, key, "auto", [])
-        let failure = BackendError(message: L("实时识别未连接，请检查网络和语音权限后重试"))
-        guard let request = dialect.request() else { throw failure }
-        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
-        let socket = session.webSocketTask(with: request)
-        let timeout = Task {
-            try await Task.sleep(for: .seconds(10))
-            socket.cancel()
-        }
-        defer {
-            timeout.cancel()
-            socket.cancel(with: .normalClosure, reason: nil)
-            session.invalidateAndCancel()
-        }
-        socket.resume()
-        do {
-            let message = try await withTaskCancellationHandler {
-                try await socket.receive()
-            } onCancel: { socket.cancel() }
-            let data: Data
-            switch message {
-            case .data(let bytes): data = bytes
-            case .string(let text): data = Data(text.utf8)
-            @unknown default: throw failure
-            }
-            guard let event = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  case .ready = dialect.read(event).first else { throw failure }
-        } catch { throw failure }
+        try await SpeechDialects.checkConnection(endpoint, key: key)
     }
 
     private let make: () -> URLRequest?

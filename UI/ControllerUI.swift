@@ -215,7 +215,7 @@ extension Controller {
             self?.settings.model.chooseRoute(route)
         }
         settings.model.onChange = { [weak self] key in
-            if ["credentials", "service_route", "free_translator", "target_language"].contains(key) { self?.start.refresh() }
+            if ["credentials", "service_route", "free_translator", "target_language", "live_asr", "final_asr", "chat_provider"].contains(key) { self?.start.refresh() }
             if key == "detect_meetings" { self?.switchDetector() }
             if key == "live_minutes" { self?.transcript.minutes.autoUpdate = Config.load().raw["live_minutes"] as? Bool ?? true }
             if key == "push" { self?.library.refreshPush() }
