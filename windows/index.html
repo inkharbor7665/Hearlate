@@ -601,6 +601,19 @@
           </form>
         </dialog>
 
+        <!-- 填一项内容的对话框（Electron 不支持 prompt） -->
+        <dialog id="askDlg">
+          <form method="dialog">
+            <h3 id="askLabel"></h3>
+            <input id="askInput" maxlength="200" aria-labelledby="askLabel" />
+            <select id="askSelect" aria-labelledby="askLabel"></select>
+            <div class="row compact-row">
+              <button value="ok" class="primary">确定</button>
+              <button value="cancel">取消</button>
+            </div>
+          </form>
+        </dialog>
+
         <div id="message" role="status" hidden></div>
       </main>
     </section>

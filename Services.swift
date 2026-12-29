@@ -226,22 +226,23 @@ enum Services {
         standardProvider(config) != nil
     }
 
-    /// 快速连接「粘贴并连接」时识别各家密钥前缀。没有固定前缀的返回 nil，按长度和字符校验。
-    static func keyPrefix(for providerID: String) -> String? {
+    /// 快速连接「粘贴并连接」时识别各家密钥前缀。没有固定前缀的返回空，按长度和字符校验。
+    /// Google AI Studio 新建的密钥以 AQ. 开头，旧的以 AIza 开头。
+    static func keyPrefixes(for providerID: String) -> [String] {
         switch providerID {
-        case "xai": "xai-"
-        case "openai", "qwen": "sk-"
-        case "gemini": "AIza"
-        case "groq": "gsk_"
-        default: nil
+        case "xai": ["xai-"]
+        case "openai", "qwen": ["sk-"]
+        case "gemini": ["AIza", "AQ."]
+        case "groq": ["gsk_"]
+        default: []
         }
     }
 
     /// 剪贴板里的文字像不像这家服务商的密钥。
     static func looksLikeKey(_ text: String, providerID: String) -> String? {
         guard let key = Keychain.clean(text), key.count >= 16, !key.contains("://") else { return nil }
-        if let prefix = keyPrefix(for: providerID), !key.hasPrefix(prefix) { return nil }
-        return key
+        let prefixes = keyPrefixes(for: providerID)
+        return prefixes.isEmpty || prefixes.contains(where: key.hasPrefix) ? key : nil
     }
 
     /// 只看自己的密钥那条路线；免费路线的翻译见 FreeTranslator。

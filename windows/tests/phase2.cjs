@@ -66,7 +66,8 @@ async function testLibrarySearchQAAndEditing() {
     });
     const d2 = seedMeeting(root, '20261228-100000-bbbbbbbb', {
       name: '青湾报价二轮',
-      start: '2026-12-28T10:00:00.000Z',
+      // 下面按「30 天前」清理录音，写死日期过一个月就会失败
+      start: new Date(Date.now() - 86400 * 1000).toISOString(),
       rows: [
         { s: 3, end: 9, who: '对方', text: 'Final delivery is March 15 for 20 tons.', zh: '最终交期 3 月 15 日，20 吨。' },
       ],
@@ -183,6 +184,31 @@ async function testLibrarySearchQAAndEditing() {
     assert.equal(retrans.target_language, 'es');
     assert.ok(retrans.rows[0].zh.includes('15 de marzo'));
 
+    // 重新识别：失败时旧稿一个字节都不动，成功才换
+    const snapshot = () =>
+      Object.fromEntries(fs.readdirSync(d2).map((n) => [n, fs.readFileSync(path.join(d2, n)).toString('base64')]));
+    const before = snapshot();
+    await assert.rejects(
+      () =>
+        library.retranscribe(d2, { language: 'es' }, {}, cfg, () => {}, async (work) => {
+          fs.writeFileSync(path.join(work, '双语全文.txt'), '只做了一半');
+          throw Error('转写服务网络超时或无法连接');
+        }),
+      /网络超时/,
+    );
+    assert.deepEqual(snapshot(), before);
+    fs.writeFileSync(path.join(d2, '段落-0-0.json'), '[]');
+    const redone = await library.retranscribe(d2, { language: 'es' }, {}, cfg, () => {}, async (work) => {
+      assert.ok(fs.existsSync(path.join(work, '录音.wav')));
+      fs.writeFileSync(path.join(work, '翻译进度.json'), JSON.stringify([{ s: 1, end: 2, who: '对方', text: 'Hola', zh: '你好' }]));
+      fs.writeFileSync(path.join(work, '会议纪要.txt'), '\ufeff## 结论\n- 新稿');
+      fs.writeFileSync(path.join(work, '已完成.json'), '{"count":1}');
+    });
+    assert.equal(redone.language, 'es');
+    assert.equal(redone.rows[0].text, 'Hola');
+    assert.ok(redone.audioBytes > 44 && !fs.existsSync(path.join(d2, '段落-0-0.json')));
+    assert.ok(!fs.readdirSync(root).some((n) => n.startsWith('.')));
+
     // Audio clip export
     const clipOut = library.exportAudioClip(d1, { start: 0, end: 1 });
     assert.ok(fs.existsSync(clipOut.file));
@@ -215,7 +241,7 @@ async function testLibrarySearchQAAndEditing() {
     assert.ok(toggled.every((x) => x.done));
     assert.equal(todos.allTodos(root, listFn, { includeDone: false }).length, 0);
 
-    // Storage list & drop audio older than 30 days (d1 is Nov 1 -> dropped; d2 is Dec 28 -> kept!)
+    // Storage list & drop audio older than 30 days (d1 is Nov 1 -> dropped; d2 is yesterday -> kept!)
     const beforeStore = library.listStorage(root, listFn);
     assert.ok(beforeStore.meetings.length >= 2);
     const dropped = await library.dropAudio(root, listFn, { days: 30 });

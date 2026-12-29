@@ -308,6 +308,10 @@ const { chromium } = require('playwright-core'),
               },
             };
           }
+          if (['meetingRename', 'meetingCorrect', 'meetingRetranslate', 'meetingRetranscribe'].includes(cmd)) {
+            (window.asked ||= []).push([cmd, opt]);
+            return { error: '测试' };
+          }
           if (cmd === 'meetingAskAll') return { ok: true, answer: '总价为 48,500 美元 [1]。' };
           if (cmd === 'meetingDraft') {
             return { ok: true, draft: { subject: 'Follow-up', body: 'Hi ___, confirming $48,500.', meaning: '确认 48,500 美元', check: ['999'] } };
@@ -351,6 +355,35 @@ const { chromium } = require('playwright-core'),
     await p3.click('#draftRunBtn');
     assert.match(await p3.textContent('#draftWarn'), /999/);
     assert.match(await p3.textContent('#draftOut'), /Follow-up/);
+
+    // 要填内容的四个按钮。Electron 里 prompt() 会报错，这里也禁掉
+    await p3.evaluate(() => (window.prompt = () => { throw Error('prompt() is not supported.'); }));
+    p3.on('dialog', (d) => d.accept());
+    const answer = async (value) => {
+      await p3.locator('#askDlg').waitFor();
+      if (await p3.isVisible('#askInput')) await p3.fill('#askInput', value);
+      else await p3.selectOption('#askSelect', value);
+      await p3.click('#askDlg button[value=ok]');
+    };
+    await p3.click('#detailRenameBtn');
+    await p3.click('#askDlg button[value=cancel]');
+    await p3.click('#detailRenameBtn');
+    await answer('新名字');
+    await p3.click('#correctWordBtn');
+    await answer('Hearlote');
+    await answer('Hearlate');
+    await p3.click('#retranslateBtn');
+    await answer('zh-Hans');
+    await p3.click('#retranscribeBtn');
+    await answer('');
+    await p3.waitForFunction(() => window.asked?.length === 4);
+    const id = '20261229-140000-abcdef12';
+    assert.deepEqual(await p3.evaluate(() => window.asked), [
+      ['meetingRename', { id, name: '新名字' }],
+      ['meetingCorrect', { id, wrong: 'Hearlote', right: 'Hearlate', remember: true }],
+      ['meetingRetranslate', { id, target: 'zh-Hans' }],
+      ['meetingRetranscribe', { id, language: '' }],
+    ]);
 
     // 全局待办勾选
     await p3.click('.nav-btn[data-view="todos"]');

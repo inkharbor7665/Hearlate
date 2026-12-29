@@ -379,6 +379,8 @@ private extension SettingsModel {
         precondition(Services.looksLikeKey("sk-1234567890abcdef", providerID: "xai") == nil)
         precondition(Services.looksLikeKey("sk-proj-1234567890ab", providerID: "openai") == "sk-proj-1234567890ab")
         precondition(Services.looksLikeKey("AIzaSy1234567890abcdef", providerID: "gemini") == "AIzaSy1234567890abcdef")
+        precondition(Services.looksLikeKey("AQ.Ab1234567890abcdef", providerID: "gemini") == "AQ.Ab1234567890abcdef")
+        precondition(Services.looksLikeKey("sk-1234567890abcdef", providerID: "gemini") == nil)
         precondition(Services.looksLikeKey("gsk_1234567890abcdef", providerID: "groq") == "gsk_1234567890abcdef")
         precondition(Services.looksLikeKey("mistralkey1234567890", providerID: "mistral") == "mistralkey1234567890")
         precondition(Services.looksLikeKey("https://example.com/123456", providerID: "mistral") == nil)

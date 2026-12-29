@@ -272,6 +272,7 @@ function live(keys, meta, emit, WebSocket = WS, translate = null, opts = {}) {
   let calibrateTimer = null;
   let calibrating = false;
   let recognizer = null;
+  let heardBytes = 0;
 
   const send = (type, data) => {
     if (!closed) emit(type, data);
@@ -485,7 +486,8 @@ function live(keys, meta, emit, WebSocket = WS, translate = null, opts = {}) {
     recognizer = createLiveRecognizer(
       speechEndpoint,
       speechKey,
-      { lang: currentLang, terms },
+      // 会中换语言会重开识别，时间要接着录音往下算
+      { lang: currentLang, terms, offsetSec: heardBytes / (rate * 2) },
       (type, data) => {
         if (closed) return;
         if (type === 'ready') {
@@ -522,7 +524,9 @@ function live(keys, meta, emit, WebSocket = WS, translate = null, opts = {}) {
   return {
     push(raw) {
       if (closed || !recognizer) return;
-      recognizer.push(mono(raw, channel));
+      const audio = mono(raw, channel);
+      recognizer.push(audio);
+      heardBytes += audio.length;
     },
     setLanguage(nextLang) {
       if (closed || !nextLang || nextLang === currentLang) return;

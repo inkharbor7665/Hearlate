@@ -235,6 +235,13 @@ function createConfigStore(file) {
   return { read, save };
 }
 
+// 旧版没有 config.json，用不用 DeepSeek 只看密钥记录。第一次启动先写进配置，
+// 免得之后保存别的设置时按默认值换成 xAI。
+function migrateLegacyChat(store, file, keys) {
+  if (fs.existsSync(file) || !keys?.d || keys.v === 2 || keys.provider === 'xai') return false;
+  return !!store.save({ chat_provider: 'deepseek' }).ok;
+}
+
 function isStandardXai(cfg) {
   return (
     cfg.live_asr === 'xai' &&
@@ -268,6 +275,7 @@ module.exports = {
   normalizeConfig,
   validatePatch,
   createConfigStore,
+  migrateLegacyChat,
   isStandardXai,
   sameLanguage,
 };

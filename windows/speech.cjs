@@ -980,7 +980,8 @@ function createDialect(endpoint, key, lang, terms) {
 }
 
 // 统一流式/按句上传实时识别器
-function createLiveRecognizer(endpoint, key, { lang = 'auto', terms = [] } = {}, emit, WebSocket = WS) {
+// offsetSec：这个识别器从录音的第几秒开始听
+function createLiveRecognizer(endpoint, key, { lang = 'auto', terms = [], offsetSec = 0 } = {}, emit, WebSocket = WS) {
   // 非流式服务（Gemini / Qwen / Groq / Mistral / SiliconFlow / Custom）：按停顿切句上传
   if (!endpoint.stream) {
     const detector = new EnergyPauseDetector({ maxSeconds: 8, silenceSeconds: 0.7, minSeconds: 0.35 });
@@ -1002,7 +1003,7 @@ function createLiveRecognizer(endpoint, key, { lang = 'auto', terms = [] } = {},
           });
           if (closed) return;
           const text = words.map((w) => w.text).join(' ').trim();
-          if (text) emit('final', { text, sec: ev.start });
+          if (text) emit('final', { text, sec: offsetSec + ev.start });
         })
         .catch(() => {
           if (!closed) emit('state', '按句识别重试中 · 录音继续');
@@ -1043,7 +1044,7 @@ function createLiveRecognizer(endpoint, key, { lang = 'auto', terms = [] } = {},
         ready = true;
         attempt = 0;
         waitPongs = 0;
-        baseSec = (totalBytes - cache.reduce((a, b) => a + b.length, 0)) / (SR * 2);
+        baseSec = offsetSec + (totalBytes - cache.reduce((a, b) => a + b.length, 0)) / (SR * 2);
         for (const buf of cache) {
           for (const frame of dialect.audio(buf)) ws.send(frame);
         }
@@ -1062,8 +1063,8 @@ function createLiveRecognizer(endpoint, key, { lang = 'auto', terms = [] } = {},
       } else if (ev.type === 'partial') {
         emit('partial', { text: ev.text });
       } else if (ev.type === 'final') {
-        const sec = endpoint.stream === 'openai' ? ev.sec : baseSec + (ev.sec || 0);
-        emit('final', { text: ev.text, sec });
+        // 每次重连，各家的时间都从 0 重新数
+        emit('final', { text: ev.text, sec: baseSec + (ev.sec || 0) });
       } else if (ev.type === 'failed') {
         if (ws) ws.terminate();
       }

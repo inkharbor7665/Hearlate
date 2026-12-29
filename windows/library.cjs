@@ -876,20 +876,36 @@ async function retranslate(dir, targetLanguage, keys, cfg, report = () => {}, as
   return showMeeting(dir);
 }
 
-async function retranscribe(dir, { language = '' } = {}, keys, cfg, report = () => {}) {
-  if (!fs.existsSync(path.join(dir, '录音.wav'))) throw Error('这场会议没有留下录音');
-  const metaFile = path.join(dir, 'meeting.json');
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+// 在旁边的临时目录里重做，全部成功才换掉旧稿。中途断网或退出时，原来的全文、译文和纪要都还在。
+async function retranscribe(dir, { language = '' } = {}, keys, cfg, report = () => {}, organizeFn = null) {
+  const audio = path.join(dir, '录音.wav');
+  if (!fs.existsSync(audio)) throw Error('这场会议没有留下录音');
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meeting.json'), 'utf8'));
   if (language) meta.lang = language;
-  atomic(metaFile, JSON.stringify(meta));
-  // 清除旧转写和翻译缓存后重新整理
-  for (const name of fs.readdirSync(dir)) {
-    if (/^段落-.*\.json$/.test(name) || name === '翻译进度.json' || name === '已完成.json') {
-      fs.rmSync(path.join(dir, name), { force: true });
+  delete meta.chapters; // 话题目录的时间对应旧稿
+  const work = path.join(path.dirname(dir), '.重新识别-' + path.basename(dir));
+  fs.rmSync(work, { recursive: true, force: true });
+  fs.mkdirSync(work);
+  try {
+    try {
+      fs.linkSync(audio, path.join(work, '录音.wav'));
+    } catch {
+      fs.copyFileSync(audio, path.join(work, '录音.wav'));
     }
+    atomic(path.join(work, 'meeting.json'), JSON.stringify(meta));
+    const run = organizeFn || ((d, k, rep) => engine.organize(d, k, rep, null, null, { config: cfg }));
+    await run(work, keys, report);
+
+    for (const name of fs.readdirSync(dir)) {
+      if (/^段落-.*\.json$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
+    }
+    for (const name of fs.readdirSync(work)) {
+      if (name !== '录音.wav') fs.renameSync(path.join(work, name), path.join(dir, name));
+    }
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
   }
-  await engine.organize(dir, keys, report, null, null, { config: cfg });
-  syncToNotesDir(dir, cfg);
+  rewriteMeetingFiles(dir, cfg);
   return showMeeting(dir);
 }
 

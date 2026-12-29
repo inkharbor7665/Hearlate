@@ -18,7 +18,7 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const pkg = require('./package.json');
 const engine = require('./engine.cjs');
-const { loadCatalog, createConfigStore, isStandardXai } = require('./config.cjs');
+const { loadCatalog, createConfigStore, migrateLegacyChat, isStandardXai } = require('./config.cjs');
 const { createI18n } = require('./i18n.cjs');
 const {
   getSpeechEndpoint,
@@ -943,6 +943,9 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     fs.mkdirSync(root, { recursive: true });
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    try {
+      migrateLegacyChat(configStore, configFile, keysStore.read());
+    } catch {}
     const initialCfg = getEffectiveConfig();
     shareHidden = !!initialCfg.hide_from_share;
     win = new BrowserWindow({

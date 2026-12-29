@@ -68,6 +68,16 @@ function createStore(file, storage) {
   function save(keys) {
     const value = normalize(keys);
     if (!value) return { error: '请填写有效的 API 密钥' };
+    if (value.v !== 2 && fs.existsSync(file)) {
+      // 已经存过多家密钥时只更新这一两项，别家的密钥和群机器人地址要留着
+      let current = null;
+      try {
+        current = readRaw();
+      } catch {}
+      if (current?.v === 2) {
+        return writeSealed({ v: 2, providers: { ...current.providers, ...toProviderMap(value) } });
+      }
+    }
     return writeSealed(value);
   }
 

@@ -73,6 +73,24 @@ function note(msg = '') {
   $('message').textContent = msg;
 }
 
+// Electron 不支持 prompt()。取消返回 null。给了 options 就从里面选，格式是 [[文字, 值]]
+function askText(label, value = '', options = null) {
+  const field = $(options ? 'askSelect' : 'askInput');
+  $('askLabel').textContent = label;
+  $('askInput').hidden = !!options;
+  $('askSelect').hidden = !options;
+  if (options) field.replaceChildren(...options.map(([text, v]) => new Option(text, v)));
+  field.value = value;
+  $('askDlg').returnValue = 'cancel';
+  return new Promise((resolve) => {
+    $('askDlg').onclose = () =>
+      resolve($('askDlg').returnValue === 'ok' ? field.value.trim() : null);
+    $('askDlg').showModal();
+    field.focus();
+  });
+}
+const optionsOf = (id) => [...$(id).options].map((o) => [o.text, o.value]);
+
 function show(sel) {
   note();
   $('demo').hidden = sel === 'working';
@@ -647,7 +665,7 @@ $('detailCloseBtn').onclick = () => ($('meetingDetail').hidden = true);
 $('detailOpenDir').onclick = () => currentDetail && api.cmd('open', currentDetail.id);
 $('detailRenameBtn').onclick = async () => {
   if (!currentDetail) return;
-  const next = prompt('修改会议名称：', currentDetail.name);
+  const next = await askText('修改会议名称', currentDetail.name);
   if (!next || next.trim() === currentDetail.name) return;
   const res = await api.cmd('meetingRename', { id: currentDetail.id, name: next.trim() });
   if (res?.ok) {
@@ -723,9 +741,9 @@ $('suggestTermsBtn').onclick = async () => {
 
 $('correctWordBtn').onclick = async () => {
   if (!currentDetail) return;
-  const wrong = prompt('输入认错的词：');
+  const wrong = await askText('认错的词');
   if (!wrong) return;
-  const right = prompt(`将「${wrong}」替换为：`);
+  const right = await askText(`将「${wrong}」替换为`);
   if (!right) return;
   const remember = confirm('以后的会议也自动做这条替换吗？');
   const res = await api.cmd('meetingCorrect', { id: currentDetail.id, wrong, right, remember });
@@ -737,10 +755,10 @@ $('correctWordBtn').onclick = async () => {
 
 $('retranslateBtn').onclick = async () => {
   if (!currentDetail) return;
-  const target = prompt('输入目标译文语言代码（如 zh-Hans / en / es / pt / ja）：', appConfig.target_language || 'zh-Hans');
+  const target = await askText('译成', appConfig.target_language || 'zh-Hans', optionsOf('targetLang'));
   if (!target) return;
   note('正在重新翻译全文…');
-  const res = await api.cmd('meetingRetranslate', { id: currentDetail.id, target: target.trim() });
+  const res = await api.cmd('meetingRetranslate', { id: currentDetail.id, target });
   if (res?.ok) {
     renderMeetingDetail(res.meeting);
     note('全文已重新翻译');
@@ -750,10 +768,11 @@ $('retranslateBtn').onclick = async () => {
 $('retranscribeBtn').onclick = async () => {
   if (!currentDetail) return;
   if (!confirm('将使用存档录音重新识别、翻译和写纪要，是否继续？')) return;
-  const lang = prompt('指定会议语言代码（留空沿用当前设置，或填 auto / en / pt / es）：', '');
+  const lang = await askText('会议里说的语言', '', [['沿用这场会议的设置', ''], ...optionsOf('lang')]);
+  if (lang === null) return;
   show('working');
   $('step').textContent = '正在重新识别录音…';
-  const res = await api.cmd('meetingRetranscribe', { id: currentDetail.id, language: (lang || '').trim() });
+  const res = await api.cmd('meetingRetranscribe', { id: currentDetail.id, language: lang });
   await home(res?.ok ? '重新识别完成' : res?.error || '重新识别失败', 'library');
   if (res?.ok) renderMeetingDetail(res.meeting);
 };

@@ -6,7 +6,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { EventEmitter } = require('node:events');
 
-const { loadCatalog, validAddress, createConfigStore, normalizeConfig } = require('../config.cjs');
+const { loadCatalog, validAddress, createConfigStore, migrateLegacyChat, normalizeConfig } = require('../config.cjs');
 const { createI18n } = require('../i18n.cjs');
 const { createStore } = require('../credentials.cjs');
 const { NumberMask } = require('../privacy.cjs');
@@ -14,6 +14,7 @@ const { ChatRouter, getSpeechEndpoint, getChatEndpoint, listModels } = require('
 const {
   transcribeCloud,
   createDialect,
+  createLiveRecognizer,
   Upsampler16to24,
   EnergyPauseDetector,
 } = require('../speech.cjs');
@@ -57,6 +58,16 @@ async function testConfigAndI18n() {
     assert.equal(saved.ok, true);
     assert.equal(store.read().chat_provider, 'anthropic');
     assert.equal(store.read().hide_numbers, true);
+
+    // 旧版用 DeepSeek 翻译的人，升级后改别的设置不能被换成 xAI
+    const oldFile = path.join(dir, 'old.json');
+    const oldStore = createConfigStore(oldFile);
+    assert.equal(migrateLegacyChat(oldStore, oldFile, { x: 'a', provider: 'xai' }), false);
+    assert.equal(migrateLegacyChat(oldStore, oldFile, { x: 'a', d: 'b' }), true);
+    assert.equal(oldStore.save({ hide_from_share: true }).config.chat_provider, 'deepseek');
+    oldStore.save({ chat_provider: 'xai' });
+    assert.equal(migrateLegacyChat(oldStore, oldFile, { x: 'a', d: 'b' }), false);
+    assert.equal(oldStore.read().chat_provider, 'xai');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -69,7 +80,7 @@ async function testConfigAndI18n() {
   assert.equal(createI18n('en').t('实时纪要'), 'Live Minutes');
 }
 
-function testMultiProviderCredentials() {
+async function testMultiProviderCredentials() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hl-cred-'));
   let stored = '';
   const storage = {
@@ -94,9 +105,80 @@ function testMultiProviderCredentials() {
     assert.ok(store.deleteKey('hearlate-chat').ok);
     assert.equal(store.getKey('hearlate-chat'), '');
     assert.ok(store.listSaved().includes('hearlate-openai'));
+
+    // 重新连接 xAI 只换 xAI 的密钥
+    assert.ok(store.setKey('hearlate-push-feishu', 'https://open.feishu.cn/hook').ok);
+    assert.ok((await store.connect({ x: 'xai-new', provider: 'xai' }, async () => ({ ok: true }))).ok);
+    assert.equal(store.getKey('hearlate-xai'), 'xai-new');
+    assert.equal(store.getKey('hearlate-openai'), 'sk-openai-123');
+    assert.equal(store.getKey('hearlate-push-feishu'), 'https://open.feishu.cn/hook');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// 断线重连、会中换语言之后，字幕时间要接着录音往下走
+async function testLiveTimeline() {
+  const sockets = [];
+  class FakeWS extends EventEmitter {
+    constructor() {
+      super();
+      this.readyState = 1;
+      this.bufferedAmount = 0;
+      sockets.push(this);
+    }
+    send() {}
+    ping() {}
+    close() {}
+    terminate() {
+      this.readyState = 3;
+      this.emit('close');
+    }
+  }
+  const say = (sock, data) => sock.emit('message', JSON.stringify(data));
+  const cfg = normalizeConfig({ live_asr: 'openai', final_asr: 'openai' });
+  const loud = Buffer.alloc(3200);
+  for (let i = 0; i < loud.length; i += 2) loud.writeInt16LE(i % 4 ? 9000 : -9000, i);
+  const quiet = Buffer.alloc(3200);
+  const heard = [];
+  const rec = createLiveRecognizer(
+    getSpeechEndpoint(cfg, 'live'),
+    'key',
+    { lang: 'en', offsetSec: 60 },
+    (type, data) => type === 'final' && heard.push(data.sec),
+    FakeWS,
+  );
+  const speak = (sock, id) => {
+    say(sock, { type: 'session.updated' });
+    for (let i = 0; i < 10; i++) rec.push(loud);
+    for (let i = 0; i < 10; i++) rec.push(quiet);
+    say(sock, { type: 'input_audio_buffer.committed', item_id: id });
+    say(sock, { type: 'conversation.item.input_audio_transcription.completed', item_id: id, transcript: 'hi' });
+  };
+  speak(sockets[0], 'a');
+  sockets[0].terminate();
+  await new Promise((r) => setTimeout(r, 1700));
+  speak(sockets[1], 'b');
+  rec.close();
+  assert.deepEqual(heard.map(Math.round), [60, 62]);
+
+  sockets.length = 0;
+  const lines = [];
+  const session = engine.live(
+    { x: 'xai-key', provider: 'xai' },
+    { lang: 'es', target_language: 'es', terms: [] },
+    (type, data) => type === 'line' && lines.push(data.sec),
+    FakeWS,
+    async () => 'hola',
+  );
+  say(sockets[0], { type: 'transcript.created' });
+  for (let i = 0; i < 60; i++) session.push(Buffer.alloc(64000));
+  session.setLanguage('en');
+  say(sockets[1], { type: 'transcript.created' });
+  say(sockets[1], { type: 'transcript.partial', is_final: true, speech_final: true, text: 'hello', start: 0.5 });
+  await new Promise((r) => setTimeout(r, 20));
+  session.close();
+  assert.deepEqual(lines, [60.5]);
 }
 
 function testPrivacyMatchesSharedCases() {
@@ -594,10 +676,11 @@ async function testEndToEndLiveAndOrganizeWithMultiProvider() {
 
 (async () => {
   await testConfigAndI18n();
-  testMultiProviderCredentials();
+  await testMultiProviderCredentials();
   testPrivacyMatchesSharedCases();
   await testChatProvidersAndFallback();
   await testSpeechProviders();
+  await testLiveTimeline();
   await testCalibratorAndLiveAi();
   testExportsAndDocx();
   await testEndToEndLiveAndOrganizeWithMultiProvider();
