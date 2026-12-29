@@ -41,7 +41,7 @@ It doesn't use the cloud recognition, translation or minutes services you have s
 
 ## Your own API keys
 
-Paste and verify one xAI Grok key for the standard setup. The check uses silence and sample text, may incur a small charge, and saves the key only on success. To choose providers separately, customize the setup.
+Quick setup uses a single API key from any all-in-one provider (**xAI Grok** or **OpenAI** recommended, plus **Google Gemini**, **Alibaba Cloud Model Studio (Qwen)**, **Groq**, and **Mistral**). Paste and verify a key; the check uses silence and sample text, may incur a small charge, and saves the key only on success. To choose providers separately, customize the setup.
 
 1. Pick a **speech recognition** provider and paste its key.
 2. Pick a **translation & minutes** provider and paste its key. Minutes are written by the same provider, so there is no third key.

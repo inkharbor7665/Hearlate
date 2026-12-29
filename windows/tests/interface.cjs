@@ -109,6 +109,296 @@ const { chromium } = require('playwright-core'),
     await p.locator('#start').waitFor();
     assert.equal(await p.textContent('#route'), '音频和文字发往 xAI。');
     console.log('PASS renderer with synthetic streams, audio worklet, history, stop');
+
+    // Phase 1 UI: 多服务商设置、四语切换、悬浮窗抽屉（实时纪要 / 笔记 / 帮手 / 字幕校准）
+    const p2 = await b.newPage({ viewport: { width: 660, height: 720 } });
+    p2.on('pageerror', (e) => {
+      throw e;
+    });
+    await p2.addInitScript(() => {
+      let uiLang = 'zh-Hans';
+      const savedKeys = ['hearlate-openai', 'hearlate-gemini'];
+      const cfg = {
+        ui_language: 'zh-Hans',
+        language: 'en',
+        target_language: 'zh-Hans',
+        live_asr: 'openai',
+        final_asr: 'openai',
+        chat_provider: 'gemini',
+        live_minutes: true,
+        caption_calibration: true,
+        ai_term_correction: true,
+        caption_size: 22,
+        caption_opacity: 90,
+        caption_original: true,
+        caption_highlight: true,
+        exports: ['docx', 'srt', 'md'],
+        replacements: {},
+      };
+      const notes = [];
+      window.meeting = {
+        send: () => {},
+        events: (f) => (window.emit = f),
+        cmd: async (cmd, opt) => {
+          if (cmd === 'state') {
+            return {
+              active: true,
+              routeText: '声音发往 OpenAI，文字发往 Google Gemini。',
+              config: { ...cfg, ui_language: uiLang },
+              savedKeys,
+              i18n: {
+                lang: uiLang,
+                isZh: uiLang === 'zh-Hans',
+                table: uiLang === 'en' ? { '新会议': 'New Meeting', '设置': 'Settings', '实时纪要': 'Live Minutes' } : {},
+              },
+              catalog: {
+                speech: {
+                  xai: { name: 'xAI Grok', key_service: 'hearlate-xai', key_url: 'https://console.x.ai' },
+                  openai: { name: 'OpenAI', key_service: 'hearlate-openai', key_url: 'https://platform.openai.com' },
+                },
+                chat: {
+                  gemini: { name: 'Google Gemini', key_service: 'hearlate-gemini', key_url: 'https://aistudio.google.com' },
+                  ollama: { name: 'Ollama（本机）', key_service: 'hearlate-ollama', key_optional: true },
+                },
+                languages: [
+                  { code: 'zh', name: '中文', english: 'Chinese' },
+                  { code: 'en', name: '英语', english: 'English' },
+                  { code: 'pt', name: '葡萄牙语', english: 'Portuguese' },
+                ],
+              },
+              list: [{ id: '20261229-140000-abcdef12', name: '报价沟通', done: true }],
+            };
+          }
+          if (cmd === 'profiles') return { profiles: [] };
+          if (cmd === 'saveConfig') {
+            Object.assign(cfg, opt);
+            if (opt.ui_language) uiLang = opt.ui_language;
+            return { ok: true, config: cfg };
+          }
+          if (cmd === 'testChat') return { ok: true, sample: 'See you on Friday. → 周五见。' };
+          if (cmd === 'export') return { ok: true, name: '会议纪要.docx' };
+          if (cmd === 'begin') return { ok: true, config: cfg };
+          if (cmd === 'addNote') {
+            const n = { sec: opt.sec || 5, text: opt.text || '', mark: !!opt.mark };
+            notes.push(n);
+            return { ok: true, note: n, notes };
+          }
+          if (cmd === 'assist') return { ok: true, reply: '正在确认 48,500 美元报价。' };
+          if (cmd === 'end') return { ok: true };
+          return { ok: true };
+        },
+      };
+      window.stream = () => {
+        const ctx = new AudioContext();
+        const src = ctx.createOscillator();
+        const dest = ctx.createMediaStreamDestination();
+        src.connect(dest);
+        src.start();
+        return dest.stream;
+      };
+      navigator.mediaDevices.getDisplayMedia = window.stream;
+      navigator.mediaDevices.getUserMedia = window.stream;
+    });
+    await p2.goto(pathToFileURL(path.join(__dirname, '../index.html')).href);
+    p2.setDefaultTimeout(3500);
+    await p2.locator('#start').waitFor();
+    assert.equal(await p2.textContent('#route'), '声音发往 OpenAI，文字发往 Google Gemini。');
+
+    // 打开设置、切换标签页、测试翻译服务
+    await p2.click('#manage');
+    await p2.locator('#saveSettingsBtn').waitFor();
+    await p2.click('#testChatBtn');
+    assert.match(await p2.textContent('#chatKeyStatus'), /周五见/);
+    await p2.click('[data-stab="captions"]');
+    assert.equal(await p2.isChecked('#cfgLiveMinutes'), true);
+    await p2.click('[data-stab="words"]');
+    await p2.fill('#repWrong', 'Hearlote');
+    await p2.fill('#repRight', 'Hearlate');
+    await p2.click('#addReplacement');
+    assert.match(await p2.textContent('#replacementsList'), /Hearlote → Hearlate/);
+    await p2.click('#saveSettingsBtn');
+    await p2.locator('#start').waitFor();
+
+    // 切换英文界面
+    await p2.selectOption('#uiLangQuick', 'en');
+    await p2.waitForFunction(() => document.querySelector('#setup h1').textContent === 'New Meeting');
+
+    // 开会并验证抽屉：字幕校准、实时纪要、笔记、帮手
+    await p2.click('#start');
+    await p2.locator('#overlay').waitFor();
+    await p2.click('#history');
+    await p2.evaluate(() => {
+      emit('line', { i: 0, text: 'Hearlote costs $500.', zh: 'Hearlote 报价 500 美元。', sec: 10 });
+      emit('calibrated', { i: 0, text: 'Hearlate costs $500.', zh: 'Hearlate 报价 500 美元。', sec: 10 });
+      emit('liveMinutes', {
+        summary: '确认 Hearlate 报价 500 美元。',
+        topics: [{ title: '报价', time: '00:10', status: 'ongoing', points: ['500 美元'] }],
+        decisions: [{ text: '按 500 美元成交', time: '00:10' }],
+        todos: [{ text: '发合同', owner: 'Elena', due: '周五', time: '00:10' }],
+      });
+    });
+    assert.match(await p2.textContent('#log'), /Hearlate 报价 500 美元/);
+    assert.match(await p2.textContent('#log'), /已校准/);
+
+    await p2.click('[data-dtab="minutes"]');
+    assert.match(await p2.textContent('#liveMinutesBody'), /确认 Hearlate 报价 500 美元/);
+
+    await p2.click('[data-dtab="notes"]');
+    await p2.fill('#noteInput', '确认运费条款');
+    await p2.click('#addNoteBtn');
+    assert.match(await p2.textContent('#notesList'), /确认运费条款/);
+
+    await p2.click('[data-dtab="assist"]');
+    await p2.click('#assistRecap');
+    assert.match(await p2.textContent('#assistOutput'), /48,500/);
+
+    await p2.click('#end');
+    await p2.locator('#start').waitFor();
+    console.log('PASS Phase 1 UI: multi-provider settings, 4-lang i18n, calibration badge, live minutes, notes, assist');
+
+    // Phase 2 UI: 顶部导航（会议库 / 待办 / 发到群里设置 / 新版横幅 / 会议详情与草稿）
+    const p3 = await b.newPage({ viewport: { width: 740, height: 740 } });
+    p3.on('pageerror', (e) => {
+      throw e;
+    });
+    await p3.addInitScript(() => {
+      let todoDone = false;
+      const pushTargets = [
+        { id: 'feishu', name: '飞书', hasSecret: true, ready: false },
+        { id: 'dingtalk', name: '钉钉', hasSecret: true, ready: false },
+        { id: 'wecom', name: '企业微信', hasSecret: false, ready: false },
+        { id: 'slack', name: 'Slack', hasSecret: false, ready: false },
+        { id: 'webhook', name: '自定义地址', hasSecret: false, ready: false },
+      ];
+      window.meeting = {
+        send: () => {},
+        events: () => {},
+        cmd: async (cmd, opt) => {
+          if (cmd === 'state') {
+            return {
+              active: true,
+              version: '1.0.8',
+              updateNotice: '1.0.9',
+              routeText: '音频和文字发往 xAI。',
+              config: { ui_language: 'zh-Hans', summary_template: 'general', auto_title: true, check_updates: true },
+              savedKeys: ['hearlate-xai'],
+              pushTargets,
+              templates: [
+                { id: 'general', name: '通用会议', description: '讨论和待办' },
+                { id: 'sales', name: '客户沟通', description: '报价和下一步' },
+              ],
+              list: [{ id: '20261229-140000-abcdef12', name: '青湾报价会', done: true }],
+            };
+          }
+          if (cmd === 'profiles') return { profiles: [] };
+          if (cmd === 'storageList') return { ok: true, bytes: 2 * 1024 * 1024, meetings: [{ id: '20261229-140000-abcdef12' }] };
+          if (cmd === 'meetingShow') {
+            return {
+              ok: true,
+              meeting: {
+                id: '20261229-140000-abcdef12',
+                name: '青湾报价会',
+                date: '2026-12-29',
+                duration: 65,
+                template: 'general',
+                talk: [{ name: 'Elena', seconds: 45, percent: 69 }],
+                chapters: [{ start: 5, time: '00:00:05', title: '运费确认' }],
+                summary: '## 结论\n- 48,500 美元 [00:00:05]\n## 待办\n- [ ] 发合同',
+                rows: [{ s: 5, end: 10, who: 'Elena', text: 'Price is $48,500.', zh: '报价 48,500 美元。' }],
+              },
+            };
+          }
+          if (['meetingRename', 'meetingCorrect', 'meetingRetranslate', 'meetingRetranscribe'].includes(cmd)) {
+            (window.asked ||= []).push([cmd, opt]);
+            return { error: '测试' };
+          }
+          if (cmd === 'meetingAskAll') return { ok: true, answer: '总价为 48,500 美元 [1]。' };
+          if (cmd === 'meetingDraft') {
+            return { ok: true, draft: { subject: 'Follow-up', body: 'Hi ___, confirming $48,500.', meaning: '确认 48,500 美元', check: ['999'] } };
+          }
+          if (cmd === 'todosList') {
+            return {
+              ok: true,
+              todos: [{ meetingId: '20261229-140000-abcdef12', meetingName: '青湾报价会', id: 't1', text: '发合同', done: todoDone, time: 5 }],
+            };
+          }
+          if (cmd === 'todosToggle') {
+            todoDone = !!opt.done;
+            return { ok: true };
+          }
+          if (cmd === 'pushSave') {
+            pushTargets[0].ready = true;
+            return { ok: true, targets: pushTargets };
+          }
+          if (cmd === 'updateSkip') return { ok: true };
+          return { ok: true };
+        },
+      };
+    });
+    await p3.goto(pathToFileURL(path.join(__dirname, '../index.html')).href);
+    p3.setDefaultTimeout(3500);
+    await p3.locator('#updateBanner').waitFor();
+    assert.match(await p3.textContent('#updateText'), /1\.0\.9/);
+    await p3.click('#updateSkipBtn');
+    await p3.locator('#updateBanner').waitFor({ state: 'hidden' });
+
+    // 会议库 + 跨会提问 + 会议详情 + 草稿核对提醒
+    await p3.click('.nav-btn[data-view="library"]');
+    await p3.click('#crossAskToggle');
+    await p3.fill('#crossInput', '报价多少');
+    await p3.click('#askAllBtn');
+    assert.match(await p3.textContent('#crossOutput'), /48,500/);
+    await p3.click('#libResults button');
+    await p3.locator('#meetingDetail').waitFor();
+    assert.match(await p3.textContent('#detailChapters'), /运费确认/);
+    await p3.click('.mtab[data-mtab="draft"]');
+    await p3.click('#draftRunBtn');
+    assert.match(await p3.textContent('#draftWarn'), /999/);
+    assert.match(await p3.textContent('#draftOut'), /Follow-up/);
+
+    // 要填内容的四个按钮。Electron 里 prompt() 会报错，这里也禁掉
+    await p3.evaluate(() => (window.prompt = () => { throw Error('prompt() is not supported.'); }));
+    p3.on('dialog', (d) => d.accept());
+    const answer = async (value) => {
+      await p3.locator('#askDlg').waitFor();
+      if (await p3.isVisible('#askInput')) await p3.fill('#askInput', value);
+      else await p3.selectOption('#askSelect', value);
+      await p3.click('#askDlg button[value=ok]');
+    };
+    await p3.click('#detailRenameBtn');
+    await p3.click('#askDlg button[value=cancel]');
+    await p3.click('#detailRenameBtn');
+    await answer('新名字');
+    await p3.click('#correctWordBtn');
+    await answer('Hearlote');
+    await answer('Hearlate');
+    await p3.click('#retranslateBtn');
+    await answer('zh-Hans');
+    await p3.click('#retranscribeBtn');
+    await answer('');
+    await p3.waitForFunction(() => window.asked?.length === 4);
+    const id = '20261229-140000-abcdef12';
+    assert.deepEqual(await p3.evaluate(() => window.asked), [
+      ['meetingRename', { id, name: '新名字' }],
+      ['meetingCorrect', { id, wrong: 'Hearlote', right: 'Hearlate', remember: true }],
+      ['meetingRetranslate', { id, target: 'zh-Hans' }],
+      ['meetingRetranscribe', { id, language: '' }],
+    ]);
+
+    // 全局待办勾选
+    await p3.click('.nav-btn[data-view="todos"]');
+    assert.match(await p3.textContent('#todosList'), /发合同/);
+    await p3.click('#todosList input[type="checkbox"]');
+
+    // 发到群里设置 + 通用页录音空间统计
+    await p3.click('.nav-btn[data-view="settings"]');
+    await p3.click('.tab[data-stab="push"]');
+    await p3.fill('#pushUrlInput', 'https://open.feishu.cn/open-apis/bot/v2/hook/demo');
+    await p3.click('#savePushBtn');
+    assert.match(await p3.textContent('#pushBadges'), /飞书 ✓/);
+    await p3.click('.tab[data-stab="general"]');
+    assert.match(await p3.textContent('#storageSummary'), /2\.0 MB/);
+    console.log('PASS Phase 2 UI: update banner, library, cross-Q&A, detail, draft check, global todos, push config, storage');
   } finally {
     await b.close();
   }

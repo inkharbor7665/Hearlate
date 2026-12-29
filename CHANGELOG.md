@@ -4,6 +4,22 @@
 
 ## 未发布
 
+### English
+
+- On Mac, Quick setup now offers six all-in-one providers with a single key: xAI Grok or OpenAI (recommended), Google Gemini, Alibaba Cloud Model Studio, Groq and Mistral.
+- Windows now has multiple speech and translation providers, four interface languages, live minutes, caption refinement, glossary fixes, notes and in-meeting help.
+- Windows adds a meeting library with search and questions across meetings, minutes templates, follow-up drafts, a task list, audio/video import, Word, subtitle and Markdown export, notes folder sync, sending minutes to group chats, and moving old recordings to the Recycle Bin.
+- On Windows, live minutes, caption refinement and AI term correction are on by default and make extra calls to your translation service, which may cost more. Turn them off in Settings.
+- On Windows, the app checks GitHub once a day for a new version. Turn this off in Settings.
+
+### 简体中文
+
+- Mac 的「快速连接」可选六家服务商，一把密钥就能用：推荐 xAI Grok 或 OpenAI，也支持 Google Gemini、阿里云百炼、Groq、Mistral。
+- Windows 支持多家识别和翻译服务、四种界面语言、实时纪要、字幕校准、术语纠错、会中笔记和会中帮手。
+- Windows 新增会议库：搜索、跨会议提问、纪要模板、跟进邮件草稿、待办清单、导入音视频、导出 Word、字幕和 Markdown、同步到笔记文件夹、发到群里，也可以把旧录音移到回收站。
+- Windows 的实时纪要、字幕校准和 AI 纠错默认打开，会多调用翻译服务，可能增加费用，可在设置里关掉。
+- Windows 每天到 GitHub 查一次新版，可在设置里关掉。
+
 ## 1.0.8（2026-12-29）
 
 ### English

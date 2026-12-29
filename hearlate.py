@@ -103,7 +103,8 @@ def parse(argv):
         if name == "check":
             sub.add_argument("--model", default="")
             sub.add_argument("--key-stdin", action="store_true", help=argparse.SUPPRESS)
-    add("check-standard", "Check xAI speech, translation and minutes with a key from stdin")
+    sub = add("check-standard", "Check all-in-one speech, translation and minutes with a key from stdin")
+    sub.add_argument("--provider", default="xai")
     return parser.parse_args(argv)
 
 
@@ -187,7 +188,7 @@ def run(args, listen):
             key = sys.stdin.read(2049) if args.key_stdin else None
             return library.check(args.kind, args.provider, args.base_url, args.model, key=key)
         case "check-standard":
-            return library.check_standard(sys.stdin.read(2049))
+            return library.check_standard(sys.stdin.read(2049), args.provider)
 
 
 def main(argv=None):

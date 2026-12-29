@@ -66,7 +66,7 @@ O Hearlate separa o **reconhecimento de voz** (áudio para texto) da **traduçã
 
 **Grátis** é a opção inicial em Macs compatíveis com macOS 26 ou posterior. Baixe os pacotes de reconhecimento e tradução da Apple. Você pode copiar a transcrição para pedir a ata a uma IA. Também pode usar o Hy-MT local ou o Google, que recebe o texto.
 
-**Chave de API própria** é a opção inicial nas versões anteriores. Cole e valide uma chave da xAI Grok para reconhecimento, tradução e atas automáticas. A xAI recebe áudio e texto e cobra pelo uso. Você pode mudar de provedor. A tabela a seguir se aplica a essa opção.
+**Chave de API própria** é a opção inicial nas versões anteriores. Na Conexão rápida, escolha um provedor tudo-em-um (**xAI Grok** ou **OpenAI** recomendados, além de **Google Gemini**, **Alibaba Cloud Model Studio (Qwen)**, **Groq** e **Mistral**) e cole uma única chave para reconhecimento, tradução e atas automáticas. O provedor escolhido recebe áudio e texto e cobra pelo uso. Você também pode combinar provedores. A tabela a seguir se aplica a essa opção.
 
 | Função | O que faz | Se não estiver configurado |
 | --- | --- | --- |

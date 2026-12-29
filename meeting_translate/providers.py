@@ -134,6 +134,26 @@ def speech(cfg, stage="final"):
     )
 
 
+def standard_providers():
+    """支持一条龙「快速连接」的服务商：识别和翻译同一家、共用一把密钥且都有默认模型。"""
+    eligible = [
+        name
+        for name, c in CHAT.items()
+        if (s := SPEECH.get(name))
+        and not c.get("key_optional")
+        and not s.get("key_optional")
+        and c.get("base_url")
+        and s.get("base_url")
+        and c.get("key_service")
+        and c["key_service"] == s.get("key_service")
+        and all(c.get(k) for k in ("live_model", "final_model", "summary_model"))
+        and all(s.get(k) for k in ("model", "live_model"))
+    ]
+    priority = ("xai", "openai", "gemini", "qwen", "groq", "mistral")
+    order = {name: i for i, name in enumerate(priority)}
+    return sorted(eligible, key=lambda name: (order.get(name, len(order)), eligible.index(name)))
+
+
 def free_route(cfg):
     """免费路线：识别用 Mac 自带的，翻译由用户从 TRANSLATORS 里选，不写纪要，不用任何密钥。
     service_route 没写或为空，是用自己的密钥。"""

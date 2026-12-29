@@ -298,6 +298,28 @@ final class SettingsModel {
         arrange("speech")
     }
 
+    /// 在「快速连接」里切换一条龙服务商：识别和翻译同时切到同一家，清掉自定义地址和模型。
+    func chooseStandard(_ id: String) {
+        guard checking == nil, Services.standardProviders.contains(where: { $0.id == id }) else { return }
+        if Services.standardProvider(config)?.id == id {
+            customize = false
+            return
+        }
+        for key in ["chat_base_url", "stt_base_url", "chat_key_service", "keychain_service",
+                    "stt_model", "stt_live_model", "fallback_provider"] + Self.chatModelKeys {
+            if !config.string(key).isEmpty { set(key, "") }
+        }
+        addresses["chat_base_url"] = nil
+        addresses["stt_base_url"] = nil
+        set("live_asr", id)
+        set("final_asr", id)
+        set("chat_provider", id)
+        customize = false
+        refreshKeys()
+        arrange("speech")
+        arrange("chat")
+    }
+
     /// 用户改过模型或地址的，「高级」先展开，免得以为设置丢了。
     private func arrange(_ kind: String) {
         let chat = kind == "chat"
@@ -320,7 +342,7 @@ final class SettingsModel {
 
     /// 密钥换了，用这个密钥的几处旧测试结果都不作数。
     private func forgetChecks(_ keyService: String) {
-        checks["standardxai"] = nil
+        for p in Services.standardProviders where p.text("key_service") == keyService { checks["standard" + p.id] = nil }
         for e in [speech, finalSpeech].compactMap({ $0 }) where e.keyService == keyService { checks["speech" + e.id] = Check.none }
         if let chat, chat.keyService == keyService { checks["chat" + chat.id] = Check.none }
     }
@@ -346,7 +368,8 @@ final class SettingsModel {
     /// 候选密钥只用于本次验证。用户取消或验证失败时保留原密钥。
     func saveAndCheck(_ endpoint: Endpoint, kind: String) {
         guard checking == nil else { return }
-        let id = Services.standard(config) ? "standardxai" : kind + endpoint.id
+        let isStandard = kind == "standard" && Services.standard(config)
+        let id = kind + endpoint.id
         let text = typed[endpoint.keyService] ?? ""
         let candidate = Keychain.clean(text)
         if !text.isEmpty && candidate == nil {
@@ -374,7 +397,7 @@ final class SettingsModel {
             defer { if !Task.isCancelled { checking = nil } }
             do {
                 let message: String
-                if Services.standard(config), let key, let endpoint = speech {
+                if isStandard, let key, let endpoint = speech {
                     message = try await verifyStandard(endpoint, key)
                 } else {
                     let result = try await Backend.run(arguments, checkKey: key)
@@ -397,9 +420,9 @@ final class SettingsModel {
     }
 
     var verifyStandard: (Endpoint, String) async throws -> String = { endpoint, key in
-        let result = try await Backend.run(["check-standard"], checkKey: key)
+        let result = try await Backend.run(["check-standard", "--provider", endpoint.id], checkKey: key)
         guard result["ok"] as? Bool == true else { throw BackendError(message: L("操作没有完成")) }
-        try await XaiSpeech.checkConnection(endpoint, key: key)
+        try await SpeechDialects.checkConnection(endpoint, key: key)
         let sample = result["sample"] as? String ?? ""
         return L("实时识别、会后转写、翻译和纪要均已通过测试") + "\n" + sample
     }
@@ -629,20 +652,58 @@ private struct ServicesPane: View {
             }
             if model.route == .free {
                 FreeRouteSections(model: model)
-            } else if Services.standard(model.config), !model.customize, let endpoint = model.speech {
+            } else if let standard = Services.standardProvider(model.config), !model.customize, let endpoint = model.speech {
                 Section {
+                    Picker(selection: Binding(get: { standard.id }, set: model.chooseStandard)) {
+                        let main = Services.standardProviders.prefix(3)
+                        let others = Services.standardProviders.dropFirst(3)
+                        ForEach(main) { provider in
+                            Text(Services.isRecommendedStandard(provider.id) ? L("{0}（推荐）", provider.name) : provider.name)
+                                .tag(provider.id)
+                        }
+                        if !others.isEmpty {
+                            Divider()
+                            ForEach(others) { provider in
+                                Text(Services.isRecommendedStandard(provider.id) ? L("{0}（推荐）", provider.name) : provider.name)
+                                    .tag(provider.id)
+                            }
+                        }
+                    } label: {
+                        Text(L("服务商"))
+                        Text(endpoint.options["stream"] != nil
+                             ? L("推荐 xAI Grok 或 OpenAI，支持边说边出字。")
+                             : L("说完一句出一句；如需边说边出字，推荐 xAI Grok 或 OpenAI。"))
+                    }
                     KeyRow(model: model, endpoint: endpoint, kind: "standard")
                     Picker(L("译成"), selection: model.text("target_language")) {
                         ForEach(Services.targets, id: \.code) { Text($0.name).tag($0.code) }
                     }
-                } header: { Text(L("快速连接") + " · xAI Grok") } footer: {
-                    Text(L("一把密钥即可使用。音频和文字发给 xAI，按用量收费。测试只用静音和示例文字，可能产生少量费用。通过后密钥存入本机钥匙串。"))
+                } header: { Text(L("快速连接") + " · " + standard.name) } footer: {
+                    Text(L("一把密钥即可使用。音频和文字发给 {0}，按用量收费。测试只用静音和示例文字，可能产生少量费用。通过后密钥存入本机钥匙串。", standard.name))
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Button(L("自定义服务组合")) { model.customize = true }
             } else {
                 if Services.standard(model.config) {
                     Button(L("快速连接")) { model.customize = false }
+                } else {
+                    Menu(L("快速连接")) {
+                        let main = Services.standardProviders.prefix(3)
+                        let others = Services.standardProviders.dropFirst(3)
+                        ForEach(main) { provider in
+                            Button(Services.isRecommendedStandard(provider.id) ? L("{0}（推荐）", provider.name) : provider.name) {
+                                model.chooseStandard(provider.id)
+                            }
+                        }
+                        if !others.isEmpty {
+                            Divider()
+                            ForEach(others) { provider in
+                                Button(Services.isRecommendedStandard(provider.id) ? L("{0}（推荐）", provider.name) : provider.name) {
+                                    model.chooseStandard(provider.id)
+                                }
+                            }
+                        }
+                    }
                 }
                 OwnKeys(model: model)
             }
@@ -862,8 +923,8 @@ private struct KeyRow: View {
     let kind: String
     var shared = false
 
-    private var provider: Provider? { (kind == "chat" ? Services.chatProviders : Services.speechProviders).first { $0.id == endpoint.id } }
-    private var id: String { Services.standard(model.config) ? "standardxai" : kind + endpoint.id }
+    private var provider: Provider? { (kind == "chat" || kind == "standard" ? Services.chatProviders : Services.speechProviders).first { $0.id == endpoint.id } }
+    private var id: String { kind + endpoint.id }
     private var hasKey: Bool { model.saved.contains(endpoint.keyService) }
     private var empty: Bool { model.typed[endpoint.keyService]?.isEmpty ?? true }
     private var paste: Bool { kind == "standard" && empty && !hasKey }
@@ -889,8 +950,9 @@ private struct KeyRow: View {
                     }
                     Button(actionTitle) {
                         if paste {
-                            guard let text = NSPasteboard.general.string(forType: .string), let key = Keychain.clean(text), key.hasPrefix("xai-"), key.count >= 16 else {
-                                model.checks[id] = .bad(L("未识别到 xAI 密钥，请手动粘贴"))
+                            guard let text = NSPasteboard.general.string(forType: .string),
+                                  let key = Services.looksLikeKey(text, providerID: endpoint.id) else {
+                                model.checks[id] = .bad(L("未识别到 {0} 密钥，请手动粘贴", provider?.name ?? endpoint.name))
                                 return
                             }
                             model.typed[endpoint.keyService] = key

@@ -399,7 +399,35 @@ func tone(_ seconds: Double, _ level: Float = 0.2) -> [Float] {
                 precondition(!ready)
             }
             precondition(server.frames.isEmpty)
+            server.stop()
         }
+        // OpenAI 实时通道握手：发 session.update，收到 session.updated 即通过，不发音频
+        for ready in [true, false] {
+            let server = try SocketServer(greeting: [#"{"type":"session.created"}"#]) { data, _ in
+                if object(data)["type"] as? String == "session.update" {
+                    return [ready ? #"{"type":"session.updated"}"# : #"{"type":"error","error":{"code":"invalid_api_key"}}"#]
+                }
+                return []
+            }
+            var cfg = Config()
+            cfg.raw["live_asr"] = "openai"
+            cfg.raw["final_asr"] = "openai"
+            cfg.raw["stt_base_url"] = server.url
+            let endpoint = Services.speech(cfg, stage: .live)!
+            do {
+                try await SpeechDialects.checkConnection(endpoint, key: "candidate")
+                precondition(ready)
+            } catch {
+                precondition(!ready)
+            }
+            precondition(server.frames.allSatisfy { object($0)["type"] as? String != "input_audio_buffer.append" })
+            server.stop()
+        }
+        // 非流式一条龙服务商（如 Gemini）不需要 WebSocket 握手
+        var geminiCfg = Config()
+        geminiCfg.raw["live_asr"] = "gemini"
+        geminiCfg.raw["final_asr"] = "gemini"
+        try await SpeechDialects.checkConnection(Services.speech(geminiCfg, stage: .live)!, key: "candidate")
         print("PASS standard speech handshake without audio")
     }
 
