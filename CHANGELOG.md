@@ -2,23 +2,43 @@
 
 记录用户能感觉到的变化。版本号由 macOS 和 Windows 两个客户端共用。
 
-## 未发布
-
-### English
-
-- On Mac, Quick setup now offers six all-in-one providers with a single key: xAI Grok or OpenAI (recommended), Google Gemini, Alibaba Cloud Model Studio, Groq and Mistral.
-- Windows now has multiple speech and translation providers, four interface languages, live minutes, caption refinement, glossary fixes, notes and in-meeting help.
-- Windows adds a meeting library with search and questions across meetings, minutes templates, follow-up drafts, a task list, audio/video import, Word, subtitle and Markdown export, notes folder sync, sending minutes to group chats, and moving old recordings to the Recycle Bin.
-- On Windows, live minutes, caption refinement and AI term correction are on by default and make extra calls to your translation service, which may cost more. Turn them off in Settings.
-- On Windows, the app checks GitHub once a day for a new version. Turn this off in Settings.
+## 1.0.9（2026-12-30）
 
 ### 简体中文
 
-- Mac 的「快速连接」可选六家服务商，一把密钥就能用：推荐 xAI Grok 或 OpenAI，也支持 Google Gemini、阿里云百炼、Groq、Mistral。
-- Windows 支持多家识别和翻译服务、四种界面语言、实时纪要、字幕校准、术语纠错、会中笔记和会中帮手。
-- Windows 新增会议库：搜索、跨会议提问、纪要模板、跟进邮件草稿、待办清单、导入音视频、导出 Word、字幕和 Markdown、同步到笔记文件夹、发到群里，也可以把旧录音移到回收站。
-- Windows 的实时纪要、字幕校准和 AI 纠错默认打开，会多调用翻译服务，可能增加费用，可在设置里关掉。
-- Windows 每天到 GitHub 查一次新版，可在设置里关掉。
+- **Mac 快速连接**可选 xAI Grok、OpenAI、Google Gemini、阿里云百炼、Groq 或 Mistral。用同一家的一把密钥完成识别、翻译和纪要。
+- **Windows 会中**可分别选择识别和翻译服务，查看实时纪要、校准字幕、纠正术语、记笔记和使用会中帮手。快速连接仍用 xAI Grok。新增英语、西班牙语和巴西葡萄牙语界面选项，部分文字仍显示中文。
+- **Windows 会后**可在会议库搜索、跨场提问、套用纪要模板、起草跟进邮件和管理待办。支持导入音视频、导出 Word、字幕和 Markdown、同步笔记、发送纪要到群聊，以及将旧录音移到回收站。
+- Windows 默认开启实时纪要、字幕校准和 AI 术语纠错，可能增加服务费用。每日检查 GitHub 更新也默认开启。均可在设置中关闭。
+
+[安装与使用](https://github.com/inkharbor7665/Hearlate/blob/v1.0.9/README.md) · Mac 需 Apple 芯片和 macOS 14.4+，应用未经 Apple 公证。Windows x64 安装包未签名。请核对 SHA256SUMS.txt。
+
+### English
+
+- **Mac Quick Connect** now accepts one key from xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq or Mistral for speech recognition, translation and minutes.
+- **During a call on Windows**, choose speech and translation providers independently, follow live minutes, refine captions, correct terms, take notes and ask for help. Quick Connect still uses xAI Grok. Choose Chinese, English, Spanish or Brazilian Portuguese. Some labels remain in Chinese.
+- **After a call on Windows**, search and ask questions across meetings, apply minutes templates, draft follow-ups and track tasks. Import audio or video, export Word documents, subtitles and Markdown, sync notes, send minutes to group chats or move old recordings to the Recycle Bin.
+- Windows enables live minutes, caption refinement and AI term correction by default. These can increase provider charges. Daily GitHub update checks are also on by default. Disable any of these in Settings.
+
+[Installation and guide](https://github.com/inkharbor7665/Hearlate/blob/v1.0.9/README.en.md) · Apple Silicon, macOS 14.4+ (not notarized) or Windows x64 (unsigned installer). Check SHA256SUMS.txt.
+
+### Español
+
+- **Conexión rápida en Mac** admite una sola clave de xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq o Mistral para el reconocimiento de voz, la traducción y las actas.
+- **Durante la reunión en Windows**, elige por separado los servicios de voz y traducción. Consulta el acta en vivo, revisa los subtítulos, corrige términos, toma notas y pide ayuda. La conexión rápida sigue usando xAI Grok. La interfaz admite chino, inglés, español y portugués de Brasil. Algunos textos siguen en chino.
+- **Después de la reunión en Windows**, busca y haz preguntas sobre varias reuniones, aplica plantillas, redacta correos y gestiona tareas. Importa audio o vídeo, exporta a Word, subtítulos y Markdown, sincroniza notas, envía actas a grupos o mueve grabaciones a la papelera.
+- En Windows, el acta en vivo, la revisión de subtítulos y la corrección de términos con IA están activadas por defecto y pueden aumentar el coste. También se buscan actualizaciones a diario en GitHub. Puedes desactivar cada opción en Ajustes.
+
+[Instalación y guía](https://github.com/inkharbor7665/Hearlate/blob/v1.0.9/README.es.md) · Mac con chip de Apple y macOS 14.4 o posterior (sin notarización) o Windows x64 (instalador sin firma). Comprueba SHA256SUMS.txt.
+
+### Português (BR)
+
+- **Conexão rápida no Mac** aceita uma única chave da xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq ou Mistral para reconhecimento de voz, tradução e atas.
+- **Durante a reunião no Windows**, escolha serviços de voz e tradução separadamente. Acompanhe a ata ao vivo, revise legendas, corrija termos, faça anotações e peça ajuda. A conexão rápida continua usando xAI Grok. A interface oferece chinês, inglês, espanhol e português do Brasil. Alguns textos continuam em chinês.
+- **Depois da reunião no Windows**, pesquise e faça perguntas sobre várias reuniões, use modelos de ata, redija e-mails e acompanhe tarefas. Importe áudio ou vídeo, exporte para Word, legendas e Markdown, sincronize notas, envie atas para grupos ou mova gravações antigas para a Lixeira.
+- No Windows, a ata ao vivo, a revisão das legendas e a correção de termos por IA vêm ativadas e podem aumentar os custos. A verificação diária de atualizações no GitHub também vem ativada. Você pode desativar cada opção nas configurações.
+
+[Instalação e guia](https://github.com/inkharbor7665/Hearlate/blob/v1.0.9/README.pt-BR.md) · Mac com chip da Apple e macOS 14.4 ou posterior (sem notarização) ou Windows x64 (instalador sem assinatura). Confira SHA256SUMS.txt.
 
 ## 1.0.8（2026-12-29）
 
