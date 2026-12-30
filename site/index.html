@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- 示例会议以前就在这个网址，发出去的链接都带 ?lang=，转到它现在的位置 -->
+<script>if(/[?&]lang=/.test(location.search))location.replace('demo/'+location.search+location.hash)</script>
+<title>Hearlate · 对方说外语，你看中文</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="开会时显示双语字幕，边开会边写纪要。直接听电脑播放的声音，不派机器人入会。开源，支持 Mac 和 Windows。">
+<meta name="theme-color" content="#0e1b1c">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/heading.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
+<noscript><style>.ctl button,.tune,.ways{display:none}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#top">跳到正文</a>
+
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 28 26"><path d="M3 11v5m5-9v13m6-17v20m6-15v10m5-7v4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3"/></symbol>
+  <symbol id="hide" viewBox="0 0 24 24"><path d="M3 12s3.4-6 9-6 9 6 9 6-3.4 6-9 6-9-6-9-6zM4 4l16 16M12 9.5a2.5 2.5 0 1 1 0 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></symbol>
+  <symbol id="unhide" viewBox="0 0 24 24"><path d="M3 12s3.4-6 9-6 9 6 9 6-3.4 6-9 6-9-6-9-6zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" stroke="currentColor" stroke-linecap="round" stroke-width="3"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+  <symbol id="again" viewBox="0 0 24 24"><path d="M18.5 12a6.5 6.5 0 1 1-2-4.7M17 3.5v4.3h-4.3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></symbol>
+</svg>
+
+<header class="nav">
+  <a class="brand" href="#top"><svg width="26" height="24" aria-hidden="true"><use href="#logo"/></svg>Hearlate</a>
+  <nav aria-label="主导航">
+    <a href="#captions">字幕</a>
+    <a href="#minutes">纪要</a>
+    <a href="#privacy">隐私</a>
+    <a href="https://github.com/inkharbor7665/Hearlate">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<!-- 字幕条固定在窗口底部，从首屏一直跟到纪要屏 -->
+<div class="film" data-lang="en">
+
+  <section class="hero" id="top">
+    <div class="copy">
+      <h1>对方说外语，<br>你看中文。</h1>
+      <p>双语字幕跟着说话人出现，议题、结论和待办边开会边写好。不派机器人入会。</p>
+      <div class="cta">
+        <a class="go" href="demo/?lang=zh">看一段示例</a>
+        <a href="#download">下载 Mac 版</a>
+      </div>
+    </div>
+    <!-- 西语、葡语的画面由 main.js 在页面加载完以后补上，不拖慢首屏 -->
+    <div class="pic">
+      <picture data-for="en">
+        <source media="(max-width:900px),(max-aspect-ratio:1/1)" srcset="img/a1-narrow.webp" width="1340" height="941">
+        <img src="img/a1.webp" width="1672" height="941" alt="一位戴耳机的女士对着电脑开视频会，正说到一半" fetchpriority="high">
+      </picture>
+    </div>
+  </section>
+
+  <section class="captions" id="captions">
+    <div class="intro">
+      <h2><span>换一种外语，</span><span>中文照样看。</span></h2>
+      <p>点一个人，这场会就换成对方的语言。Zoom、Teams、腾讯会议都能用，它听的是电脑播放的声音。</p>
+    </div>
+    <div class="faces" role="group" aria-label="换一个人说话">
+      <button type="button" value="en" aria-pressed="true"><img src="img/face-en.webp" width="900" height="750" loading="lazy" alt=""><span><b>英语</b> <i lang="en">English</i></span></button>
+      <button type="button" value="es" aria-pressed="false"><img src="img/face-es.webp" width="900" height="750" loading="lazy" alt=""><span><b>西语</b> <i lang="es">Español</i></span></button>
+      <button type="button" value="pt-BR" aria-pressed="false"><img src="img/face-pt.webp" width="900" height="750" loading="lazy" alt=""><span><b>葡语</b> <i lang="pt-BR">Português</i></span></button>
+    </div>
+    <!-- 这几个开关和软件字幕窗里的一样，改的是下面那条字幕 -->
+    <div class="tune" role="group" aria-label="调一调下面的字幕条">
+      <div><p><b>字号</b>坐远一点也看得清。</p><span class="size"><button type="button" id="smaller" aria-label="字小一点">小</button><button type="button" id="bigger" aria-label="字大一点">大</button></span></div>
+      <div><p><b>只留译文</b>嫌挡画面，就收窄一点。</p><button type="button" class="switch" id="compact" aria-pressed="false" aria-label="只留译文"></button></div>
+      <div><p><b>标出数字</b>金额、数量和日期一眼看到。</p><button type="button" class="switch" id="marks" aria-pressed="true" aria-label="标出数字"></button></div>
+    </div>
+  </section>
+
+  <section class="minutes" id="minutes">
+    <div class="lead">
+      <h2>话说到哪，<br>纪要写到哪。</h2>
+      <p>议题、结论和待办随发言更新，金额和日期自动标出。散会时，谁答应了什么已经列好。</p>
+      <p class="fine">想让它自动写纪要，需要填你自己的 API 密钥。免费模式只出字幕和文字记录，可以复制给你常用的 AI 来写。</p>
+      <p class="fine">示例里的会议和人物是虚构的，演示加快了速度。真实会议里，每说几句或隔一分钟左右更新一次。</p>
+    </div>
+
+    <!-- .desk 就是照片里那块屏幕，照片按它的大小对齐。窄屏不放照片，改用画出来的外框 -->
+    <div class="desk">
+      <img class="room" src="img/a4.webp" width="1536" height="1024" loading="lazy" alt="">
+      <div class="screen">
+        <div class="app">
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i>Hearlate</div>
+          <div class="tools" aria-hidden="true"><span class="seg"><i>实时字幕</i><i>实时纪要</i><i>并排</i></span><span class="find">在本场字幕里查找</span><span class="key">复制全部</span></div>
+          <div class="cols">
+            <!-- 台词与 windows/review/sample.js 一致，tests/test_site.py 会核对 -->
+            <ol class="lines" aria-label="双语文字记录">
+              <li data-at="0"><time>00:00</time><p class="zh">最新报价是 <mark>48,500 美元</mark>，不含运费。</p><p class="src" lang="en" data-es="La cotización actualizada es de USD 48.500,00, sin flete." data-pt-br="A cotação atualizada é de USD 48.500,00, sem frete.">The updated quote is USD 48,500.00, excluding freight.</p></li>
+              <li data-at="1"><time>00:06</time><p class="zh"><mark>900 美元</mark>运费还是单独计算吗？</p><p class="src" lang="en" data-es="¿El flete de USD 900 sigue cobrándose por separado?" data-pt-br="O frete de USD 900 continua cobrado à parte?">Is the USD 900 freight still billed separately?</p></li>
+              <li data-at="2"><time>00:11</time><p class="zh">对。样品 <mark>5 公斤</mark>，订单 <mark>20 吨</mark>。</p><p class="src" lang="en" data-es="Sí. Son 5 kg de muestras, y 20 toneladas para el pedido." data-pt-br="Sim. São 5 kg de amostras, e 20 toneladas para o pedido.">Yes. 5 kg for samples, and 20 tons for the order.</p></li>
+              <li data-at="3"><time>00:18</time><p class="zh">我们预付 <mark>30%</mark>，余款交货后结清。</p><p class="src" lang="en" data-es="Pagamos un 30% de anticipo y el saldo tras la entrega." data-pt-br="Pagamos 30% de entrada e o restante após a entrega.">We pay a 30% deposit upfront and the balance after delivery.</p></li>
+              <li data-at="4"><time>00:24</time><p class="zh">交货日期定在 <mark>7 月 15 日</mark>。</p><p class="src" lang="en" data-es="La entrega queda programada para el 15 de julio." data-pt-br="A entrega ficou marcada para 15 de julho.">Delivery is scheduled for July 15.</p></li>
+              <li data-at="5"><time>00:29</time><p class="zh">我会在周五发合同。</p><p class="src" lang="en" data-es="Voy a enviar el contrato el viernes." data-pt-br="Vou enviar o contrato na sexta-feira.">I will send the contract on Friday.</p></li>
+              <li data-at="6"><time>00:34</time><p class="zh">我明天会发邮件确认运费。</p><p class="src" lang="en" data-es="Voy a confirmar el flete por correo mañana." data-pt-br="Vou confirmar o frete por e-mail amanhã.">I will confirm the freight by email tomorrow.</p></li>
+            </ol>
+            <div class="mins">
+              <h3 class="head">实时纪要</h3>
+              <h4 data-at="0">实时滚动纪要</h4>
+              <p class="roll" data-at="0"><span data-at="0">最新报价是 <mark>48,500 美元</mark>，不含运费。</span> <span data-at="4">交货日期定在 <mark>7 月 15 日</mark>。</span></p>
+              <h4 data-at="1">实时议题</h4>
+              <div class="topic" data-at="1"><p><time>00:06</time><b>订单与运费</b><i class="chip">讨论中</i></p><p class="pt" data-at="2"><span data-at="2">• <mark>20 吨</mark></span><span data-at="3">，预付 <mark>30%</mark></span></p></div>
+              <h4 data-at="4">结论</h4>
+              <p class="row done" data-at="4"><span>交货日期定在 <mark>7 月 15 日</mark>。</span><time>00:24</time></p>
+              <h4 data-at="5">待办</h4>
+              <p class="row todo" data-at="5"><span>发送合同 <i class="chip">我</i><i class="chip due">周五</i></span><time>00:29</time></p>
+              <p class="row todo" data-at="6"><span>邮件确认运费 <i class="chip">Elena</i><i class="chip due">明天</i></span><time>00:34</time></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="caption" role="group" aria-label="字幕条示例">
+    <div class="ctl">
+      <span class="level" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <time class="now">00:00</time>
+      <div class="langs" role="group" aria-label="对方说的语言">
+        <button type="button" value="en" aria-pressed="true">英语</button><button type="button" value="es" aria-pressed="false">西语</button><button type="button" value="pt-BR" aria-pressed="false">葡语</button>
+      </div>
+      <span class="to">→ 简体中文</span>
+      <button type="button" class="ico" id="run" aria-label="暂停字幕"><svg width="22" height="22" aria-hidden="true"><use href="#pause"/></svg></button>
+      <button type="button" class="ico" id="fold" aria-label="收起字幕" aria-expanded="true"><svg width="22" height="22" aria-hidden="true"><use href="#hide"/></svg></button>
+    </div>
+    <div class="say">
+      <p class="zh">最新报价是 <mark>48,500 美元</mark>，不含运费。</p>
+      <p class="src" lang="en">The updated quote is USD 48,500.00, excluding freight.</p>
+    </div>
+  </div>
+</div>
+
+<section class="review light" id="review">
+  <div class="intro">
+    <h2><span>上次报多少，</span><span>并排看。</span></h2>
+    <p>把两场谈判放在一起，报价、付款和交期一条条对。在软件里点时间，就从那句话开始重听。</p>
+  </div>
+  <!-- 句子和时间与 windows/review/sample.js 一致，分类也按软件的「商务核对」，tests/test_site.py 会核对 -->
+  <table class="versus">
+    <caption>北港两场谈判的原话对照，虚构示例</caption>
+    <thead><tr><td></td><th scope="col"><time>06/11</time>初轮询价</th><th scope="col"><time>06/18</time>确认订单</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">报价与数量</th>
+        <td><p><time>00:00</time><span>初步报价是 <mark>51,000 美元</mark>，不含运费。</span></p><p><time>00:06</time><span>能否先订 <mark>15 吨</mark>？</span></p></td>
+        <td><p><time>00:00</time><span>最新报价是 <mark>48,500 美元</mark>，不含运费。</span></p><p><time>00:11</time><span>对。样品 <mark>5 公斤</mark>，订单 <mark>20 吨</mark>。</span></p></td></tr>
+      <tr><th scope="row">付款条件</th>
+        <td><p><time>00:16</time><span>我们希望改善付款条件。</span></p></td>
+        <td><p><time>00:18</time><span>我们预付 <mark>30%</mark>，余款交货后结清。</span></p></td></tr>
+      <tr><th scope="row">交期与承诺</th>
+        <td><p><time>00:11</time><span>预计 <mark>7 月 10 日</mark>交货。</span></p></td>
+        <td><p><time>00:24</time><span>交货日期定在 <mark>7 月 15 日</mark>。</span></p></td></tr>
+    </tbody>
+  </table>
+  <p class="try"><a href="demo/?lang=zh">打开这两场示例会议</a>，不用安装。</p>
+
+  <div class="around">
+    <div><h3>会前，备好词库</h3><p>客户名、产品名和术语先存好，识别时会参考。每个客户可以单独一份。</p></div>
+    <div><h3>会后，直接问</h3><p>问「哪次谈到 30% 预付款？」，答案会标出处。这项要用自己的 API 密钥。</p></div>
+    <div><h3>待办合成一张</h3><p>每场纪要里没做完的事列在一起，也能放进 Mac 的「提醒事项」。</p></div>
+    <div><h3>带走哪种都行</h3><p>Word、字幕、Markdown、表格都能导出。以前的录音和视频也可以导进来整理。</p></div>
+  </div>
+</section>
+
+<section class="services light" id="services">
+  <div class="intro">
+    <h2><span>两种用法，</span><span>先试免费的。</span></h2>
+    <p>随时可以在设置里换，填过的配置会留着。</p>
+  </div>
+  <div class="routes">
+    <div class="route free">
+      <h3>免费</h3>
+      <dl>
+        <div><dt>要什么电脑</dt><dd>macOS 26 及以上，支持的 Apple 芯片 Mac</dd></div>
+        <div><dt>开始前</dt><dd>下载会上要用的语言包</dd></div>
+        <div><dt>识别和翻译</dt><dd>用 Mac 自带的识别和 Apple 翻译。翻译也可以换成谷歌，或在本机跑的 Hy-MT3</dd></div>
+        <div><dt>纪要</dt><dd>不自动写。点一下复制全文，贴给你常用的 AI</dd></div>
+        <div><dt>花费</dt><dd>不花钱</dd></div>
+        <div class="heed"><dt>要留意</dt><dd>免费翻译常把金额、折扣和付款条件译错。软件会提醒一部分，价格和条款请看原文</dd></div>
+      </dl>
+    </div>
+    <div class="route own">
+      <h3>自带 API 密钥</h3>
+      <dl>
+        <div><dt>要什么电脑</dt><dd>macOS 14.4 及以上，Apple 芯片</dd></div>
+        <div><dt>开始前</dt><dd>去服务商那里开通，粘贴一把密钥</dd></div>
+        <div><dt>识别和翻译</dt><dd>六家选一家：xAI Grok、OpenAI、Google Gemini、阿里云百炼、Groq、Mistral。也能两边各选一家</dd></div>
+        <div><dt>纪要</dt><dd>边开会边更新，散会后再出完整的一份</dd></div>
+        <div><dt>花费</dt><dd>按用量付给服务商，Hearlate 不另外收费</dd></div>
+        <div class="heed"><dt>要留意</dt><dd>接口按各家官方文档写成，还没有逐家用真实账号验证。换服务后，先用一小段录音试试</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="privacy" id="privacy">
+  <h2><span>声音和文字，</span><span>会发给谁？</span></h2>
+  <div class="ways" role="group" aria-label="按哪种用法看">
+    <button type="button" value="free" aria-pressed="true">免费</button><button type="button" value="own" aria-pressed="false">自带 API</button><button type="button" value="local" aria-pressed="false">全在本机</button>
+  </div>
+  <!-- 依据 docs/services.md 的「各家会收到什么」，改了那边要同步这里 -->
+  <div class="credits">
+    <div data-way="free">
+      <h3>免费</h3>
+      <dl>
+        <div><dt>会议的声音</dt><dd>留在这台 Mac</dd></div>
+        <div><dt>字幕和译文</dt><dd>留在这台 Mac。换成谷歌翻译后，每句话都会发给谷歌</dd></div>
+        <div><dt>纪要</dt><dd>不自动写。你贴给哪家 AI，就由哪家收到</dd></div>
+        <div><dt>录音和文字记录</dt><dd>存在你的 Mac 上，没有另外加密</dd></div>
+        <div><dt>检查新版本</dt><dd>GitHub，只问版本号，可以关掉</dd></div>
+      </dl>
+    </div>
+    <div data-way="own">
+      <h3>自带 API</h3>
+      <dl>
+        <div><dt>会议的声音、词库</dt><dd>你选的识别服务</dd></div>
+        <div><dt>发言、译文、词库、笔记和会议名</dt><dd>你选的翻译服务，用来翻译和写纪要</dd></div>
+        <div><dt>API 密钥</dt><dd>存在 macOS 钥匙串里</dd></div>
+        <div><dt>录音和文字记录</dt><dd>存在你的 Mac 上，没有另外加密</dd></div>
+        <div><dt>检查新版本</dt><dd>GitHub，只问版本号，可以关掉</dd></div>
+      </dl>
+    </div>
+    <div data-way="local">
+      <h3>全在本机</h3>
+      <dl>
+        <div><dt>会议的声音</dt><dd>留在这台 Mac，用 Mac 自带识别或 Whisper</dd></div>
+        <div><dt>字幕、译文和纪要</dt><dd>留在这台 Mac，用 Ollama 或 LM Studio 里的模型</dd></div>
+        <div><dt>录音和文字记录</dt><dd>存在你的 Mac 上，没有另外加密</dd></div>
+        <div><dt>检查新版本</dt><dd>GitHub，只问版本号，可以关掉</dd></div>
+      </dl>
+    </div>
+  </div>
+  <div class="vow">
+    <p>录音前，请先取得参会者同意。</p>
+    <p>重要的金额和日期，以原录音为准。</p>
+  </div>
+  <p class="fine">共享屏幕时可以请求隐藏字幕窗，但较新的 macOS 和一些会议软件不理会这个请求，对方仍可能看到。<a href="https://github.com/inkharbor7665/Hearlate/blob/main/docs/services.md">看完整的数据去向</a></p>
+</section>
+
+<section class="download" id="download">
+  <picture class="dusk">
+    <source media="(max-width:900px),(max-aspect-ratio:1/1)" srcset="img/a5-narrow.webp" width="1000" height="941">
+    <img src="img/a5.webp" width="1672" height="941" loading="lazy" alt="">
+  </picture>
+  <div class="copy">
+    <h2>下次开外语会，<br>先打开它。</h2>
+    <p>要用 Apple 芯片的 Mac，macOS 14.4 及以上。代码开源，MIT 许可。</p>
+    <div class="cta">
+      <a class="go" href="https://github.com/inkharbor7665/Hearlate/releases/latest">下载 Mac 版</a>
+      <a href="https://github.com/inkharbor7665/Hearlate/blob/main/docs/guide.md#windows">Windows 版</a>
+    </div>
+    <p class="fine">在下载页选名字以 macOS-arm64.dmg 结尾的文件。Windows 版没有免费模式，要先配置识别服务。</p>
+  </div>
+  <div class="open">
+    <h3>第一次打开，要放行一次</h3>
+    <p>Mac 版还没有做苹果公证，系统会拦一下。照这三步走，更新后可能要再来一次。</p>
+    <ol>
+      <li>
+        <div class="shot drag" aria-hidden="true"><span class="appicon"><svg width="34" height="32"><use href="#logo"/></svg></span><svg class="arrow" width="54" height="16" viewBox="0 0 54 16"><path d="M1 8h50M44 1.500l7 6.500-7 6.500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="folder"></span></div>
+        <p>打开下载的文件，把 Hearlate 拖进「应用程序」。</p>
+      </li>
+      <li>
+        <div class="shot" aria-hidden="true"><div class="alert"><b>未打开「Hearlate」</b><span>Apple 无法验证…</span><i class="hit">完成</i><i>移到废纸篓</i></div></div>
+        <p>双击 Hearlate。系统说无法验证时，点「完成」。</p>
+      </li>
+      <li>
+        <div class="shot" aria-hidden="true"><div class="pane"><b>隐私与安全性</b><p><span>已阻止「Hearlate」</span><i class="hit">仍要打开</i></p></div></div>
+        <p>打开「系统设置 → 隐私与安全性」，拉到最下面，点「仍要打开」。</p>
+      </li>
+    </ol>
+    <p class="fine">图是示意，文字以你的系统为准。想核对安装包，下载页里有 SHA256SUMS.txt。</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>画面由 AI 生成，人物、公司和会议均为虚构。</p>
+  <p><a href="https://github.com/inkharbor7665/Hearlate/blob/main/docs/guide.md">使用指南</a><a href="https://github.com/inkharbor7665/Hearlate/blob/main/CHANGELOG.md">更新日志</a><a href="https://github.com/inkharbor7665/Hearlate/releases/latest">全部下载</a><a href="https://github.com/inkharbor7665/Hearlate">GitHub</a></p>
+</footer>
+</body>
+</html>
