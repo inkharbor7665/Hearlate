@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "site/**"
       - "windows/review/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -24,12 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
-      - name: Stage static demo site
-        run: |
-          mkdir -p _site
-          cp windows/review/index.html windows/review/review.css windows/review/review.js \
-            windows/review/sample.js windows/review/trade.js LICENSE _site/
-          touch _site/.nojekyll
+      - name: 拼出官网和示例页
+        run: bash site/stage.sh _site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
