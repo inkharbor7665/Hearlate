@@ -2,15 +2,15 @@
 
 **简体中文** · [English](README.en.md) · [Español](README.es.md) · [Português (BR)](README.pt-BR.md)
 
-[![Tests](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml/badge.svg)](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [**v1.0.9**](https://github.com/inkharbor7665/Hearlate/releases/tag/v1.0.9)
+[![Tests](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml/badge.svg)](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [**v1.0.10**](https://github.com/inkharbor7665/Hearlate/releases/tag/v1.0.10)
 
 **开会时看双语字幕和实时纪要，会后点时间回听每一笔报价。**
 
 Hearlate 直接录制电脑播放的声音，可同时录下麦克风。无需机器人入会，录音和会议记录保存在本机。支持 macOS 和 Windows。
 
-**[▶ 试一场双语谈判](https://inkharbor7665.github.io/Hearlate/?lang=zh)**　·　[macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-macOS-arm64.dmg)　·　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-Windows-x64.exe)
+**[▶ 试一场双语谈判](https://inkharbor7665.github.io/Hearlate/?lang=zh)**　·　[macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-macOS-arm64.dmg)　·　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-Windows-x64.exe)
 
-[离线示例包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/SHA256SUMS.txt) · [安装与使用指南](docs/guide.md)
+[离线示例包](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/SHA256SUMS.txt) · [安装与使用指南](docs/guide.md)
 
 ![悬浮字幕窗，点击右上角图标可隐藏](docs/caption-full.png)
 

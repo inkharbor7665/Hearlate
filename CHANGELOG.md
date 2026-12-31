@@ -2,31 +2,43 @@
 
 记录用户能感觉到的变化。版本号由 macOS 和 Windows 两个客户端共用。
 
-## 未发布
+## 1.0.10（2026-12-31）
 
 ### 简体中文
 
 - **Windows 快速连接**与 Mac 一致，可选 xAI Grok、OpenAI、Google Gemini、阿里云百炼、Groq 或 Mistral。
 - **Windows 界面**补全英语、西班牙语和巴西葡萄牙语，提示、报错、发到群里的纪要和商务核对页也会跟随界面语言。
 - **Windows 会中麦克风断开**后自动重连，录音不中断，断开的时段记为录音缺失。
+- **Windows 更换服务**时，密钥和配置一起切换，保存失败会恢复原来的设置。
+
+[安装与使用](https://github.com/inkharbor7665/Hearlate/blob/v1.0.10/README.md) · Mac 需 Apple 芯片和 macOS 14.4+，应用未经 Apple 公证。Windows x64 安装包未签名。请核对 SHA256SUMS.txt。
 
 ### English
 
 - **Windows Quick Connect** now matches the Mac: choose xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq or Mistral.
 - **The Windows interface** is fully translated into English, Spanish and Brazilian Portuguese, including messages, errors, minutes sent to group chats and the business review page.
 - **If the microphone drops out during a call on Windows**, Hearlate reconnects it while recording continues. The gap is marked as missing audio.
+- **When you change providers on Windows**, the key and settings switch together. If saving fails, your previous setup is restored.
+
+[Installation and guide](https://github.com/inkharbor7665/Hearlate/blob/v1.0.10/README.en.md) · Apple Silicon, macOS 14.4+ (not notarized) or Windows x64 (unsigned installer). Check SHA256SUMS.txt.
 
 ### Español
 
 - **La conexión rápida en Windows** ya es igual que en Mac: elige xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq o Mistral.
 - **La interfaz de Windows** está traducida por completo al inglés, español y portugués de Brasil, incluidos avisos, errores, actas enviadas a grupos y la página de revisión comercial.
 - **Si el micrófono se desconecta durante una reunión en Windows**, Hearlate lo vuelve a conectar sin detener la grabación. El tramo queda marcado como audio faltante.
+- **Al cambiar de proveedor en Windows**, la clave y la configuración cambian a la vez. Si no se pueden guardar, se restaura la configuración anterior.
+
+[Instalación y guía](https://github.com/inkharbor7665/Hearlate/blob/v1.0.10/README.es.md) · Mac con chip de Apple y macOS 14.4 o posterior (sin notarización) o Windows x64 (instalador sin firma). Comprueba SHA256SUMS.txt.
 
 ### Português (BR)
 
 - **A conexão rápida no Windows** agora é igual à do Mac: escolha xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq ou Mistral.
 - **A interface do Windows** está totalmente traduzida para inglês, espanhol e português do Brasil, incluindo avisos, erros, atas enviadas a grupos e a página de revisão comercial.
 - **Se o microfone cair durante uma reunião no Windows**, o Hearlate o reconecta sem parar a gravação. O trecho fica marcado como áudio ausente.
+- **Ao trocar de provedor no Windows**, a chave e a configuração mudam juntas. Se não for possível salvar, a configuração anterior é restaurada.
+
+[Instalação e guia](https://github.com/inkharbor7665/Hearlate/blob/v1.0.10/README.pt-BR.md) · Mac com chip da Apple e macOS 14.4 ou posterior (sem notarização) ou Windows x64 (instalador sem assinatura). Confira SHA256SUMS.txt.
 
 ## 1.0.9（2026-12-30）
 

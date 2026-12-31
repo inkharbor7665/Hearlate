@@ -209,7 +209,7 @@ MEETING_KEEP_RAW=1 "$RES/python/bin/python3.12" -IB "$RES/py/finalize.py" "$DATA
 
 <img src="windows-home.es.png" width="520" alt="Conexión rápida en Windows">
 
-Descarga y ejecuta el [instalador de Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-Windows-x64.exe). Se instala para tu usuario e incluye Electron, sin necesidad de instalar Node.js. El instalador no está firmado, por lo que Windows puede avisar de editor desconocido; verifica el origen y el [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/SHA256SUMS.txt).
+Descarga y ejecuta el [instalador de Windows x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-Windows-x64.exe). Se instala para tu usuario e incluye Electron, sin necesidad de instalar Node.js. El instalador no está firmado, por lo que Windows puede avisar de editor desconocido. Verifica antes el origen y después elige **Más información** y **Ejecutar de todas formas**. Consulta también el [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/SHA256SUMS.txt).
 
 Para ejecutarlo desde el código fuente necesitas Node.js 22 y npm. En PowerShell desde la raíz del proyecto:
 
