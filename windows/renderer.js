@@ -406,6 +406,7 @@ async function home(msg = '', targetView = null) {
   applyI18n(data.i18n?.lang || 'zh-Hans');
   quickProviders = data.quick?.providers || [];
   quickCurrent = data.quick?.current || null;
+  if (active) quickPicked = '';
   shareHidden = !!appConfig.hide_from_share;
   $('shareHide').textContent = shareHidden ? t('已隐藏') : t('防共享');
 
@@ -1437,8 +1438,8 @@ $('manage').onclick = () => {
   show('settings');
 };
 $('change').onclick = () => {
-  quickPicked = '';
-  populateQuick();
+  // 从自定义设置返回时保留当前选择，避免切回默认服务却带着上一家的密钥。
+  updateKeys();
   show('onboard');
 };
 $('quickSite').onclick = () => api.cmd('site', 'chat:' + quickProvider().id);
@@ -1469,6 +1470,7 @@ function updateKeys() {
   const provider = quickProvider();
   const name = t(provider.name);
   const typed = !!$('quickKey').value.trim();
+  const fromEnv = !legacy && provider.hasEnvKey;
   const saved = !legacy && savedKeySet.has(provider.service);
   $('secondKey').hidden = !legacy;
   $('quickChoice').hidden = legacy || !quickProviders.length;
@@ -1479,11 +1481,15 @@ function updateKeys() {
     ? t('推荐 xAI Grok 或 OpenAI，支持边说边出字。')
     : t('说完一句出一句；如需边说边出字，推荐 xAI Grok 或 OpenAI。');
   $('quickKeyLabel').textContent = t('{0} 密钥', name);
-  $('quickKey').placeholder = saved ? t('已保存，不改就留空') : t('粘贴 {0} API 密钥', name);
+  $('quickKey').placeholder = fromEnv
+    ? t('留空使用环境变量中的密钥')
+    : saved ? t('已保存，不改就留空') : t('粘贴 {0} API 密钥', name);
   $('destination').textContent = legacy
     ? t('声音发往 {0}，文字发往 {1}。', 'xAI Grok', 'DeepSeek')
     : t('音频和文字发往 {0}。', name);
-  $('saveKeys').textContent = typed || legacy ? t('验证并保存') : saved ? t('用已保存的密钥连接') : t('粘贴并连接');
+  $('saveKeys').textContent = typed || legacy ? t('验证并保存')
+    : fromEnv ? t('用环境变量中的密钥连接')
+    : saved ? t('用已保存的密钥连接') : t('粘贴并连接');
 }
 $('legacy').onchange = () => {
   $('quickKey').value = $('dKey').value = '';
@@ -1508,6 +1514,7 @@ $('saveKeys').onclick = async () => {
   const legacy = $('legacy').checked;
   if (legacy && (!key || !d)) return note(t('请填写两项 API 密钥。'));
   const provider = quickProvider();
+  const paste = !provider.hasEnvKey && !savedKeySet.has(provider.service);
   const controls = ['saveKeys', 'cancel', 'quickProvider', 'quickKey', 'dKey', 'legacy', 'openCustomSetup'];
   for (const id of controls) $(id).disabled = true;
   $('saveKeys').textContent = t('正在验证语音、翻译和纪要…');
@@ -1515,7 +1522,7 @@ $('saveKeys').onclick = async () => {
   try {
     const request = legacy
       ? { x: key, d }
-      : { provider: provider.id, ...(key ? { key } : { paste: !savedKeySet.has(provider.service) }) };
+      : { provider: provider.id, ...(key ? { key } : { paste }) };
     const r = await api.cmd('saveKeys', request);
     if (r.ok) {
       quickPicked = '';

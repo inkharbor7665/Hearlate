@@ -223,14 +223,38 @@ function createConfigStore(file) {
       return normalizeConfig({});
     }
   }
-  function save(next) {
+  function save(next, publishKeys) {
     const err = validatePatch(next);
     if (err) return { error: err };
     const merged = normalizeConfig({ ...read(), ...next });
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file + '.tmp', JSON.stringify(merged, null, 2));
-    fs.renameSync(file + '.tmp', file);
-    return { ok: true, config: merged };
+    // 先保留旧配置。新地址落盘之前不替换密钥，密钥替换失败则恢复旧地址。
+    const tmp = file + '.tmp';
+    const backup = file + '.rollback';
+    const hadConfig = publishKeys && fs.existsSync(file);
+    let rollbackFailed = false;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(merged, null, 2));
+      if (hadConfig) fs.copyFileSync(file, backup);
+      fs.renameSync(tmp, file);
+      if (publishKeys) {
+        try {
+          publishKeys();
+        } catch (error) {
+          rollbackFailed = true;
+          if (hadConfig) fs.renameSync(backup, file);
+          else fs.unlinkSync(file);
+          rollbackFailed = false;
+          throw error;
+        }
+      }
+      return { ok: true, config: merged };
+    } finally {
+      try { fs.rmSync(tmp, { force: true }); } catch {}
+      if (hadConfig && !rollbackFailed) {
+        try { fs.rmSync(backup, { force: true }); } catch {}
+      }
+    }
   }
   return { read, save };
 }

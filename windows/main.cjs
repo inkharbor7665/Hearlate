@@ -158,7 +158,7 @@ async function connectStandard(id, { key = '', paste = false } = {}) {
   if (!standardProviders().includes(id)) return { error: '这家服务不支持快速连接' };
   const { name, env, key_service: service } = catalog.chat[id];
   let secret = String(key).trim();
-  if (paste) {
+  if (paste && !process.env[env]?.trim()) {
     secret = looksLikeKey(clipboard.readText(), id);
     if (!secret) return { error: `剪贴板中没有可识别的 ${name} 密钥，请手动粘贴。` };
   }
@@ -168,13 +168,14 @@ async function connectStandard(id, { key = '', paste = false } = {}) {
   // 没填新密钥就用现有的，只测不重存
   const fresh = !!secret;
   secret ||= keysStore.getKey(service, env);
-  const cfg = { ...getEffectiveConfig(), ...standardPatch(id) };
+  const patch = standardPatch(id);
+  const cfg = { ...getEffectiveConfig(), ...patch };
   const verify = (candidate) =>
     engine.checkKeys({ v: 2, providers: { [service]: candidate } }, undefined, cfg);
-  const res = await keysStore.connectProvider(service, secret, verify, { save: fresh });
-  if (!res.ok) return res;
-  const saved = configStore.save(standardPatch(id));
-  return saved.ok ? res : saved;
+  return keysStore.connectProvider(service, secret, verify, {
+    save: fresh,
+    saveConfig: (publishKeys) => configStore.save(patch, publishKeys),
+  });
 }
 
 function state() {
@@ -205,6 +206,7 @@ function state() {
         id,
         name: catalog.chat[id].name,
         service: catalog.chat[id].key_service,
+        hasEnvKey: !!process.env[catalog.chat[id].env]?.trim(),
         stream: !!catalog.speech[id].stream,
         recommended: RECOMMENDED_STANDARD.includes(id),
       })),
@@ -895,9 +897,12 @@ function bind() {
         try {
           if (opt?.provider) return await connectStandard(String(opt.provider), opt);
           // 旧版的 xAI 识别加 DeepSeek 翻译，两把密钥一起换
-          const res = await keysStore.connect({ x: opt?.x, d: opt?.d }, engine.checkKeys);
-          if (res.ok) configStore.save({ live_asr: 'xai', final_asr: 'xai', chat_provider: 'deepseek' });
-          return res;
+          const patch = { ...standardPatch('xai'), chat_provider: 'deepseek' };
+          return await keysStore.connect(
+            { x: opt?.x, d: opt?.d },
+            engine.checkKeys,
+            (publishKeys) => configStore.save(patch, publishKeys),
+          );
         } finally {
           busy = false;
         }

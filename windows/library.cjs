@@ -209,6 +209,7 @@ function rewriteMeetingFiles(dir, cfg = null) {
     '</title><style>body{font:16px/1.7 system-ui;color:#183343;background:#f6f9fa;max-width:820px;padding:0 6vw 80px;margin:auto}header{position:sticky;top:0;background:#f6f9fa;padding:12px 0}audio{width:100%}article{border-top:1px solid #cfdde2;padding:16px 0}p{color:#596877;margin:4px 0}button{border:0;color:#06554b;background:#d7eee9;border-radius:7px;padding:6px;cursor:pointer}section{white-space:pre-wrap}</style><header>' +
     esc(m.name) +
     '<audio controls src="录音.wav"></audio></header>' +
+    engine.renderGapBanner(m.gaps, i18n) +
     chaptersHtml +
     `<h2>${esc(i18n.t('会议纪要'))}</h2><section>` +
     linked +

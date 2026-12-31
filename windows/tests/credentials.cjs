@@ -59,6 +59,8 @@ async function run() {
   tested = null;
   assert.ok((await store.connectProvider(service, 'candidate', good)).error);
   assert.equal(tested, null, '存不了就不该先花钱测');
+  assert.ok((await store.connectProvider(service, 'from-env', good, { save: false })).ok);
+  assert.equal(tested, 'from-env', '只使用环境变量时不依赖本地加密');
   encrypted = true;
   assert.ok(store.forget().ok);
 

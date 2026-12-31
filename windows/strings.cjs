@@ -56,6 +56,8 @@ const UI = {
   '粘贴 {0} API 密钥': ['Paste your {0} API key', 'Pega tu clave de API de {0}', 'Cole sua chave de API de {0}'],
   '粘贴 DeepSeek API 密钥': ['Paste your DeepSeek API key', 'Pega tu clave de API de DeepSeek', 'Cole sua chave de API do DeepSeek'],
   '获取密钥 ↗': ['Get key ↗', 'Obtener clave ↗', 'Obter chave ↗'],
+  '留空使用环境变量中的密钥': ['Leave blank to use the key from the environment', 'Deja el campo vacío para usar la clave de la variable de entorno', 'Deixe em branco para usar a chave da variável de ambiente'],
+  '用环境变量中的密钥连接': ['Connect with key from environment', 'Conectar con la clave de la variable de entorno', 'Conectar com a chave da variável de ambiente'],
   '用已保存的密钥连接': ['Connect with saved key', 'Conectar con la clave guardada', 'Conectar com a chave salva'],
   '自定义服务组合（OpenAI / Gemini / Ollama 等）': [
     'Custom services (OpenAI, Gemini, Ollama and more)',

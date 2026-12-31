@@ -36,7 +36,7 @@ const perLang = (make) => Object.fromEntries(['zh-Hans', ...LANGS].map((lang) =>
                 current: null,
                 providers: [
                   { id: 'xai', name: 'xAI Grok', service: 'hearlate-xai', stream: true, recommended: true },
-                  { id: 'openai', name: 'OpenAI', service: 'hearlate-openai', stream: true, recommended: true },
+                  { id: 'openai', name: 'OpenAI', service: 'hearlate-openai', stream: true, recommended: true, hasEnvKey: true },
                   { id: 'groq', name: 'Groq', service: 'hearlate-groq', stream: false },
                 ],
               },
@@ -97,6 +97,11 @@ const perLang = (make) => Object.fromEntries(['zh-Hans', ...LANGS].map((lang) =>
     assert.equal(await p.isVisible('#dKey'), false);
     // 填到一半换服务商，密钥不能带给另一家
     await p.fill('#quickKey', 'for-xai');
+    await p.selectOption('#quickProvider', 'openai');
+    assert.equal(await p.inputValue('#quickKey'), '');
+    assert.match(await p.textContent('#saveKeys'), /环境变量/);
+    await p.click('#saveKeys');
+    assert.deepEqual(await p.evaluate(() => window.asked.at(-1)), { provider: 'openai', paste: false });
     await p.selectOption('#quickProvider', 'groq');
     assert.equal(await p.inputValue('#quickKey'), '');
     assert.equal(await p.textContent('#saveKeys'), '粘贴并连接');
@@ -104,8 +109,14 @@ const perLang = (make) => Object.fromEntries(['zh-Hans', ...LANGS].map((lang) =>
     assert.equal(await p.textContent('#destination'), '音频和文字发往 Groq。');
     await p.click('#quickSite');
     assert.deepEqual(await p.evaluate(() => window.sites), ['chat:groq']);
+    // 从自定义服务返回时，不能把输入中的 Groq 密钥交给默认的 xAI。
     await p.fill('#quickKey', 'wrong');
+    await p.click('#openCustomSetup');
+    await p.click('#change');
+    assert.equal(await p.inputValue('#quickProvider'), 'groq');
+    assert.equal(await p.inputValue('#quickKey'), 'wrong');
     await p.click('#saveKeys');
+    assert.deepEqual(await p.evaluate(() => window.asked.at(-1)), { provider: 'groq', key: 'wrong' });
     assert.equal(await p.textContent('#message'), '测试失败');
     assert.equal(await p.inputValue('#quickProvider'), 'groq');
     await p.fill('#quickKey', 'sample');
@@ -116,6 +127,17 @@ const perLang = (make) => Object.fromEntries(['zh-Hans', ...LANGS].map((lang) =>
     assert.equal(await p.inputValue('#quickKey'), '');
     assert.equal(await p.inputValue('#dKey'), '');
     assert.equal(await p.textContent('#route'), '音频和文字发往 xAI Grok。');
+    // 主动取消后不保留未提交的密钥和选择。
+    await p.click('#manage');
+    await p.click('#change');
+    await p.selectOption('#quickProvider', 'groq');
+    await p.fill('#quickKey', 'cancelled');
+    await p.click('#cancel');
+    await p.click('#manage');
+    await p.click('#change');
+    assert.equal(await p.inputValue('#quickProvider'), 'xai');
+    assert.equal(await p.inputValue('#quickKey'), '');
+    await p.click('#cancel');
     await p.fill('#terms', 'Oceano, Blue Bay');
     await p.click('#saveTerms');
     await p.fill('#profileName', '青湾');
