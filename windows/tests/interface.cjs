@@ -35,8 +35,8 @@ const perLang = (make) => Object.fromEntries(['zh-Hans', ...LANGS].map((lang) =>
               quick: {
                 current: 'xai',
                 providers: [
-                  { id: 'qwen', name: '阿里云百炼（通义千问）', service: 'hearlate-qwen', stream: false, recommended: true },
-                  { id: 'openai', name: 'OpenAI', service: 'hearlate-openai', stream: true, recommended: true, hasEnvKey: true },
+                  { id: 'openai', name: 'OpenAI', service: 'hearlate-openai', stream: true, recommended: true },
+                  { id: 'qwen', name: '阿里云百炼（通义千问）', service: 'hearlate-qwen', stream: false, hasEnvKey: true },
                   { id: 'xai', name: 'xAI Grok', service: 'hearlate-xai', stream: true },
                   { id: 'groq', name: 'Groq', service: 'hearlate-groq', stream: false },
                 ],
@@ -51,7 +51,7 @@ const perLang = (make) => Object.fromEntries(['zh-Hans', ...LANGS].map((lang) =>
           if (cmd === 'shareHide') return { hidden: opt };
           if (cmd === 'saveKeys') {
             (window.asked ??= []).push(opt);
-            if (opt.paste) return { error: '剪贴板中没有可识别的阿里云百炼密钥，请手动粘贴。' };
+            if (opt.paste) return { error: '剪贴板中没有可识别的 OpenAI 密钥，请手动粘贴。' };
             authorised = opt.key === 'sample' && opt.provider === 'groq';
             return { ok: authorised, error: '测试失败' };
           }
@@ -88,23 +88,23 @@ const perLang = (make) => Object.fromEntries(['zh-Hans', ...LANGS].map((lang) =>
     assert.ok(await p.evaluate(() => window.demoOpened));
     await p.click('#saveKeys');
     assert.match(await p.textContent('#message'), /剪贴板/);
-    assert.deepEqual(await p.evaluate(() => window.asked), [{ provider: 'qwen', paste: true }]);
+    assert.deepEqual(await p.evaluate(() => window.asked), [{ provider: 'openai', paste: true }]);
     assert.deepEqual(await p.locator('#quickProvider option').allTextContents(), [
-      '阿里云百炼（通义千问）（推荐）',
       'OpenAI（推荐）',
+      '阿里云百炼（通义千问）',
       'xAI Grok',
       'Groq',
     ]);
-    assert.match(await p.textContent('#quickHint'), /说完一句出一句.*推荐 OpenAI/);
+    assert.match(await p.textContent('#quickHint'), /边说边出字.*阿里云百炼或 Google Gemini/);
     assert.equal(await p.isVisible('#dKey'), false);
     // 填到一半换服务商，密钥不能带给另一家
-    await p.fill('#quickKey', 'for-qwen');
-    await p.selectOption('#quickProvider', 'openai');
+    await p.fill('#quickKey', 'for-openai');
+    await p.selectOption('#quickProvider', 'qwen');
     assert.equal(await p.inputValue('#quickKey'), '');
     assert.match(await p.textContent('#saveKeys'), /环境变量/);
-    assert.match(await p.textContent('#quickHint'), /边说边出字.*推荐阿里云百炼/);
+    assert.match(await p.textContent('#quickHint'), /说完一句出一句.*推荐 OpenAI/);
     await p.click('#saveKeys');
-    assert.deepEqual(await p.evaluate(() => window.asked.at(-1)), { provider: 'openai', paste: false });
+    assert.deepEqual(await p.evaluate(() => window.asked.at(-1)), { provider: 'qwen', paste: false });
     await p.selectOption('#quickProvider', 'groq');
     assert.equal(await p.inputValue('#quickKey'), '');
     assert.equal(await p.textContent('#saveKeys'), '粘贴并连接');

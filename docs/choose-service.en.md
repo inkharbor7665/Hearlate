@@ -11,9 +11,12 @@ Hearlate itself is free. When you use your own key, the provider bills you direc
 | You want | Pick | Roughly, per one-hour call |
 | --- | --- | --- |
 | No cost, on a Mac with macOS 26 or later | **Free mode**. No key, but no automatic minutes | $0 |
-| One key at a low price | **Alibaba Cloud Model Studio**, **Groq** or **Mistral** | $0.30 to $0.60 |
+| Words as they are spoken with a single key | **OpenAI** (recommended) | $1.50 to $1.70 |
+| The lowest price with a single key | **Alibaba Cloud Model Studio** (next choice) | $0.30 to $0.40 |
+| Google's services, for a little less than OpenAI | **Google Gemini**, paid tier (next choice) | $1 to $1.60 |
 | Words as they are spoken at a low price, and two keys are fine | **xAI Grok for speech + DeepSeek for translation** | $0.50 to $1 |
-| Words as they are spoken with a single key | **OpenAI** | $1.50 to $1.70 |
+
+Not sure? Start with OpenAI. Alibaba Cloud Model Studio and Gemini show captions after each sentence, so they appear a little later. **In mainland China or Hong Kong, choose Alibaba Cloud Model Studio**, because OpenAI and Google do not list either as a supported region.
 
 ## Compare providers
 

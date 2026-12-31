@@ -671,7 +671,7 @@ private struct ServicesPane: View {
                     } label: {
                         Text(L("服务商"))
                         Text(endpoint.options["stream"] != nil
-                             ? L("边说边出字。想省钱，推荐阿里云百炼。")
+                             ? L("边说边出字。也推荐阿里云百炼或 Google Gemini，更省钱，说完一句出一句。")
                              : L("说完一句出一句。想边说边出字，推荐 OpenAI。"))
                     }
                     KeyRow(model: model, endpoint: endpoint, kind: "standard")

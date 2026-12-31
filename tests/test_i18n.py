@@ -504,9 +504,9 @@ class TestI18nTablesAndScanner(unittest.TestCase):
                     "ui_language": "zh-Hans",
                     "target_language": "zh-Hans",
                     "choose_language": True,
-                    "live_asr": "qwen",
-                    "final_asr": "qwen",
-                    "chat_provider": "qwen",
+                    "live_asr": "openai",
+                    "final_asr": "openai",
+                    "chat_provider": "openai",
                     "service_route": "own_keys",
                 },
             )

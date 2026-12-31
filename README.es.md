@@ -39,7 +39,7 @@ Pregunta «¿Cuándo hablamos de un anticipo del 30 %?» y consulta la reunión 
 | Función | macOS | Windows |
 | --- | --- | --- |
 | Instalación | Chip de Apple, macOS 14.4 o posterior, sin notarización | x64, instalador sin firma |
-| Conexión rápida | Alibaba Cloud Model Studio, OpenAI, xAI Grok, Google Gemini, Groq, Mistral | Igual que en macOS |
+| Conexión rápida | OpenAI, Alibaba Cloud Model Studio, Google Gemini, xAI Grok, Groq, Mistral | Igual que en macOS |
 | Servicios personalizados | Elige voz y traducción por separado, con opción de reconocimiento local | Varios servicios de voz en la nube y elección independiente del proveedor de traducción y actas |
 | Sin clave | Voz y traducción de Apple en equipos compatibles con macOS 26 o posterior. El modo gratuito no genera actas automáticas | Prueba la demo. Las reuniones reales requieren un servicio de voz |
 | Audio de dos canales | M4A | WAV |

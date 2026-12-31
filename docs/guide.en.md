@@ -37,7 +37,7 @@ Hearlate separates **speech recognition** (audio to text) from **translation & m
 
 **Free** is selected on supported new installations running macOS 26 or later. Download language packs for Apple speech recognition and translation. You can copy the transcript to an AI for minutes. Optional translators include on-device Hy-MT and Google, which receives your text.
 
-**Your own API key** is the default on earlier macOS versions. In Quick setup, pick an all-in-one provider (**Alibaba Cloud Model Studio (Qwen)** or **OpenAI** recommended, or **xAI Grok**, **Google Gemini**, **Groq**, or **Mistral**), then paste and verify one key for recognition, translation and automatic minutes. The chosen provider receives audio and text and charges by usage. You can also mix providers in Customize services. The following table applies to this mode.
+**Your own API key** is the default on earlier macOS versions. In Quick setup, pick an all-in-one provider (**OpenAI** recommended; **Alibaba Cloud Model Studio (Qwen)** and **Google Gemini** are the next choices; **xAI Grok**, **Groq** and **Mistral** also work), then paste and verify one key for recognition, translation and automatic minutes. The chosen provider receives audio and text and charges by usage. You can also mix providers in Customize services. The following table applies to this mode.
 
 | Role | What it does | If not configured |
 | --- | --- | --- |
@@ -221,7 +221,7 @@ npm ci
 npm start
 ```
 
-Quick Connect uses one key from Alibaba Cloud Model Studio, OpenAI, xAI Grok, Google Gemini, Groq or Mistral for speech, translation and minutes. OpenAI and xAI Grok show words as they are spoken. The others show each sentence once it ends. Choose **Custom services** to pick speech and translation providers separately. During a call, open the panel for captions, live minutes, notes or assistance. Afterwards, use the library to search, ask questions across meetings, draft email or export files. Settings lets you disable live minutes, caption refinement, AI corrections and daily update checks.
+Quick Connect uses one key from OpenAI, Alibaba Cloud Model Studio, Google Gemini, xAI Grok, Groq or Mistral for speech, translation and minutes. OpenAI and xAI Grok show words as they are spoken. The others show each sentence once it ends. Choose **Custom services** to pick speech and translation providers separately. During a call, open the panel for captions, live minutes, notes or assistance. Afterwards, use the library to search, ask questions across meetings, draft email or export files. Settings lets you disable live minutes, caption refinement, AI corrections and daily update checks.
 
 Keys are stored with Electron's `safeStorage`, and the app refuses to save them if system encryption is unavailable; change or remove them under **Settings → Services**. Recording requires a working playback device; a microphone is optional. If the microphone drops out during a call, recording continues and Hearlate reconnects it. The gap is marked as missing audio. Windows may show a screen-sharing indicator while capturing audio, though only audio is saved.
 

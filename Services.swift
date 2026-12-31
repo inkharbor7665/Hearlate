@@ -178,9 +178,9 @@ enum Services {
 
     // MARK: 给界面用的说法
 
-    /// 推荐的一条龙服务商：阿里云百炼最省钱，OpenAI 边说边出字。依据见 docs/choose-service.md。
-    /// 第一家也是全新安装时默认选中的，见 Config.initLanguagesIfFirstLaunch。
-    static let recommendedStandardIDs = ["qwen", "openai"]
+    /// 推荐的一条龙服务商：OpenAI，边说边出字。第二选择是阿里云百炼和 Google Gemini，更省钱，排在它后面。
+    /// 花费依据见 docs/choose-service.md。第一家也是全新安装时默认选中的，见 Config.initLanguagesIfFirstLaunch。
+    static let recommendedStandardIDs = ["openai"]
 
     /// 一条龙服务商：同一家同时提供语音识别、翻译和纪要，共用一把密钥且都有官方默认模型。
     /// 推荐的排在最前，其余支持一条龙的供应商排在后面。
@@ -196,7 +196,7 @@ enum Services {
             else { return false }
             return true
         }
-        let priority = ["qwen", "openai", "xai", "gemini", "groq", "mistral"]
+        let priority = ["openai", "qwen", "gemini", "xai", "groq", "mistral"]
         return indexed.sorted { a, b in
             let ia = priority.firstIndex(of: a.element.id) ?? priority.count
             let ib = priority.firstIndex(of: b.element.id) ?? priority.count
