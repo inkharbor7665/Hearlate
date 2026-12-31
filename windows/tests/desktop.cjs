@@ -68,6 +68,22 @@ app.once('browser-window-created', (_, win) => {
       assert.deepEqual(await real.executeJavaScript("window.review({op:'list'})"), []);
       assert.equal(await real.executeJavaScript("document.getElementById('demo').hidden"), true);
       console.log('PASS native offline sample isolation and review bridge');
+
+      // 真的主进程：六家快速连接，换成西班牙语后状态、报错和商务核对页都跟着换
+      const cmd = (name, opt) =>
+        win.webContents.executeJavaScript(`window.meeting.cmd(${JSON.stringify(name)},${JSON.stringify(opt ?? null)})`);
+      assert.deepEqual(state.quick.providers.map((p) => p.id), ['xai', 'openai', 'gemini', 'qwen', 'groq', 'mistral']);
+      assert.match((await cmd('saveKeys', { provider: 'groq' })).error, /密钥/);
+      assert.match((await cmd('saveKeys', { provider: 'deepseek', key: 'sample' })).error, /不支持快速连接/);
+      assert.equal((await cmd('saveConfig', { ui_language: 'es' })).ok, true);
+      const spanish = await cmd('state');
+      assert.equal(spanish.i18n.lang, 'es');
+      assert.doesNotMatch(spanish.routeText + spanish.catalog.languages.map((l) => l.label).join(), /[\u4e00-\u9fff]/);
+      assert.equal((await cmd('saveKeys', { provider: 'groq' })).error, 'Introduce una clave de API válida');
+      const localized = await openReview('review');
+      assert.equal(await localized.executeJavaScript('document.documentElement.lang'), 'es');
+      assert.deepEqual(await localized.executeJavaScript("window.review({op:'list'})"), []);
+      console.log('PASS native quick connect list and localized replies');
       clearTimeout(timeout);
       app.exit(0);
     } catch (e) {

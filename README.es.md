@@ -39,12 +39,12 @@ Pregunta «¿Cuándo hablamos de un anticipo del 30 %?» y consulta la reunión 
 | Función | macOS | Windows |
 | --- | --- | --- |
 | Instalación | Chip de Apple, macOS 14.4 o posterior, sin notarización | x64, instalador sin firma |
-| Conexión rápida | xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq, Mistral | xAI Grok |
+| Conexión rápida | xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq, Mistral | Igual que en macOS |
 | Servicios personalizados | Elige voz y traducción por separado, con opción de reconocimiento local | Varios servicios de voz en la nube y elección independiente del proveedor de traducción y actas |
 | Sin clave | Voz y traducción de Apple en equipos compatibles con macOS 26 o posterior. El modo gratuito no genera actas automáticas | Prueba la demo. Las reuniones reales requieren un servicio de voz |
 | Audio de dos canales | M4A | WAV |
 
-Ambas aplicaciones se inician en chino simplificado. Puedes elegir español, inglés o portugués de Brasil en la primera pantalla. Algunos textos de Windows siguen en chino.
+Ambas aplicaciones se inician en chino simplificado. Puedes elegir español, inglés o portugués de Brasil en la primera pantalla.
 
 [Instalar en macOS](docs/guide.es.md#mac) · [Instalar en Windows](docs/guide.es.md#windows) · [Proveedores y datos en Mac (inglés)](docs/services.en.md)
 

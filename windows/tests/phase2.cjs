@@ -309,6 +309,14 @@ async function testPushBots() {
     const md = sentBodies[0].body.card.body.elements[0].content;
     assert.ok(!md.includes('<at') && md.includes('＜at') && md.includes('☐ 发合同'));
 
+    // 按界面语言发；钉钉和飞书的关键词在外语标题里也要保留
+    const { createI18n } = require('../i18n.cjs');
+    sentBodies.length = 0;
+    await push.sendToTarget(meeting, 'feishu', fakeStore, { t: createI18n('en').t });
+    const card = JSON.stringify(sentBodies[0].body);
+    assert.match(card, /duration 02:00/);
+    assert.match(card, /Meeting Minutes \(会议纪要\)/);
+
     // Platform error code translation
     global.fetch = async () => ({ ok: true, text: async () => JSON.stringify({ code: 19024 }) });
     await assert.rejects(() => push.sendToTarget(meeting, 'feishu', fakeStore), /关键词/);

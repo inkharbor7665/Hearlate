@@ -15,10 +15,10 @@
       <header>
         <span class="wave"><i></i><i></i><i></i><i></i><i></i></span><strong>Hearlate</strong>
         <nav id="topNav" class="top-nav" hidden>
-          <button class="nav-btn active" data-view="setup" data-i18n="新会议">新会议</button>
+          <button class="nav-btn active" data-view="setup">新会议</button>
           <button class="nav-btn" data-view="library">会议库</button>
           <button class="nav-btn" data-view="todos">待办</button>
-          <button class="nav-btn" data-view="settings" data-i18n="设置">设置</button>
+          <button class="nav-btn" data-view="settings">设置</button>
         </nav>
         <div class="space"></div>
         <select id="uiLangQuick" aria-label="界面语言" title="界面语言">
@@ -27,7 +27,7 @@
           <option value="es">ES</option>
           <option value="pt-BR">PT</option>
         </select>
-        <button id="demo" class="text" data-i18n="体验示例会议">体验示例会议</button>
+        <button id="demo" class="text">体验示例会议</button>
         <button id="min" aria-label="最小化">−</button><button id="close" aria-label="关闭">×</button>
       </header>
 
@@ -46,17 +46,20 @@
           <div class="symbol">
             <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
           </div>
-          <h1 data-i18n="快速连接">快速连接</h1>
-          <p id="intro" data-i18n="一把 xAI Grok 密钥即可开启实时字幕、翻译和会后纪要。">
-            一把 xAI Grok 密钥即可开启实时字幕、翻译和会后纪要。
-          </p>
+          <h1>快速连接</h1>
+          <p id="intro"></p>
           <div id="legacyChoice" hidden>
             <label class="check"><input type="checkbox" id="legacy" />继续使用 DeepSeek 翻译和写纪要</label>
           </div>
-          <div class="row">
-            <label for="xKey">xAI Grok</label><button id="siteX" class="text">获取密钥 ↗</button>
+          <div id="quickChoice">
+            <label for="quickProvider">服务商</label>
+            <select id="quickProvider"></select>
+            <p id="quickHint" class="fine"></p>
           </div>
-          <input id="xKey" type="password" autocomplete="off" maxlength="2048" placeholder="粘贴 xAI API 密钥" />
+          <div class="row">
+            <label for="quickKey" id="quickKeyLabel"></label><button id="quickSite" class="text">获取密钥 ↗</button>
+          </div>
+          <input id="quickKey" type="password" autocomplete="off" maxlength="2048" />
           <div id="secondKey" hidden>
             <div class="row">
               <label for="dKey">DeepSeek</label><button id="siteD" class="text">获取密钥 ↗</button>
@@ -64,10 +67,10 @@
             <input id="dKey" type="password" autocomplete="off" maxlength="2048" placeholder="粘贴 DeepSeek API 密钥" />
           </div>
           <button id="saveKeys" class="primary">粘贴并连接</button>
-          <button id="openCustomSetup" class="secondary" data-i18n="自定义服务组合（OpenAI / Gemini / Ollama 等）">
+          <button id="openCustomSetup" class="secondary">
             自定义服务组合（OpenAI / Gemini / Ollama 等）
           </button>
-          <button id="cancel" hidden data-i18n="返回">返回</button>
+          <button id="cancel" hidden>返回</button>
           <p class="fine">
             <span id="destination"></span>按用量收费。测试使用一秒静音和示例文字，可能产生少量费用。通过后密钥由系统加密保存在本机。
           </p>
@@ -76,19 +79,19 @@
         <!-- 新会议主页 -->
         <div id="setup" hidden>
           <div class="row">
-            <h1 data-i18n="新会议">新会议</h1>
+            <h1>新会议</h1>
             <div class="btn-group">
               <button id="importBtnHome" class="text">导入录音</button>
-              <button id="manage" class="text" data-i18n="设置">设置</button>
+              <button id="manage" class="text">设置</button>
             </div>
           </div>
           <div class="grid">
             <div>
-              <label for="name" data-i18n="会议名称">会议名称</label>
+              <label for="name">会议名称</label>
               <input id="name" placeholder="例如，季度项目沟通" maxlength="80" />
             </div>
             <div>
-              <label for="lang" data-i18n="会议语言">会议语言</label>
+              <label for="lang">会议语言</label>
               <select id="lang">
                 <option value="auto">自动识别</option>
                 <option value="pt">葡萄牙语</option>
@@ -100,7 +103,7 @@
           </div>
           <div class="grid-2">
             <div>
-              <label for="targetLang" data-i18n="译文语言">译文语言</label>
+              <label for="targetLang">译文语言</label>
               <select id="targetLang">
                 <option value="zh-Hans">简体中文</option>
                 <option value="zh-Hant">繁体中文</option>
@@ -110,33 +113,33 @@
               </select>
             </div>
             <div>
-              <label for="meetingMode" data-i18n="会议方式">会议方式</label>
+              <label for="meetingMode">会议方式</label>
               <select id="meetingMode">
-                <option value="online" data-i18n="线上会议（电脑声音）">线上会议（电脑声音）</option>
-                <option value="in_person" data-i18n="线下会议（仅麦克风）">线下会议（仅麦克风）</option>
+                <option value="online">线上会议（电脑声音）</option>
+                <option value="in_person">线下会议（仅麦克风）</option>
               </select>
             </div>
           </div>
           <div class="row">
-            <label for="terms"><span data-i18n="本场词表">本场词表</span> <small>可选</small></label>
+            <label for="terms"><span>本场词表</span> <small>可选</small></label>
             <select id="customer" aria-label="客户词库"><option value="">选择客户词库</option></select>
-            <button id="saveTerms" class="text" data-i18n="另存词库">另存词库</button>
-            <button id="removeTerms" class="text" hidden data-i18n="删除词库">删除词库</button>
+            <button id="saveTerms" class="text">另存词库</button>
+            <button id="removeTerms" class="text" hidden>删除词库</button>
           </div>
           <input id="terms" placeholder="人名、公司名或专业术语，用逗号分隔" maxlength="1200" />
           <label class="check">
             <input id="mic" type="checkbox" checked />
-            <span data-i18n="同时录制麦克风，用于会后整理">同时录制麦克风，用于会后整理</span>
+            <span>同时录制麦克风，用于会后整理</span>
           </label>
           <p class="disclose">
             将采集电脑播放的全部声音。系统可能提示共享屏幕，不保存或上传画面。<span id="route"></span>请先获得参会者同意。
           </p>
           <button id="start" class="primary">开始会议　→</button>
           <div class="row recent">
-            <strong data-i18n="会议记录">会议记录</strong>
+            <strong>会议记录</strong>
             <div class="btn-group">
-              <button id="review" class="text" data-i18n="商务核对">商务核对</button>
-              <button id="folder" class="text" data-i18n="打开文件夹">打开文件夹 ↗</button>
+              <button id="review" class="text">商务核对</button>
+              <button id="folder" class="text">打开文件夹 ↗</button>
             </div>
           </div>
           <div id="meetings"></div>
@@ -257,22 +260,22 @@
         <!-- 全功能设置页（服务 / 字幕 / 词库与纠错 / 发到群里 / 通用） -->
         <div id="settings" hidden>
           <div class="row">
-            <h1 data-i18n="设置">设置</h1>
-            <button id="back" class="text" data-i18n="返回">返回</button>
+            <h1>设置</h1>
+            <button id="back" class="text">返回</button>
           </div>
           <div class="tabs" role="tablist">
-            <button class="tab active" data-stab="services" data-i18n="服务">服务</button>
-            <button class="tab" data-stab="captions" data-i18n="字幕">字幕</button>
-            <button class="tab" data-stab="words" data-i18n="词库与纠错">词库与纠错</button>
+            <button class="tab active" data-stab="services">服务</button>
+            <button class="tab" data-stab="captions">字幕</button>
+            <button class="tab" data-stab="words">词库与纠错</button>
             <button class="tab" data-stab="push">发到群里</button>
-            <button class="tab" data-stab="general" data-i18n="通用">通用</button>
+            <button class="tab" data-stab="general">通用</button>
           </div>
 
           <!-- 设置：服务 -->
           <div class="stab-pane" data-spane="services">
             <div class="card">
               <div class="row">
-                <strong data-i18n="语音识别">语音识别</strong>
+                <strong>语音识别</strong>
                 <button id="speechKeyUrl" class="text">获取密钥 ↗</button>
               </div>
               <div class="grid-2">
@@ -308,7 +311,7 @@
               </details>
               <label class="check">
                 <input id="cfgDiarize" type="checkbox" />
-                <span data-i18n="会后区分对方发言人（支持 Deepgram / ElevenLabs / AssemblyAI / Soniox / Gemini）">
+                <span>
                   会后区分对方发言人（Deepgram / ElevenLabs / AssemblyAI / Soniox / Gemini）
                 </span>
               </label>
@@ -316,7 +319,7 @@
 
             <div class="card">
               <div class="row">
-                <strong data-i18n="翻译与纪要">翻译与纪要</strong>
+                <strong>翻译与纪要</strong>
                 <button id="chatKeyUrl" class="text">获取密钥 ↗</button>
               </div>
               <label for="cfgChatProvider">服务商（支持 OpenAI / Gemini / Claude / DeepSeek / Ollama 等）</label>
@@ -347,7 +350,7 @@
                 <input id="cfgChatBaseUrl" placeholder="https://... 或 http://localhost:11434/v1" />
                 <div class="grid-2">
                   <div>
-                    <label for="cfgFallbackProvider" data-i18n="备用翻译服务">备用翻译服务</label>
+                    <label for="cfgFallbackProvider">备用翻译服务</label>
                     <select id="cfgFallbackProvider"></select>
                   </div>
                   <div>
@@ -358,14 +361,14 @@
               </details>
               <label class="check">
                 <input id="cfgHideNumbers" type="checkbox" />
-                <span data-i18n="遮住号码（发给翻译前隐藏手机号、邮箱、证件号和银行卡号）">
+                <span>
                   遮住号码（发给翻译前隐藏手机号、邮箱、证件号和银行卡号）
                 </span>
               </label>
             </div>
 
             <div class="row compact-row">
-              <button id="change" class="secondary">xAI 快速连接</button>
+              <button id="change" class="secondary">快速连接</button>
               <button id="forget" class="danger">移除全部密钥</button>
             </div>
           </div>
@@ -375,19 +378,19 @@
             <div class="card">
               <label class="check">
                 <input id="cfgLiveMinutes" type="checkbox" checked />
-                <span data-i18n="实时滚动纪要（开会时自动生成摘要、议题、结论和待办）">
+                <span>
                   实时滚动纪要（开会时自动生成摘要、议题、结论和待办）
                 </span>
               </label>
               <label class="check">
                 <input id="cfgCalibration" type="checkbox" checked />
-                <span data-i18n="字幕二次校准（后台结合上下文优化字幕，保护数字和日期）">
+                <span>
                   字幕二次校准（后台结合上下文优化字幕，保护数字和日期）
                 </span>
               </label>
               <label class="check">
                 <input id="cfgTermCorrection" type="checkbox" checked />
-                <span data-i18n="AI 专有名词纠错（按词库自动修正人名和术语）">
+                <span>
                   AI 专有名词纠错（按词库自动修正人名和术语）
                 </span>
               </label>
@@ -396,15 +399,15 @@
             <div class="card">
               <label class="check">
                 <input id="cfgCaptionOriginal" type="checkbox" checked />
-                <span data-i18n="显示原文">显示原文</span>
+                <span>显示原文</span>
               </label>
               <label class="check">
                 <input id="cfgCaptionHighlight" type="checkbox" checked />
-                <span data-i18n="高亮数字、金额和日期">高亮数字、金额和日期</span>
+                <span>高亮数字、金额和日期</span>
               </label>
               <label class="check">
                 <input id="cfgHideFromShare" type="checkbox" />
-                <span data-i18n="屏幕共享时隐藏窗口">屏幕共享时隐藏窗口（部分会议软件可能忽略，请先测试）</span>
+                <span>屏幕共享时隐藏窗口（部分会议软件可能忽略，请先测试）</span>
               </label>
               <div class="grid-2">
                 <div>
@@ -422,17 +425,17 @@
           <!-- 设置：词库与改错词 -->
           <div class="stab-pane" data-spane="words" hidden>
             <div class="card">
-              <label for="cfgContext" data-i18n="会议背景说明">会议背景说明</label>
+              <label for="cfgContext">会议背景说明</label>
               <textarea id="cfgContext" rows="2" placeholder="例如：我们做跨境化工原料出口，常讨论 FOB/CIF 报价和吨位交期"></textarea>
               <label for="cfgVocabulary">默认专有名词（逗号分隔）</label>
               <input id="cfgVocabulary" placeholder="Hearlate, OpenAI, Elena" />
             </div>
             <div class="card">
-              <strong data-i18n="自动改错词">自动改错词（实时字幕和会后整理均自动替换）</strong>
+              <strong>自动改错词（实时字幕和会后整理均自动替换）</strong>
               <div class="row compact-row">
                 <input id="repWrong" placeholder="认错的写法" />
                 <input id="repRight" placeholder="正确写法" />
-                <button id="addReplacement" class="chip" data-i18n="添加">添加</button>
+                <button id="addReplacement" class="chip">添加</button>
               </div>
               <div id="replacementsList" class="rep-list"></div>
             </div>
@@ -470,7 +473,7 @@
             <div class="card">
               <div class="grid-2">
                 <div>
-                  <label for="cfgUiLang" data-i18n="界面语言">界面语言</label>
+                  <label for="cfgUiLang">界面语言</label>
                   <select id="cfgUiLang">
                     <option value="zh-Hans">简体中文</option>
                     <option value="en">English</option>
@@ -493,7 +496,7 @@
                 <input id="cfgNotesDir" placeholder="留空不同步" />
                 <button id="pickNotesDirBtn" class="chip">选择目录</button>
               </div>
-              <label data-i18n="自动导出格式">会后自动导出附加格式</label>
+              <label>会后自动导出附加格式</label>
               <div class="check-grid" id="exportChecks">
                 <label class="check"><input type="checkbox" value="docx" />Word (.docx)</label>
                 <label class="check"><input type="checkbox" value="md" checked />Markdown (.md)</label>
@@ -504,14 +507,14 @@
               </div>
             </div>
             <div class="card">
-              <strong data-i18n="全局快捷键">全局快捷键（留空不启用，如 CommandOrControl+Shift+R）</strong>
+              <strong>全局快捷键（留空不启用，如 CommandOrControl+Shift+R）</strong>
               <div class="grid-2">
                 <div>
-                  <label for="cfgRecordHotkey" data-i18n="开始/结束录音">开始/结束录音</label>
+                  <label for="cfgRecordHotkey">开始/结束录音</label>
                   <input id="cfgRecordHotkey" placeholder="例如 CommandOrControl+Shift+R" />
                 </div>
                 <div>
-                  <label for="cfgMarkHotkey" data-i18n="标记重点">标记重点</label>
+                  <label for="cfgMarkHotkey">标记重点</label>
                   <input id="cfgMarkHotkey" placeholder="例如 CommandOrControl+Shift+M" />
                 </div>
               </div>
@@ -538,7 +541,7 @@
             </div>
           </div>
 
-          <button id="saveSettingsBtn" class="primary" data-i18n="保存">保存设置</button>
+          <button id="saveSettingsBtn" class="primary">保存设置</button>
         </div>
 
         <!-- 整理进度 -->
@@ -654,10 +657,10 @@
 
       <div id="drawer" hidden>
         <div class="drawer-tabs">
-          <button class="dtab active" data-dtab="log" data-i18n="字幕">字幕</button>
-          <button class="dtab" data-dtab="minutes" data-i18n="实时纪要">实时纪要</button>
-          <button class="dtab" data-dtab="notes" data-i18n="笔记">笔记</button>
-          <button class="dtab" data-dtab="assist" data-i18n="帮手">帮手</button>
+          <button class="dtab active" data-dtab="log">字幕</button>
+          <button class="dtab" data-dtab="minutes">实时纪要</button>
+          <button class="dtab" data-dtab="notes">笔记</button>
+          <button class="dtab" data-dtab="assist">帮手</button>
         </div>
         <div id="log" class="dpane" data-dpane="log"></div>
 
@@ -693,6 +696,7 @@
         </div>
       </div>
     </section>
+    <script src="mic.js"></script>
     <script src="renderer.js"></script>
   </body>
 </html>

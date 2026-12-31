@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { loadCatalog, normalizeConfig, sameLanguage } = require('./config.cjs');
-const { createI18n } = require('./i18n.cjs');
+const { createI18n, speakerLabel } = require('./i18n.cjs');
 const { ChatRouter } = require('./providers.cjs');
 const { NumberMask } = require('./privacy.cjs');
 const { Corrections, NumberGuard } = require('./calibrator.cjs');
@@ -188,31 +188,33 @@ function rewriteMeetingFiles(dir, cfg = null) {
     const t = fmtClock(row.s);
     times.set(t, row.s);
     plain += `[${t}] ${row.who}　${row.text}\n${row.zh || '待翻译'}\n\n`;
-    articles += `<article>${button(row.s)}　${esc(row.who)}<p>${esc(row.text)}</p><b>${esc(row.zh || '待翻译')}</b></article>`;
+    articles += `<article>${button(row.s)}　${esc(speakerLabel(row.who, i18n.t))}<p>${esc(row.text)}</p><b>${esc(row.zh || i18n.t('待翻译'))}</b></article>`;
   }
   const linked = esc(m.summary).replace(/\[(\d\d:\d\d:\d\d)\]/g, (_, t) =>
-    times.has(t) ? button(times.get(t)) : '〔时间待核实〕',
+    times.has(t) ? button(times.get(t)) : i18n.t('〔时间待核实〕'),
   );
   const chaptersHtml = m.chapters.length
-    ? '<h2>话题目录</h2><ul>' +
+    ? `<h2>${esc(i18n.t('话题目录'))}</h2><ul>` +
       m.chapters.map((c) => `<li>${button(c.start)} ${esc(c.title)}</li>`).join('') +
       '</ul>'
     : '';
   const notesHtml = m.notes.length
-    ? '<h2>我的笔记</h2><ul>' +
-      m.notes.map((n) => `<li>${button(n.sec)} ${n.mark ? '★ ' : ''}${esc(n.text || '标记重点')}</li>`).join('') +
+    ? `<h2>${esc(i18n.t('我的笔记'))}</h2><ul>` +
+      m.notes.map((n) => `<li>${button(n.sec)} ${n.mark ? '★ ' : ''}${esc(n.text || i18n.t('标记重点'))}</li>`).join('') +
       '</ul>'
     : '';
   const page =
-    '<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>会议回听</title><style>body{font:16px/1.7 system-ui;color:#183343;background:#f6f9fa;max-width:820px;padding:0 6vw 80px;margin:auto}header{position:sticky;top:0;background:#f6f9fa;padding:12px 0}audio{width:100%}article{border-top:1px solid #cfdde2;padding:16px 0}p{color:#596877;margin:4px 0}button{border:0;color:#06554b;background:#d7eee9;border-radius:7px;padding:6px;cursor:pointer}section{white-space:pre-wrap}</style><header>' +
+    '<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
+    esc(i18n.t('会议回听')) +
+    '</title><style>body{font:16px/1.7 system-ui;color:#183343;background:#f6f9fa;max-width:820px;padding:0 6vw 80px;margin:auto}header{position:sticky;top:0;background:#f6f9fa;padding:12px 0}audio{width:100%}article{border-top:1px solid #cfdde2;padding:16px 0}p{color:#596877;margin:4px 0}button{border:0;color:#06554b;background:#d7eee9;border-radius:7px;padding:6px;cursor:pointer}section{white-space:pre-wrap}</style><header>' +
     esc(m.name) +
     '<audio controls src="录音.wav"></audio></header>' +
     chaptersHtml +
-    '<h2>会议纪要</h2><section>' +
+    `<h2>${esc(i18n.t('会议纪要'))}</h2><section>` +
     linked +
     '</section>' +
     notesHtml +
-    '<h2>双语全文</h2>' +
+    `<h2>${esc(i18n.t('双语全文'))}</h2>` +
     articles +
     '<script>document.onclick=e=>{if(e.target.dataset.s){const a=document.querySelector("audio");a.currentTime=+e.target.dataset.s;a.play()}}</script>';
 

@@ -6,6 +6,23 @@ const validSecret = (value) => typeof value === 'string' && /^[!-~]{1,2048}$/.te
 const validServiceName = (name) =>
   typeof name === 'string' && /^[a-z0-9][a-z0-9._-]{1,80}$/i.test(name);
 
+// 各家密钥的开头，和 Services.swift 一致。Google AI Studio 新建的以 AQ. 开头，旧的以 AIza 开头。
+const KEY_PREFIXES = {
+  xai: ['xai-'],
+  openai: ['sk-'],
+  qwen: ['sk-'],
+  gemini: ['AIza', 'AQ.'],
+  groq: ['gsk_'],
+};
+
+// 剪贴板里的文字像不像这家的密钥，不像返回空。没有固定开头的只看长度和字符。
+function looksLikeKey(text, provider) {
+  const key = String(text || '').trim();
+  if (!validSecret(key) || key.length < 16 || key.includes('://')) return '';
+  const prefixes = KEY_PREFIXES[provider];
+  return !prefixes || prefixes.some((p) => key.startsWith(p)) ? key : '';
+}
+
 // 旧版只存 {x,d} 或 {x, provider:'xai'}。不能把损坏的双密钥记录当成用户选择了单服务。
 // 新版多服务商格式为 { v: 2, providers: { [keyService]: secret } }。
 function normalize(keys) {
@@ -91,6 +108,16 @@ function createStore(file, storage) {
     return saved.ok ? { ok: true, sample: result.sample } : saved;
   }
 
+  // 快速连接用：先拿这把密钥测一遍，通过了才保存，别家的密钥不动。
+  async function connectProvider(service, secret, verify, { save: keep = true } = {}) {
+    if (!validServiceName(service) || !validSecret(secret)) return { error: '请填写有效的 API 密钥' };
+    if (!storage.isEncryptionAvailable()) return { error: 'Windows 加密服务不可用' };
+    const result = await verify(secret);
+    if (!result.ok) return result;
+    const saved = keep ? setKey(service, secret) : { ok: true };
+    return saved.ok ? { ok: true, sample: result.sample } : saved;
+  }
+
   function readMap() {
     if (!fs.existsSync(file)) return {};
     try {
@@ -141,6 +168,7 @@ function createStore(file, storage) {
     read,
     save,
     connect,
+    connectProvider,
     forget,
     readMap,
     getKey,
@@ -151,4 +179,4 @@ function createStore(file, storage) {
   };
 }
 
-module.exports = { createStore, normalize, toProviderMap };
+module.exports = { createStore, looksLikeKey, normalize, toProviderMap };

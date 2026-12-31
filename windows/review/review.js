@@ -24,11 +24,10 @@ function parseLang(raw) {
   return null;
 }
 
-// 默认简体中文，不按浏览器语言猜。Mac 应用传进来的界面语言优先；在线示例还认网址里的 ?lang。
+// 默认简体中文，不按浏览器语言猜。Mac 应用传进来的界面语言优先；Windows 应用和在线示例用网址里的 ?lang。
 function detectUiLang() {
   const injected = parseLang(window.__hearlateUiLang);
   if (injected) return injected;
-  if (!demo) return 'zh';
   return parseLang(new URLSearchParams(location.search).get('lang')) || 'zh';
 }
 

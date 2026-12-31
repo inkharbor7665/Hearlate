@@ -279,6 +279,14 @@ const UI_CASES = [
     await p.goto(target);
     assert.equal(await p.locator('html').getAttribute('lang'), 'zh-CN');
     assert.equal(await p.textContent('#mode'), '商务核对');
+    // Windows 打开时带上界面语言
+    for (const lang of ['en', 'es', 'pt-BR']) {
+      await p.goto(target + '?lang=' + lang);
+      assert.equal(await p.locator('html').getAttribute('lang'), lang);
+      assert.doesNotMatch(await p.textContent('#mode'), /[\u4e00-\u9fff]/);
+      assert.ok(await p.isHidden('#demo'));
+    }
+    await p.goto(target);
     assert.ok(await p.isHidden('#demo'));
     assert.ok(await p.isHidden('#switch-lang'));
     assert.ok(await p.isHidden('#web-links'));

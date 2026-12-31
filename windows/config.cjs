@@ -242,20 +242,62 @@ function migrateLegacyChat(store, file, keys) {
   return !!store.save({ chat_provider: 'deepseek' }).ok;
 }
 
-function isStandardXai(cfg) {
-  return (
-    cfg.live_asr === 'xai' &&
-    cfg.final_asr === 'xai' &&
-    cfg.chat_provider === 'xai' &&
-    !cfg.chat_base_url &&
-    !cfg.stt_base_url &&
-    !cfg.stt_model &&
-    !cfg.stt_live_model &&
-    !cfg.live_model &&
-    !cfg.final_model &&
-    !cfg.summary_model &&
-    !cfg.fallback_provider
-  );
+// 快速连接：同一家同时做识别、翻译和纪要，共用一把密钥，而且都有默认模型。
+// 挑选规则和 Services.swift、providers.py 里的一致。
+const STANDARD_ORDER = ['xai', 'openai', 'gemini', 'qwen', 'groq', 'mistral'];
+const RECOMMENDED_STANDARD = ['xai', 'openai'];
+// 切到快速连接时要清掉的自定义项，免得把密钥发到另一家的地址
+const CUSTOM_FIELDS = [
+  'chat_base_url',
+  'stt_base_url',
+  'stt_model',
+  'stt_live_model',
+  'live_model',
+  'final_model',
+  'summary_model',
+  'fallback_provider',
+  'fallback_model',
+];
+
+function standardProviders() {
+  const { speech, chat } = loadCatalog();
+  const rank = (id) => (STANDARD_ORDER.indexOf(id) + 1 || STANDARD_ORDER.length + 1);
+  return Object.keys(chat)
+    .filter((id) => {
+      const c = chat[id];
+      const s = speech[id];
+      return (
+        s &&
+        !c.key_optional &&
+        !s.key_optional &&
+        c.base_url &&
+        s.base_url &&
+        c.key_service &&
+        c.key_service === s.key_service &&
+        c.live_model &&
+        c.final_model &&
+        c.summary_model &&
+        s.model &&
+        s.live_model
+      );
+    })
+    .sort((a, b) => rank(a) - rank(b));
+}
+
+function standardPatch(id) {
+  return {
+    ...Object.fromEntries(CUSTOM_FIELDS.map((field) => [field, ''])),
+    live_asr: id,
+    final_asr: id,
+    chat_provider: id,
+  };
+}
+
+// 当前配置属于快速连接时返回服务商，自己改过地址、模型或备用服务的返回空。
+function standardProvider(cfg) {
+  const id = cfg.chat_provider;
+  const plain = CUSTOM_FIELDS.every((field) => field === 'fallback_model' || !cfg[field]);
+  return plain && cfg.live_asr === id && cfg.final_asr === id && standardProviders().includes(id) ? id : null;
 }
 
 function sameLanguage(source, target) {
@@ -276,6 +318,9 @@ module.exports = {
   validatePatch,
   createConfigStore,
   migrateLegacyChat,
-  isStandardXai,
+  RECOMMENDED_STANDARD,
+  standardProviders,
+  standardPatch,
+  standardProvider,
   sameLanguage,
 };

@@ -1,7 +1,10 @@
 const { chromium } = require('playwright-core'),
   { pathToFileURL } = require('url'),
   path = require('node:path'),
-  assert = require('node:assert/strict');
+  assert = require('node:assert/strict'),
+  { createI18n, loadTable } = require('../i18n.cjs');
+const LANGS = ['en', 'es', 'pt-BR'];
+const perLang = (make) => Object.fromEntries(['zh-Hans', ...LANGS].map((lang) => [lang, make(lang)]));
 (async () => {
   const b = await chromium.launch({
     channel: 'chrome',
@@ -23,7 +26,22 @@ const { chromium } = require('playwright-core'),
         events: (f) => (window.emit = f),
         cmd: async (cmd, opt) => {
           if (cmd === 'site') (window.sites ??= []).push(opt);
-          if (cmd === 'state') return { active: authorised, list: [] };
+          if (cmd === 'state')
+            return {
+              active: authorised,
+              list: [],
+              savedKeys: window.saved || [],
+              routeText: '音频和文字发往 xAI Grok。',
+              quick: {
+                current: null,
+                providers: [
+                  { id: 'xai', name: 'xAI Grok', service: 'hearlate-xai', stream: true, recommended: true },
+                  { id: 'openai', name: 'OpenAI', service: 'hearlate-openai', stream: true, recommended: true },
+                  { id: 'groq', name: 'Groq', service: 'hearlate-groq', stream: false },
+                ],
+              },
+            };
+          if (cmd === 'recordGap') (window.gaps ??= []).push(opt);
           if (cmd === 'profiles') {
             if (opt?.name) profiles = opt.remove ? [] : [opt];
             return { profiles };
@@ -31,9 +49,10 @@ const { chromium } = require('playwright-core'),
           if (cmd === 'demo') window.demoOpened = true;
           if (cmd === 'shareHide') return { hidden: opt };
           if (cmd === 'saveKeys') {
-            if (opt.paste) return { error: '剪贴板中没有可识别的 xAI 密钥，请手动粘贴。' };
-            authorised = opt.x === 'sample' && opt.provider === 'xai' && !opt.d;
-            return { ok: authorised };
+            (window.asked ??= []).push(opt);
+            if (opt.paste) return { error: '剪贴板中没有可识别的 xAI Grok 密钥，请手动粘贴。' };
+            authorised = opt.key === 'sample' && opt.provider === 'groq';
+            return { ok: authorised, error: '测试失败' };
           }
           if (cmd === 'begin' || cmd === 'end') return { ok: true };
         },
@@ -47,7 +66,18 @@ const { chromium } = require('playwright-core'),
         return dest.stream;
       };
       navigator.mediaDevices.getDisplayMedia = window.stream;
-      navigator.mediaDevices.getUserMedia = window.stream;
+      window.micOpens = 0;
+      navigator.mediaDevices.getUserMedia = async () => {
+        window.micOpens += 1;
+        if (window.micGone) throw new DOMException('gone', 'NotFoundError');
+        return (window.mic = window.stream());
+      };
+      // 真的拔掉设备时，浏览器停掉音轨并发 ended
+      window.unplug = () => {
+        const track = window.mic.getAudioTracks()[0];
+        track.stop();
+        track.dispatchEvent(new Event('ended'));
+      };
     });
     await p.goto(pathToFileURL(path.join(__dirname, '../index.html')).href);
     p.setDefaultTimeout(3500);
@@ -57,16 +87,35 @@ const { chromium } = require('playwright-core'),
     assert.ok(await p.evaluate(() => window.demoOpened));
     await p.click('#saveKeys');
     assert.match(await p.textContent('#message'), /剪贴板/);
-    await p.click('#siteX');
+    assert.deepEqual(await p.evaluate(() => window.asked), [{ provider: 'xai', paste: true }]);
+    assert.deepEqual(await p.locator('#quickProvider option').allTextContents(), [
+      'xAI Grok（推荐）',
+      'OpenAI（推荐）',
+      'Groq',
+    ]);
+    assert.match(await p.textContent('#quickHint'), /支持边说边出字/);
     assert.equal(await p.isVisible('#dKey'), false);
-    assert.deepEqual(await p.evaluate(() => window.sites), ['x']);
-    await p.fill('#xKey', 'sample');
+    // 填到一半换服务商，密钥不能带给另一家
+    await p.fill('#quickKey', 'for-xai');
+    await p.selectOption('#quickProvider', 'groq');
+    assert.equal(await p.inputValue('#quickKey'), '');
+    assert.equal(await p.textContent('#saveKeys'), '粘贴并连接');
+    assert.match(await p.textContent('#quickHint'), /说完一句出一句/);
+    assert.equal(await p.textContent('#destination'), '音频和文字发往 Groq。');
+    await p.click('#quickSite');
+    assert.deepEqual(await p.evaluate(() => window.sites), ['chat:groq']);
+    await p.fill('#quickKey', 'wrong');
+    await p.click('#saveKeys');
+    assert.equal(await p.textContent('#message'), '测试失败');
+    assert.equal(await p.inputValue('#quickProvider'), 'groq');
+    await p.fill('#quickKey', 'sample');
     assert.equal(await p.textContent('#saveKeys'), '验证并保存');
     await p.click('#saveKeys');
-    assert.equal(await p.inputValue('#xKey'), '');
-    assert.equal(await p.inputValue('#dKey'), '');
     await p.locator('#start').waitFor();
-    assert.equal(await p.textContent('#route'), '音频和文字发往 xAI。');
+    assert.deepEqual(await p.evaluate(() => window.asked.at(-1)), { provider: 'groq', key: 'sample' });
+    assert.equal(await p.inputValue('#quickKey'), '');
+    assert.equal(await p.inputValue('#dKey'), '');
+    assert.equal(await p.textContent('#route'), '音频和文字发往 xAI Grok。');
     await p.fill('#terms', 'Oceano, Blue Bay');
     await p.click('#saveTerms');
     await p.fill('#profileName', '青湾');
@@ -80,6 +129,7 @@ const { chromium } = require('playwright-core'),
     await p.click('#removeTerms');
     await p.locator('#removeTerms').waitFor({ state: 'hidden' });
     assert.equal(await p.inputValue('#terms'), '');
+    await p.check('#mic');
     await p.click('#start');
     await p.waitForTimeout(700);
     console.log(
@@ -105,9 +155,38 @@ const { chromium } = require('playwright-core'),
     assert.equal(await p.textContent('#shareHide'), '防共享');
     await p.click('#history');
     assert.equal(await p.locator('#log div').count(), 2);
+
+    // 麦克风拔掉：录音照走，提示重连，插回去接上并记下空档
+    await p.evaluate(() => {
+      window.micGone = true;
+      window.unplug();
+    });
+    assert.match(await p.textContent('#state'), /麦克风断开/);
+    const before = await p.evaluate(() => window.samples);
+    await p.waitForFunction(() => window.micOpens >= 3);
+    assert.ok((await p.evaluate(() => window.samples)) > before);
+    assert.match(await p.textContent('#state'), /麦克风断开/);
+    await p.evaluate(() => {
+      window.micGone = false;
+      navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+    });
+    await p.waitForFunction(() => window.gaps?.length === 1);
+    assert.match(await p.textContent('#state'), /麦克风已重新接上/);
+    // 第二次断开后没接回来就结束，也要记下来
+    await p.evaluate(() => {
+      window.micGone = true;
+      window.unplug();
+    });
+    await p.waitForTimeout(300);
     await p.click('#end');
     await p.locator('#start').waitFor();
-    assert.equal(await p.textContent('#route'), '音频和文字发往 xAI。');
+    const gaps = await p.evaluate(() => window.gaps);
+    assert.equal(gaps.length, 2);
+    for (const g of gaps) assert.ok(g.track === '麦克风' && g.start >= 0 && g.end > g.start, JSON.stringify(g));
+    const opens = await p.evaluate(() => window.micOpens);
+    await p.waitForTimeout(1200);
+    assert.equal(await p.evaluate(() => window.micOpens), opens, '结束后不能再去开麦克风');
+    assert.equal(await p.textContent('#route'), '音频和文字发往 xAI Grok。');
     console.log('PASS renderer with synthetic streams, audio worklet, history, stop');
 
     // Phase 1 UI: 多服务商设置、四语切换、悬浮窗抽屉（实时纪要 / 笔记 / 帮手 / 字幕校准）
@@ -115,7 +194,7 @@ const { chromium } = require('playwright-core'),
     p2.on('pageerror', (e) => {
       throw e;
     });
-    await p2.addInitScript(() => {
+    await p2.addInitScript(({ tables, labels, routes }) => {
       let uiLang = 'zh-Hans';
       const savedKeys = ['hearlate-openai', 'hearlate-gemini'];
       const cfg = {
@@ -143,13 +222,13 @@ const { chromium } = require('playwright-core'),
           if (cmd === 'state') {
             return {
               active: true,
-              routeText: '声音发往 OpenAI，文字发往 Google Gemini。',
+              routeText: routes[uiLang],
               config: { ...cfg, ui_language: uiLang },
               savedKeys,
               i18n: {
                 lang: uiLang,
                 isZh: uiLang === 'zh-Hans',
-                table: uiLang === 'en' ? { '新会议': 'New Meeting', '设置': 'Settings', '实时纪要': 'Live Minutes' } : {},
+                table: tables[uiLang] || {},
               },
               catalog: {
                 speech: {
@@ -161,9 +240,9 @@ const { chromium } = require('playwright-core'),
                   ollama: { name: 'Ollama（本机）', key_service: 'hearlate-ollama', key_optional: true },
                 },
                 languages: [
-                  { code: 'zh', name: '中文', english: 'Chinese' },
-                  { code: 'en', name: '英语', english: 'English' },
-                  { code: 'pt', name: '葡萄牙语', english: 'Portuguese' },
+                  { code: 'zh', name: '中文', label: labels[uiLang].zh },
+                  { code: 'en', name: '英语', label: labels[uiLang].en },
+                  { code: 'pt', name: '葡萄牙语', label: labels[uiLang].pt },
                 ],
               },
               list: [{ id: '20261229-140000-abcdef12', name: '报价沟通', done: true }],
@@ -198,6 +277,10 @@ const { chromium } = require('playwright-core'),
       };
       navigator.mediaDevices.getDisplayMedia = window.stream;
       navigator.mediaDevices.getUserMedia = window.stream;
+    }, {
+      tables: perLang((lang) => loadTable(lang)),
+      labels: perLang((lang) => Object.fromEntries(['zh', 'en', 'pt'].map((x) => [x, createI18n(lang).languageName(x)]))),
+      routes: perLang((lang) => createI18n(lang).t('声音发往 {0}，文字发往 {1}。', 'OpenAI', 'Google Gemini')),
     });
     await p2.goto(pathToFileURL(path.join(__dirname, '../index.html')).href);
     p2.setDefaultTimeout(3500);
@@ -219,9 +302,30 @@ const { chromium } = require('playwright-core'),
     await p2.click('#saveSettingsBtn');
     await p2.locator('#start').waitFor();
 
-    // 切换英文界面
-    await p2.selectOption('#uiLangQuick', 'en');
-    await p2.waitForFunction(() => document.querySelector('#setup h1').textContent === 'New Meeting');
+    // 三种语言都不能剩下中文，切回中文要还原，最后停在英文
+    const leftovers = () =>
+      p2.evaluate(() => {
+        const cjk = /[\u4e00-\u9fff]/;
+        const found = [];
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const { data, parentElement: el } = walker.currentNode;
+          if (!cjk.test(data) || el.closest('script, #meetings, #libResults, #uiLangQuick, #cfgUiLang')) continue;
+          found.push(data.trim());
+        }
+        for (const el of document.querySelectorAll('[placeholder], [title], [aria-label]'))
+          for (const attr of ['placeholder', 'title', 'aria-label'])
+            if (!el.closest('#meetings, #libResults') && cjk.test(el.getAttribute(attr) || '')) found.push(el.getAttribute(attr));
+        return found;
+      });
+    const title = () => p2.textContent('#setup h1');
+    for (const lang of [...LANGS, 'zh-Hans', 'en']) {
+      await p2.selectOption('#uiLangQuick', lang);
+      const want = lang === 'zh-Hans' ? '新会议' : loadTable(lang)['新会议'];
+      await p2.waitForFunction((x) => document.querySelector('#setup h1').textContent === x, want);
+      assert.equal(await title(), want);
+      if (lang !== 'zh-Hans') assert.deepEqual(await leftovers(), [], lang);
+    }
 
     // 开会并验证抽屉：字幕校准、实时纪要、笔记、帮手
     await p2.click('#start');
@@ -238,7 +342,7 @@ const { chromium } = require('playwright-core'),
       });
     });
     assert.match(await p2.textContent('#log'), /Hearlate 报价 500 美元/);
-    assert.match(await p2.textContent('#log'), /已校准/);
+    assert.ok((await p2.textContent('#log')).includes(loadTable('en')['已校准']));
 
     await p2.click('[data-dtab="minutes"]');
     assert.match(await p2.textContent('#liveMinutesBody'), /确认 Hearlate 报价 500 美元/);

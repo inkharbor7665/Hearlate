@@ -39,12 +39,12 @@ Ask “When did we discuss a 30% deposit?” and check the source meeting. Colle
 | Feature | macOS | Windows |
 | --- | --- | --- |
 | Installation | Apple Silicon, macOS 14.4+, not notarized | x64, unsigned installer |
-| Quick Connect | xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq, Mistral | xAI Grok |
+| Quick Connect | xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq, Mistral | Same as macOS |
 | Custom setup | Choose speech and translation separately, including local speech recognition | Multiple cloud speech services, separate choice of translation and minutes provider |
 | Without a key | Apple speech and translation on supported Macs with macOS 26+. Free mode skips automatic minutes | Try the demo. Real calls require a speech service |
 | Two-channel audio | M4A | WAV |
 
-Both apps start in Simplified Chinese. Choose English, Spanish or Brazilian Portuguese on the first screen. Some Windows labels remain in Chinese.
+Both apps start in Simplified Chinese. Choose English, Spanish or Brazilian Portuguese on the first screen.
 
 [Install on macOS](docs/guide.en.md#mac) · [Install on Windows](docs/guide.en.md#windows) · [Mac providers and data flow](docs/services.en.md)
 

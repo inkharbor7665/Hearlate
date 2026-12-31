@@ -18,7 +18,7 @@ Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.i
 
 Abra **Revisão comercial** para conferir uma reunião processada ou compará-la lado a lado com uma reunião anterior. Filtre por preços e quantidades, condições de pagamento ou entrega e compromissos, e marque **Só a conferir** para encontrar possíveis divergências de números, moeda, unidades ou datas. Os horários válidos na ata levam direto àquele ponto da gravação. As verificações rodam localmente por regras e podem deixar passar casos — confirme sempre no áudio original.
 
-Antes de uma reunião, você pode selecionar um glossário de cliente: gerencie em **Ajustes → Glossários** no macOS, ou salve os termos com 「另存词库」 no Windows. Ao usar serviços em nuvem, os termos selecionados podem ser enviados ao provedor. As tarefas marcadas em reuniões reais ficam salvas localmente (em `跟进.json` dentro da pasta da reunião no Windows).
+Antes de uma reunião, você pode selecionar um glossário de cliente: gerencie em **Ajustes → Glossários** no macOS, ou salve os termos com **Salvar glossário** no Windows. Ao usar serviços em nuvem, os termos selecionados podem ser enviados ao provedor. As tarefas marcadas em reuniões reais ficam salvas localmente (em `跟进.json` dentro da pasta da reunião no Windows).
 
 <a id="mac"></a>
 
@@ -219,9 +219,9 @@ npm ci
 npm start
 ```
 
-A conexão rápida usa uma chave da **xAI Grok**. Nos serviços personalizados, escolha o reconhecimento e a tradução separadamente. Durante a reunião, abra o painel para ver as legendas, a ata ao vivo, as notas e a ajuda. Depois, use a biblioteca para pesquisar, fazer perguntas sobre várias reuniões, redigir e-mails ou exportar arquivos. Nas configurações, você pode desativar a ata ao vivo, a revisão das legendas, a correção por IA e a verificação diária de atualizações.
+A conexão rápida usa uma única chave da xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq ou Mistral para voz, tradução e atas. xAI Grok e OpenAI mostram as palavras durante a fala. Os demais mostram cada frase ao terminar. Nos serviços personalizados, escolha o reconhecimento e a tradução separadamente. Durante a reunião, abra o painel para ver as legendas, a ata ao vivo, as notas e a ajuda. Depois, use a biblioteca para pesquisar, fazer perguntas sobre várias reuniões, redigir e-mails ou exportar arquivos. Nas configurações, você pode desativar a ata ao vivo, a revisão das legendas, a correção por IA e a verificação diária de atualizações.
 
-As chaves são armazenadas com o `safeStorage` do Electron, e o app recusa salvá-las se a criptografia do sistema não estiver disponível; troque ou remova em 「管理密钥」 (Gerenciar chaves). A gravação exige um dispositivo de reprodução ativo; microfone é opcional. O Windows pode exibir um aviso de compartilhamento de tela, mas apenas o áudio é gravado.
+As chaves são armazenadas com o `safeStorage` do Electron, e o app recusa salvá-las se a criptografia do sistema não estiver disponível; troque ou remova em **Ajustes → Serviços**. A gravação exige um dispositivo de reprodução ativo; microfone é opcional. Se o microfone cair durante a reunião, a gravação continua e o Hearlate o reconecta. O trecho fica marcado como áudio ausente. O Windows pode exibir um aviso de compartilhamento de tela, mas apenas o áudio é gravado.
 
 Os dados do app ficam em `%APPDATA%\Hearlate` e as reuniões em `Hearlate` na pasta Documentos (sobrescreva com caminhos absolutos em `MEETING_HOME` e `MEETING_OUTPUT_DIR`). O cliente Windows tem código independente: não lê o `config.json` do macOS e não conta com fallback local via Whisper.
 

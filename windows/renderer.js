@@ -2,7 +2,9 @@
 const $ = (id) => document.getElementById(id);
 const api = window.meeting;
 
-let mic;
+let micLink = null;
+let micSource = null;
+let quiet = false;
 let desktop;
 let ctx;
 let node;
@@ -55,17 +57,43 @@ let exportTargetId = null;
 let currentDetail = null;
 let lastDraft = null;
 let pendingUpdateVer = null;
-let micDroppedAt = null;
+let quickProviders = [];
+let quickCurrent = null;
+let quickPicked = '';
 const logNodes = new Map();
 
-const tracks = () => [...(mic?.getTracks() || []), ...(desktop?.getTracks() || [])];
-const t = (key) => i18nTable[key] ?? key;
+const t = (key, ...args) =>
+  args.reduce((text, arg, i) => text.replaceAll(`{${i}}`, () => String(arg ?? '')), i18nTable[key] ?? key);
+const labelSep = () => (t('：') === '：' ? '：' : ': ');
+// 会议默认名和默认发言人是中文存的，只在显示时换语言。用户自己起的名字不动。
+const meetingName = (name) => (name === '未命名会议' ? t('未命名会议') : name);
+const speakerName = (who) =>
+  String(who || '').replace(/^(对方|我（疑似回声）|我|发言人)(?= \d+$|$)/, (word) => t(word));
 
-function applyI18n() {
-  for (const el of document.querySelectorAll('[data-i18n]')) {
-    const key = el.getAttribute('data-i18n');
-    if (key) el.textContent = t(key);
+// 页面里写死的中文在启动时全部收集一遍，换语言时按原文重新翻。新加的文字不用另外标记。
+const staticTexts = [];
+{
+  const hasChinese = /[\u4e00-\u9fff]/;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const el = walker.currentNode;
+    if (hasChinese.test(el.data) && !el.parentElement.closest('[data-lang-name]')) {
+      const [, head, key, tail] = el.data.match(/^(\s*)([\s\S]*?)(\s*)$/);
+      const clean = key.replace(/\s*\n\s*/g, ' ');
+      staticTexts.push(() => (el.data = head + t(clean) + tail));
+    }
   }
+  for (const attr of ['placeholder', 'title', 'aria-label']) {
+    for (const el of document.querySelectorAll(`[${attr}]`)) {
+      const key = el.getAttribute(attr);
+      if (hasChinese.test(key)) staticTexts.push(() => el.setAttribute(attr, t(key)));
+    }
+  }
+}
+
+function applyI18n(lang) {
+  document.documentElement.lang = lang === 'zh-Hans' ? 'zh-CN' : lang;
+  for (const apply of staticTexts) apply();
 }
 
 function note(msg = '') {
@@ -140,7 +168,7 @@ function resetCaption() {
   last = '';
   hasDraft = false;
   heard = false;
-  micDroppedAt = null;
+  quiet = false;
   mode = 'normal';
   liveMinutesState = null;
   liveNotes = [];
@@ -149,7 +177,7 @@ function resetCaption() {
   $('log').replaceChildren();
   $('notesList').replaceChildren();
   $('assistOutput').textContent = '';
-  $('liveMinutesBody').textContent = '收到几句字幕后会自动生成实时摘要、议题、结论和待办。';
+  $('liveMinutesBody').textContent = t('收到几句字幕后会自动生成实时摘要、议题、结论和待办。');
   $('drawer').hidden = true;
   $('log').hidden = false;
   switchDrawerTab('log');
@@ -159,11 +187,11 @@ function resetCaption() {
   $('last').textContent = '';
   $('current').textContent = t('正在听对方说话…');
   $('source').textContent = '';
-  const targetLabel = $('targetLang').selectedOptions[0]?.text || '中文';
-  $('language').textContent = ($('lang').selectedOptions[0]?.text || '自动识别') + ' → ' + targetLabel;
+  const targetLabel = $('targetLang').selectedOptions[0]?.text || t('中文');
+  $('language').textContent = ($('lang').selectedOptions[0]?.text || t('自动识别')) + ' → ' + targetLabel;
   $('liveLang').hidden = true;
   $('liveLang').value = $('lang').value;
-  $('state').textContent = '连接中';
+  $('state').textContent = t('连接中');
   $('clock').textContent = '00:00';
   $('liveMinAuto').checked = appConfig.live_minutes !== false;
   applyCaptionAppearance();
@@ -183,8 +211,7 @@ function formatBytes(bytes) {
 
 function populateCatalogControls() {
   if (!appCatalog) return;
-  const isZh = (appConfig.ui_language || 'zh-Hans') === 'zh-Hans';
-  const langName = (l) => (isZh ? l.name : l.english);
+  const langName = (l) => l.label || l.name;
 
   const curLang = $('lang').value || appConfig.language || 'auto';
   const curTarget = $('targetLang').value || appConfig.target_language || 'zh-Hans';
@@ -202,26 +229,26 @@ function populateCatalogControls() {
   $('liveLang').value = curLang;
 
   $('targetLang').replaceChildren(
-    new Option(isZh ? '简体中文' : 'Simplified Chinese', 'zh-Hans'),
-    new Option(isZh ? '繁体中文' : 'Traditional Chinese', 'zh-Hant'),
+    new Option(t('简体中文'), 'zh-Hans'),
+    new Option(t('繁体中文'), 'zh-Hant'),
     ...appCatalog.languages.filter((l) => l.code !== 'zh').map((l) => new Option(langName(l), l.code)),
   );
   $('targetLang').value = curTarget;
 
   const speechEntries = Object.entries(appCatalog.speech);
-  $('cfgLiveAsr').replaceChildren(...speechEntries.map(([id, p]) => new Option(p.name, id)));
-  $('cfgFinalAsr').replaceChildren(...speechEntries.map(([id, p]) => new Option(p.name, id)));
+  $('cfgLiveAsr').replaceChildren(...speechEntries.map(([id, p]) => new Option(t(p.name), id)));
+  $('cfgFinalAsr').replaceChildren(...speechEntries.map(([id, p]) => new Option(t(p.name), id)));
 
   const chatEntries = Object.entries(appCatalog.chat);
-  $('cfgChatProvider').replaceChildren(...chatEntries.map(([id, p]) => new Option(p.name, id)));
+  $('cfgChatProvider').replaceChildren(...chatEntries.map(([id, p]) => new Option(t(p.name), id)));
   $('cfgFallbackProvider').replaceChildren(
     new Option(t('无'), ''),
-    ...chatEntries.map(([id, p]) => new Option(p.name, id)),
+    ...chatEntries.map(([id, p]) => new Option(t(p.name), id)),
   );
 
   if (appTemplates.length) {
-    $('cfgTemplate').replaceChildren(...appTemplates.map((tpl) => new Option(`${tpl.name} — ${tpl.description}`, tpl.id)));
-    $('detailTemplateSel').replaceChildren(...appTemplates.map((tpl) => new Option(tpl.name, tpl.id)));
+    $('cfgTemplate').replaceChildren(...appTemplates.map((tpl) => new Option(`${t(tpl.name)} — ${t(tpl.description)}`, tpl.id)));
+    $('detailTemplateSel').replaceChildren(...appTemplates.map((tpl) => new Option(t(tpl.name), tpl.id)));
   }
 }
 
@@ -231,7 +258,7 @@ function renderPushBadges() {
   for (const tgt of pushTargets) {
     const pill = document.createElement('span');
     pill.className = 'pill' + (tgt.ready ? ' ok' : '');
-    pill.textContent = tgt.name + (tgt.ready ? ' ✓' : '');
+    pill.textContent = t(tgt.name) + (tgt.ready ? ' ✓' : '');
     box.append(pill);
   }
   const selected = $('pushTargetSel').value;
@@ -300,19 +327,19 @@ function updateProviderHints() {
     const has = sp.key_optional || savedKeySet.has(sp.key_service);
     $('speechKeyStatus').className = 'status-line';
     $('speechKeyStatus').textContent = sp.key_optional
-      ? '无需密钥'
+      ? t('无需密钥')
       : has
-        ? `已保存 ${sp.name} 密钥`
-        : `尚未保存 ${sp.name} 密钥`;
+        ? t('已保存 {0} 密钥', t(sp.name))
+        : t('尚未保存 {0} 密钥', t(sp.name));
   }
   if (cp) {
     const has = cp.key_optional || savedKeySet.has(cp.key_service);
     $('chatKeyStatus').className = 'status-line';
     $('chatKeyStatus').textContent = cp.key_optional
-      ? '本机或自定义服务（密钥可选）'
+      ? t('本机或自定义服务（密钥可选）')
       : has
-        ? `已保存 ${cp.name} 密钥`
-        : `尚未保存 ${cp.name} 密钥`;
+        ? t('已保存 {0} 密钥', t(cp.name))
+        : t('尚未保存 {0} 密钥', t(cp.name));
   }
 }
 
@@ -322,7 +349,7 @@ function renderReplacements() {
   const entries = Object.entries(appConfig.replacements || {});
   if (!entries.length) {
     const empty = document.createElement('small');
-    empty.textContent = '暂无改错词';
+    empty.textContent = t('暂无改错词');
     list.append(empty);
     return;
   }
@@ -333,7 +360,7 @@ function renderReplacements() {
     txt.textContent = `${wrong} → ${right}`;
     const del = document.createElement('button');
     del.className = 'text';
-    del.textContent = '删除';
+    del.textContent = t('删除');
     del.onclick = () => {
       delete appConfig.replacements[wrong];
       renderReplacements();
@@ -353,14 +380,14 @@ function renderUpdateBanner(ver) {
   pendingUpdateVer = ver || null;
   $('updateBanner').hidden = !pendingUpdateVer;
   if (pendingUpdateVer) {
-    $('updateText').textContent = `发现 Hearlate 新版本 v${pendingUpdateVer}，可在 GitHub 下载更新。`;
+    $('updateText').textContent = t('发现 Hearlate 新版本 v{0}，可在 GitHub 下载更新。', pendingUpdateVer);
   }
 }
 
 async function refreshStorageInfo() {
   const res = await api.cmd('storageList');
   if (!res?.ok || !Array.isArray(res.meetings)) return;
-  $('storageSummary').textContent = `已保存 ${res.meetings.length} 场录音，共占 ${formatBytes(res.bytes)}`;
+  $('storageSummary').textContent = t('已保存 {0} 场录音，共占 {1}', res.meetings.length, formatBytes(res.bytes));
 }
 
 async function home(msg = '', targetView = null) {
@@ -375,34 +402,31 @@ async function home(msg = '', targetView = null) {
   if (Array.isArray(data.savedKeys)) savedKeySet = new Set(data.savedKeys);
   if (data.version) $('appVersionLabel').textContent = 'v' + data.version;
   renderUpdateBanner(data.updateNotice);
-  if (data.i18n?.table) {
-    i18nTable = data.i18n.table;
-    applyI18n();
-  }
+  i18nTable = data.i18n?.table || {};
+  applyI18n(data.i18n?.lang || 'zh-Hans');
+  quickProviders = data.quick?.providers || [];
+  quickCurrent = data.quick?.current || null;
   shareHidden = !!appConfig.hide_from_share;
   $('shareHide').textContent = shareHidden ? t('已隐藏') : t('防共享');
 
   syncSettingsForm();
   $('review').disabled = !appMeetings.some((entry) => entry.done);
   if (active) await loadProfiles();
-  $('xKey').value = $('dKey').value = '';
+  $('quickKey').value = $('dKey').value = '';
   $('cancel').hidden = !active;
   $('legacyChoice').hidden = !data.legacy;
   $('legacy').checked = !!data.legacy;
-  $('route').textContent =
-    data.routeText ||
-    (data.legacy ? '声音发往 xAI，文字发往 DeepSeek。' : '音频和文字发往 xAI。');
-  updateKeys();
+  $('route').textContent = data.routeText || '';
+  populateQuick();
   show(active ? targetView || 'setup' : 'onboard');
 
   $('meetings').replaceChildren();
-  if (!appMeetings.length) $('meetings').textContent = '会议结束后，可在这里查看全文和纪要。';
+  if (!appMeetings.length) $('meetings').textContent = t('会议结束后，可在这里查看全文和纪要。');
   for (const entry of appMeetings) {
     const el = document.createElement('div');
     const name = document.createElement('span');
     el.className = 'entry';
-    name.textContent = entry.name;
-    name.title = entry.name;
+    name.textContent = name.title = meetingName(entry.name);
     const date = document.createElement('small');
     const id = entry.id;
     date.textContent =
@@ -415,7 +439,7 @@ async function home(msg = '', targetView = null) {
       el.append(btn);
     } else {
       const detail = document.createElement('button');
-      detail.textContent = '详情';
+      detail.textContent = t('详情');
       detail.onclick = () => openLibraryMeeting(id);
       const exp = document.createElement('button');
       exp.textContent = t('导出');
@@ -463,7 +487,7 @@ function renderLibraryList(entries, searchResults = null) {
   box.replaceChildren();
   if (searchResults) {
     if (!searchResults.length) {
-      box.textContent = '没有找到匹配的会议内容。';
+      box.textContent = t('没有找到匹配的会议内容。');
       return;
     }
     for (const r of searchResults) {
@@ -472,10 +496,10 @@ function renderLibraryList(entries, searchResults = null) {
       const head = document.createElement('div');
       head.className = 'row';
       const title = document.createElement('strong');
-      title.textContent = `${r.name}（${r.date} · ${r.count} 处匹配）`;
+      title.textContent = t('{0}（{1} · {2} 处匹配）', meetingName(r.name), r.date, r.count);
       const btn = document.createElement('button');
       btn.className = 'text';
-      btn.textContent = '打开详情';
+      btn.textContent = t('打开详情');
       btn.onclick = () => openLibraryMeeting(r.id);
       head.append(title, btn);
       row.append(head);
@@ -491,18 +515,18 @@ function renderLibraryList(entries, searchResults = null) {
   }
   const doneList = (entries || []).filter((x) => x.done);
   if (!doneList.length) {
-    box.textContent = '还没有已整理的会议记录。可以开始一场会议或点击上方「导入录音/视频」。';
+    box.textContent = t('还没有已整理的会议记录。可以开始一场会议或点击上方「导入录音/视频」。');
     return;
   }
   for (const item of doneList) {
     const row = document.createElement('div');
     row.className = 'entry';
     const name = document.createElement('span');
-    name.textContent = item.name;
+    name.textContent = meetingName(item.name);
     const date = document.createElement('small');
     date.textContent = item.id.slice(0, 8);
     const btn = document.createElement('button');
-    btn.textContent = '查看详情';
+    btn.textContent = t('查看详情');
     btn.onclick = () => openLibraryMeeting(item.id);
     row.append(name, date, btn);
     box.append(row);
@@ -513,7 +537,7 @@ async function openLibraryMeeting(id) {
   show('library');
   renderLibraryList(appMeetings);
   const res = await api.cmd('meetingShow', id);
-  if (!res?.ok) return note(res?.error || '加载会议失败');
+  if (!res?.ok) return note(res?.error || t('加载会议失败'));
   renderMeetingDetail(res.meeting);
 }
 
@@ -521,8 +545,14 @@ function renderMeetingDetail(m) {
   currentDetail = m;
   lastDraft = null;
   $('meetingDetail').hidden = false;
-  $('detailTitle').textContent = m.name;
-  $('detailMeta').textContent = `${m.date} · 时长 ${time(m.duration)} · 模板：${m.template || 'general'}${m.audioBytes ? ' · 录音 ' + formatBytes(m.audioBytes) : ' · 录音已清理'}`;
+  $('detailTitle').textContent = meetingName(m.name);
+  const template = appTemplates.find((x) => x.id === (m.template || 'general'));
+  $('detailMeta').textContent = [
+    m.date,
+    t('时长 {0}', time(m.duration)),
+    t('模板：{0}', template ? t(template.name) : m.template || 'general'),
+    m.audioBytes ? t('录音 {0}', formatBytes(m.audioBytes)) : t('录音已清理'),
+  ].join(' · ');
   if (appTemplates.length) $('detailTemplateSel').value = m.template || 'general';
 
   const audio = $('detailAudio');
@@ -538,7 +568,7 @@ function renderMeetingDetail(m) {
     ...(m.talk || []).map((tk) => {
       const span = document.createElement('span');
       span.className = 'pill';
-      span.textContent = `${tk.name} ${tk.percent}% (${time(tk.seconds)})`;
+      span.textContent = `${speakerName(tk.name)} ${tk.percent}% (${time(tk.seconds)})`;
       return span;
     }),
   );
@@ -558,7 +588,7 @@ function renderMeetingDetail(m) {
     }),
   );
 
-  $('detailSummary').textContent = m.summary || '（暂无纪要，可点击上方「重写纪要」）';
+  $('detailSummary').textContent = m.summary || t('（暂无纪要，可点击上方「重写纪要」）');
 
   const transBox = $('detailTranscript');
   transBox.replaceChildren();
@@ -569,7 +599,7 @@ function renderMeetingDetail(m) {
     head.className = 't-row-head';
     const jump = document.createElement('button');
     jump.className = 'text';
-    jump.textContent = `[${time(r.s)}] ${r.who}`;
+    jump.textContent = `[${time(r.s)}] ${speakerName(r.who)}`;
     jump.onclick = () => {
       if (!audio.hidden) {
         audio.currentTime = r.s;
@@ -578,11 +608,11 @@ function renderMeetingDetail(m) {
     };
     const clipBtn = document.createElement('button');
     clipBtn.className = 'text';
-    clipBtn.textContent = '截此段录音';
+    clipBtn.textContent = t('截此段录音');
     clipBtn.hidden = !m.audioUrl;
     clipBtn.onclick = async () => {
       const res = await api.cmd('meetingClip', { id: m.id, start: r.s, end: r.end || r.s + 10 });
-      note(res?.ok ? `已导出片段：${res.name}` : res?.error || '截取失败');
+      note(res?.ok ? t('已导出片段：{0}', res.name) : res?.error || t('截取失败'));
     };
     head.append(jump, clipBtn);
     const orig = document.createElement('small');
@@ -621,39 +651,39 @@ $('crossCloseBtn').onclick = () => ($('crossPanel').hidden = true);
 
 $('askAllBtn').onclick = async () => {
   const question = $('crossInput').value.trim();
-  if (!question) return note('请输入问题');
-  $('crossOutput').textContent = '正在检索全部会议并回答…';
+  if (!question) return note(t('请输入问题'));
+  $('crossOutput').textContent = t('正在检索全部会议并回答…');
   const res = await api.cmd('meetingAskAll', { question });
-  $('crossOutput').textContent = res?.ok ? res.answer : res?.error || '查询失败';
+  $('crossOutput').textContent = res?.ok ? res.answer : res?.error || t('查询失败');
 };
 $('prepareBtn').onclick = async () => {
   const about = $('crossInput').value.trim();
-  if (!about) return note('请输入跟谁开会或谈什么主题');
-  $('crossOutput').textContent = '正在整理会前简报…';
+  if (!about) return note(t('请输入跟谁开会或谈什么主题'));
+  $('crossOutput').textContent = t('正在整理会前简报…');
   const res = await api.cmd('meetingPrepare', { about });
-  $('crossOutput').textContent = res?.ok ? res.summary : res?.error || '生成失败';
+  $('crossOutput').textContent = res?.ok ? res.summary : res?.error || t('生成失败');
 };
 $('digest7Btn').onclick = async () => {
-  $('crossOutput').textContent = '正在汇总近 7 天会议…';
+  $('crossOutput').textContent = t('正在汇总近 7 天会议…');
   const res = await api.cmd('meetingDigest', { days: 7 });
-  $('crossOutput').textContent = res?.ok ? res.summary : res?.error || '汇总失败';
+  $('crossOutput').textContent = res?.ok ? res.summary : res?.error || t('汇总失败');
 };
 $('digest30Btn').onclick = async () => {
-  $('crossOutput').textContent = '正在汇总近 30 天会议…';
+  $('crossOutput').textContent = t('正在汇总近 30 天会议…');
   const res = await api.cmd('meetingDigest', { days: 30 });
-  $('crossOutput').textContent = res?.ok ? res.summary : res?.error || '汇总失败';
+  $('crossOutput').textContent = res?.ok ? res.summary : res?.error || t('汇总失败');
 };
 
 async function runImportMedia() {
   show('working');
-  $('step').textContent = '选择要导入的录音或视频…';
+  $('step').textContent = t('选择要导入的录音或视频…');
   const res = await api.cmd('importDialog', { language: $('lang').value });
   if (res?.canceled) return home('', 'library');
-  if (!res?.ok) return home(res?.error || '导入失败', 'library');
+  if (!res?.ok) return home(res?.error || t('导入失败'), 'library');
   const okCount = res.results.filter((x) => x.ok).length;
   const errMsgs = res.results.filter((x) => !x.ok).map((x) => `${x.file}: ${x.error}`);
   await home(
-    `导入完成：成功 ${okCount} 个` + (errMsgs.length ? `；失败：${errMsgs.join('，')}` : ''),
+    t('导入完成：成功 {0} 个', okCount) + (errMsgs.length ? t('；失败：{0}', errMsgs.join('; ')) : ''),
     'library',
   );
   renderLibraryList(appMeetings);
@@ -665,26 +695,26 @@ $('detailCloseBtn').onclick = () => ($('meetingDetail').hidden = true);
 $('detailOpenDir').onclick = () => currentDetail && api.cmd('open', currentDetail.id);
 $('detailRenameBtn').onclick = async () => {
   if (!currentDetail) return;
-  const next = await askText('修改会议名称', currentDetail.name);
-  if (!next || next.trim() === currentDetail.name) return;
+  const next = await askText(t('修改会议名称'), meetingName(currentDetail.name));
+  if (!next || next.trim() === meetingName(currentDetail.name)) return;
   const res = await api.cmd('meetingRename', { id: currentDetail.id, name: next.trim() });
   if (res?.ok) {
     renderMeetingDetail(res.meeting);
-    note('会议名已更新');
-  } else note(res?.error || '改名失败');
+    note(t('会议名已更新'));
+  } else note(res?.error || t('改名失败'));
 };
 
 $('resummarizeBtn').onclick = async () => {
   if (!currentDetail) return;
-  note('正在按所选模板重写纪要…');
+  note(t('正在按所选模板重写纪要…'));
   const res = await api.cmd('meetingResummarize', {
     id: currentDetail.id,
     template: $('detailTemplateSel').value,
   });
   if (res?.ok) {
     renderMeetingDetail(res.meeting);
-    note('纪要已按新模板重写');
-  } else note(res?.error || '重写失败');
+    note(t('纪要已按新模板重写'));
+  } else note(res?.error || t('重写失败'));
 };
 
 $('copyPromptBtn').onclick = async () => {
@@ -693,87 +723,87 @@ $('copyPromptBtn').onclick = async () => {
     id: currentDetail.id,
     template: $('detailTemplateSel').value,
   });
-  note(res?.ok ? '已复制纪要要求与双语全文到剪贴板，可直接粘贴给任意 AI' : res?.error || '复制失败');
+  note(res?.ok ? t('已复制纪要要求与双语全文到剪贴板，可直接粘贴给任意 AI') : res?.error || t('复制失败'));
 };
 
 $('chaptersBtn').onclick = async () => {
   if (!currentDetail) return;
-  note('正在按话题分段…');
+  note(t('正在按话题分段…'));
   const res = await api.cmd('meetingChapters', { id: currentDetail.id });
   if (res?.ok) {
     renderMeetingDetail(res.meeting);
-    note(`已生成 ${res.chapters.length} 个话题目录`);
-  } else note(res?.error || '分话题失败');
+    note(t('已生成 {0} 个话题目录', res.chapters.length));
+  } else note(res?.error || t('分话题失败'));
 };
 
 $('guessSpeakersBtn').onclick = async () => {
   if (!currentDetail) return;
-  note('正在从对话中识别发言人名字…');
+  note(t('正在从对话中识别发言人名字…'));
   const res = await api.cmd('meetingGuessSpeakers', { id: currentDetail.id });
-  if (!res?.ok) return note(res?.error || '识别失败');
-  if (!res.guesses.length) return note('没有在对话里找到明确的发言人自我介绍或点名应答');
+  if (!res?.ok) return note(res?.error || t('识别失败'));
+  if (!res.guesses.length) return note(t('没有在对话里找到明确的发言人自我介绍或点名应答'));
   const mapping = {};
-  const preview = res.guesses.map((g) => `${g.speaker} → ${g.name}（[${g.time}]）`).join('\n');
-  if (confirm(`识别到以下发言人，是否应用改名？\n\n${preview}`)) {
+  const preview = res.guesses.map((g) => `${speakerName(g.speaker)} → ${g.name} [${g.time}]`).join('\n');
+  if (confirm(t('识别到以下发言人，是否应用改名？\n\n{0}', preview))) {
     for (const g of res.guesses) mapping[g.speaker] = g.name;
     const renamed = await api.cmd('meetingRename', { id: currentDetail.id, speakers: mapping });
     if (renamed?.ok) {
       renderMeetingDetail(renamed.meeting);
-      note('发言人名称已更新');
+      note(t('发言人名称已更新'));
     }
   }
 };
 
 $('suggestTermsBtn').onclick = async () => {
   if (!currentDetail) return;
-  note('正在挑选专有名词…');
+  note(t('正在挑选专有名词…'));
   const res = await api.cmd('meetingSuggestTerms', { id: currentDetail.id });
-  if (!res?.ok) return note(res?.error || '提取失败');
-  if (!res.terms.length) return note('未发现新的专有名词');
+  if (!res?.ok) return note(res?.error || t('提取失败'));
+  if (!res.terms.length) return note(t('未发现新的专有名词'));
   const listStr = res.terms.map((x) => x.term).join(', ');
-  if (confirm(`发现以下新专有名词，是否加入默认词库？\n\n${listStr}`)) {
+  if (confirm(t('发现以下新专有名词，是否加入默认词库？\n\n{0}', listStr))) {
     const merged = [appConfig.vocabulary, listStr].filter(Boolean).join(', ');
     await api.cmd('saveConfig', { vocabulary: merged });
     appConfig.vocabulary = merged;
-    note('已加入默认词库');
+    note(t('已加入默认词库'));
   }
 };
 
 $('correctWordBtn').onclick = async () => {
   if (!currentDetail) return;
-  const wrong = await askText('认错的词');
+  const wrong = await askText(t('认错的词'));
   if (!wrong) return;
-  const right = await askText(`将「${wrong}」替换为`);
+  const right = await askText(t('将「{0}」替换为', wrong));
   if (!right) return;
-  const remember = confirm('以后的会议也自动做这条替换吗？');
+  const remember = confirm(t('以后的会议也自动做这条替换吗？'));
   const res = await api.cmd('meetingCorrect', { id: currentDetail.id, wrong, right, remember });
   if (res?.ok) {
     renderMeetingDetail(res.meeting);
-    note(`已替换 ${res.count} 处`);
-  } else note(res?.error || '替换失败');
+    note(t('已替换 {0} 处', res.count));
+  } else note(res?.error || t('替换失败'));
 };
 
 $('retranslateBtn').onclick = async () => {
   if (!currentDetail) return;
-  const target = await askText('译成', appConfig.target_language || 'zh-Hans', optionsOf('targetLang'));
+  const target = await askText(t('译成'), appConfig.target_language || 'zh-Hans', optionsOf('targetLang'));
   if (!target) return;
-  note('正在重新翻译全文…');
+  note(t('正在重新翻译全文…'));
   const res = await api.cmd('meetingRetranslate', { id: currentDetail.id, target });
   if (res?.ok) {
     renderMeetingDetail(res.meeting);
-    note('全文已重新翻译');
-  } else note(res?.error || '重译失败');
+    note(t('全文已重新翻译'));
+  } else note(res?.error || t('重译失败'));
 };
 
 $('retranscribeBtn').onclick = async () => {
   if (!currentDetail) return;
-  if (!confirm('将使用存档录音重新识别、翻译和写纪要，是否继续？')) return;
-  const lang = await askText('会议里说的语言', '', [['沿用这场会议的设置', ''], ...optionsOf('lang')]);
+  if (!confirm(t('将使用存档录音重新识别、翻译和写纪要，是否继续？'))) return;
+  const lang = await askText(t('会议里说的语言'), '', [[t('沿用这场会议的设置'), ''], ...optionsOf('lang')]);
   if (lang === null) return;
   show('working');
-  $('step').textContent = '正在重新识别录音…';
+  $('step').textContent = t('正在重新识别录音…');
   const res = await api.cmd('meetingRetranscribe', { id: currentDetail.id, language: lang });
-  await home(res?.ok ? '重新识别完成' : res?.error || '重新识别失败', 'library');
+  await home(res?.ok ? t('重新识别完成') : res?.error || t('重新识别失败'), 'library');
   if (res?.ok) renderMeetingDetail(res.meeting);
 };
 
@@ -789,26 +819,26 @@ $('pushOpenBtn').onclick = async () => {
   const st = await api.cmd('pushStatus');
   if (st?.ok) pushTargets = st.targets;
   const ready = pushTargets.filter((x) => x.ready);
-  if (!ready.length) return note('请先在「设置 → 发到群里」配置群机器人地址');
-  $('pushSendTarget').replaceChildren(...ready.map((x) => new Option(x.name, x.id)));
+  if (!ready.length) return note(t('请先在「设置 → 发到群里」配置群机器人地址'));
+  $('pushSendTarget').replaceChildren(...ready.map((x) => new Option(t(x.name), x.id)));
   $('pushDlg').returnValue = 'cancel';
   $('pushDlg').showModal();
 };
 
 $('pushDlg').onclose = async () => {
   if ($('pushDlg').returnValue !== 'send' || !currentDetail) return;
-  note('正在发送到群里…');
+  note(t('正在发送到群里…'));
   const res = await api.cmd('pushSend', { id: currentDetail.id, target: $('pushSendTarget').value });
-  note(res?.ok ? `发送成功（共 ${res.sent} 条消息）` : res?.error || '发送失败');
+  note(res?.ok ? t('发送成功（共 {0} 条消息）', res.sent) : res?.error || t('发送失败'));
 };
 
 $('detailAskBtn').onclick = async () => {
   if (!currentDetail) return;
   const question = $('detailAskInput').value.trim();
   if (!question) return;
-  $('detailAskOut').textContent = '思考中…';
+  $('detailAskOut').textContent = t('思考中…');
   const res = await api.cmd('meetingAsk', { id: currentDetail.id, question });
-  $('detailAskOut').textContent = res?.ok ? res.answer : res?.error || '提问失败';
+  $('detailAskOut').textContent = res?.ok ? res.answer : res?.error || t('提问失败');
 };
 $('detailAskInput').onkeydown = (e) => {
   if (e.key === 'Enter') $('detailAskBtn').click();
@@ -817,28 +847,28 @@ $('detailAskInput').onkeydown = (e) => {
 $('draftRunBtn').onclick = async () => {
   if (!currentDetail) return;
   $('draftWarn').textContent = '';
-  $('draftOut').textContent = '正在起草…';
+  $('draftOut').textContent = t('正在起草…');
   const res = await api.cmd('meetingDraft', {
     id: currentDetail.id,
     kind: $('draftKind').value,
     instructions: $('draftInstr').value.trim(),
   });
   if (!res?.ok) {
-    $('draftOut').textContent = res?.error || '起草失败';
+    $('draftOut').textContent = res?.error || t('起草失败');
     return;
   }
   lastDraft = res.draft;
   if (res.draft.check?.length) {
-    $('draftWarn').textContent = '⚠ 草稿中出现会议记录未提及的数字，请核对：' + res.draft.check.join('、');
+    $('draftWarn').textContent = t('⚠ 草稿中出现会议记录未提及的数字，请核对：{0}', res.draft.check.join(', '));
   }
   $('draftOut').textContent =
-    `主题：${res.draft.subject}\n\n${res.draft.body}` +
-    (res.draft.meaning ? `\n\n--- 中文核对 ---\n${res.draft.meaning}` : '');
+    `${t('主题：{0}', res.draft.subject)}\n\n${res.draft.body}` +
+    (res.draft.meaning ? `\n\n--- ${t('译文核对')} ---\n${res.draft.meaning}` : '');
 };
 $('draftCopyBtn').onclick = async () => {
   if (!lastDraft) return;
   await api.cmd('copy', `${lastDraft.subject}\n\n${lastDraft.body}`);
-  note('已复制草稿到剪贴板');
+  note(t('已复制草稿到剪贴板'));
 };
 
 // ---------------------------------------------------------------- 全局待办
@@ -848,7 +878,7 @@ async function loadGlobalTodos() {
   const box = $('todosList');
   box.replaceChildren();
   if (!res?.ok || !res.todos?.length) {
-    box.textContent = '暂无待办事项。';
+    box.textContent = t('暂无待办事项。');
     return;
   }
   for (const item of res.todos) {
@@ -868,15 +898,15 @@ async function loadGlobalTodos() {
       });
       if (!r?.ok) {
         cb.checked = !cb.checked;
-        note(r?.error || '更新失败');
+        note(r?.error || t('更新失败'));
       }
     };
     const span = document.createElement('span');
-    span.textContent = `${item.text}  （${item.meetingName}${item.time != null ? ' · ' + time(item.time) : ''}）`;
+    span.textContent = `${item.text}  （${meetingName(item.meetingName)}${item.time != null ? ' · ' + time(item.time) : ''}）`;
     label.append(cb, span);
     const openBtn = document.createElement('button');
     openBtn.className = 'text';
-    openBtn.textContent = '查看';
+    openBtn.textContent = t('查看');
     openBtn.onclick = () => openLibraryMeeting(item.meetingId);
     row.append(label, openBtn);
     box.append(row);
@@ -920,27 +950,27 @@ $('chatKeyUrl').onclick = () => api.cmd('site', 'chat:' + $('cfgChatProvider').v
 $('saveSpeechKey').onclick = async () => {
   const sp = appCatalog?.speech[$('cfgLiveAsr').value];
   const secret = $('speechKeyInput').value.trim();
-  if (!sp || !secret) return note('请填写语音识别 API 密钥');
+  if (!sp || !secret) return note(t('请填写语音识别 API 密钥'));
   const res = await api.cmd('setProviderKey', { service: sp.key_service, secret });
   if (res?.ok) {
     savedKeySet.add(sp.key_service);
     $('speechKeyInput').value = '';
     updateProviderHints();
-    $('speechKeyStatus').textContent = `已保存 ${sp.name} 密钥`;
-  } else note(res?.error || '保存失败');
+    $('speechKeyStatus').textContent = t('已保存 {0} 密钥', t(sp.name));
+  } else note(res?.error || t('保存失败'));
 };
 
 $('saveChatKey').onclick = async () => {
   const cp = appCatalog?.chat[$('cfgChatProvider').value];
   const secret = $('chatKeyInput').value.trim();
-  if (!cp || !secret) return note('请填写翻译服务 API 密钥');
+  if (!cp || !secret) return note(t('请填写翻译服务 API 密钥'));
   const res = await api.cmd('setProviderKey', { service: cp.key_service, secret });
   if (res?.ok) {
     savedKeySet.add(cp.key_service);
     $('chatKeyInput').value = '';
     updateProviderHints();
-    $('chatKeyStatus').textContent = `已保存 ${cp.name} 密钥`;
-  } else note(res?.error || '保存失败');
+    $('chatKeyStatus').textContent = t('已保存 {0} 密钥', t(cp.name));
+  } else note(res?.error || t('保存失败'));
 };
 
 $('savePushBtn').onclick = async () => {
@@ -954,10 +984,10 @@ $('savePushBtn').onclick = async () => {
     $('pushSecretInput').value = '';
     renderPushBadges();
     $('pushStatusLine').className = 'status-line';
-    $('pushStatusLine').textContent = '机器人配置已加密保存 ✓';
+    $('pushStatusLine').textContent = t('机器人配置已加密保存 ✓');
   } else {
     $('pushStatusLine').className = 'status-line err';
-    $('pushStatusLine').textContent = res?.error || '保存失败';
+    $('pushStatusLine').textContent = res?.error || t('保存失败');
   }
 };
 
@@ -968,7 +998,7 @@ $('deletePushBtn').onclick = async () => {
     pushTargets = res.targets;
     renderPushBadges();
     $('pushStatusLine').className = 'status-line';
-    $('pushStatusLine').textContent = '已移除该平台配置';
+    $('pushStatusLine').textContent = t('已移除该平台配置');
   }
 };
 
@@ -977,33 +1007,33 @@ $('pickNotesDirBtn').onclick = async () => {
   if (res?.ok && res.notes_dir) {
     $('cfgNotesDir').value = res.notes_dir;
     appConfig.notes_dir = res.notes_dir;
-    note('笔记同步目录已更新');
+    note(t('笔记同步目录已更新'));
   }
 };
 
 $('checkUpdateNowBtn').onclick = async () => {
   $('updateStatusLine').className = 'status-line';
-  $('updateStatusLine').textContent = '正在检查 GitHub 最新版本…';
+  $('updateStatusLine').textContent = t('正在检查 GitHub 最新版本…');
   const res = await api.cmd('updateCheck', { manual: true });
   const st = res?.state;
   if (st?.status === 'available') {
-    $('updateStatusLine').textContent = `发现新版 v${st.available}！`;
+    $('updateStatusLine').textContent = t('发现新版 v{0}！', st.available);
     renderUpdateBanner(st.available);
   } else if (st?.status === 'latest') {
-    $('updateStatusLine').textContent = `当前已是最新版（v${st.version}）`;
+    $('updateStatusLine').textContent = t('当前已是最新版（v{0}）', st.version);
   } else {
     $('updateStatusLine').className = 'status-line err';
-    $('updateStatusLine').textContent = '检查更新失败，请稍后重试';
+    $('updateStatusLine').textContent = t('检查更新失败，请稍后重试');
   }
 };
 
 async function dropOldAudio(days) {
-  if (!confirm(`确定把 ${days} 天前的会议录音移到回收站？文字、译文和纪要会全部保留。`)) return;
+  if (!confirm(t('确定把 {0} 天前的会议录音移到回收站？文字、译文和纪要会全部保留。', days))) return;
   const res = await api.cmd('storageDrop', { days });
   if (res?.ok) {
-    note(res.ids.length ? `已移走 ${res.ids.length} 场录音，释放 ${formatBytes(res.bytes)}` : `没有 ${days} 天前的录音`);
+    note(res.ids.length ? t('已移走 {0} 场录音，释放 {1}', res.ids.length, formatBytes(res.bytes)) : t('没有 {0} 天前的录音', days));
     refreshStorageInfo();
-  } else note(res?.error || '清理失败');
+  } else note(res?.error || t('清理失败'));
 }
 $('dropAudio30Btn').onclick = () => dropOldAudio(30);
 $('dropAudio90Btn').onclick = () => dropOldAudio(90);
@@ -1049,52 +1079,52 @@ function collectSettingsPatch() {
 
 $('testSpeechBtn').onclick = async () => {
   $('speechKeyStatus').className = 'status-line';
-  $('speechKeyStatus').textContent = '正在测试语音识别…';
+  $('speechKeyStatus').textContent = t('正在测试语音识别…');
   const res = await api.cmd('testSpeech', {
     config: collectSettingsPatch(),
     key: $('speechKeyInput').value.trim() || undefined,
   });
-  if (res?.ok) $('speechKeyStatus').textContent = '语音识别测试通过 ✓';
+  if (res?.ok) $('speechKeyStatus').textContent = t('语音识别测试通过 ✓');
   else {
     $('speechKeyStatus').className = 'status-line err';
-    $('speechKeyStatus').textContent = res?.error || '语音识别测试失败';
+    $('speechKeyStatus').textContent = res?.error || t('语音识别测试失败');
   }
 };
 
 $('testChatBtn').onclick = async () => {
   $('chatKeyStatus').className = 'status-line';
-  $('chatKeyStatus').textContent = '正在测试翻译服务…';
+  $('chatKeyStatus').textContent = t('正在测试翻译服务…');
   const res = await api.cmd('testChat', {
     config: collectSettingsPatch(),
     key: $('chatKeyInput').value.trim() || undefined,
   });
-  if (res?.ok) $('chatKeyStatus').textContent = '翻译测试通过 ✓ ' + (res.sample || '');
+  if (res?.ok) $('chatKeyStatus').textContent = t('翻译测试通过 ✓') + ' ' + (res.sample || '');
   else {
     $('chatKeyStatus').className = 'status-line err';
-    $('chatKeyStatus').textContent = res?.error || '翻译测试失败';
+    $('chatKeyStatus').textContent = res?.error || t('翻译测试失败');
   }
 };
 
 $('fetchModelsBtn').onclick = async () => {
   $('chatKeyStatus').className = 'status-line';
-  $('chatKeyStatus').textContent = '正在查询可用模型…';
+  $('chatKeyStatus').textContent = t('正在查询可用模型…');
   const res = await api.cmd('listModels', {
     config: collectSettingsPatch(),
     key: $('chatKeyInput').value.trim() || undefined,
   });
   if (res?.ok && res.models?.length) {
     $('cfgLiveModel').value = res.models[0];
-    $('chatKeyStatus').textContent = `找到 ${res.models.length} 个模型，已填入：${res.models[0]}`;
+    $('chatKeyStatus').textContent = t('找到 {0} 个模型，已填入：{1}', res.models.length, res.models[0]);
   } else {
     $('chatKeyStatus').className = 'status-line err';
-    $('chatKeyStatus').textContent = res?.error || '未找到可用模型';
+    $('chatKeyStatus').textContent = res?.error || t('未找到可用模型');
   }
 };
 
 $('addReplacement').onclick = () => {
   const wrong = $('repWrong').value.trim();
   const right = $('repRight').value.trim();
-  if (!wrong || !right || wrong === right) return note('请填写不同的原词与正确写法');
+  if (!wrong || !right || wrong === right) return note(t('请填写不同的原词与正确写法'));
   appConfig.replacements = { ...(appConfig.replacements || {}), [wrong]: right };
   $('repWrong').value = '';
   $('repRight').value = '';
@@ -1123,8 +1153,8 @@ $('saveSettingsBtn').onclick = async () => {
   const patch = collectSettingsPatch();
   const res = await api.cmd('saveConfig', patch);
   if (res?.error) return note(res.error);
-  const warn = res?.warnings?.length ? '（' + res.warnings.join('；') + '）' : '';
-  await home('设置已保存' + warn);
+  const warn = res?.warnings?.length ? ' (' + res.warnings.join('; ') + ')' : '';
+  await home(t('设置已保存') + warn);
 };
 
 $('exportDlg').onclose = async () => {
@@ -1134,8 +1164,8 @@ $('exportDlg').onclose = async () => {
     format: $('exportFormat').value,
     mode: $('exportMode').value,
   });
-  if (res?.ok) note(`${t('导出成功')}：${res.name}`);
-  else note(res?.error || '导出失败');
+  if (res?.ok) note(t('导出成功') + labelSep() + res.name);
+  else note(res?.error || t('导出失败'));
 };
 
 // ---------------------------------------------------------------- 悬浮窗与抽屉
@@ -1170,12 +1200,14 @@ $('shareHide').onclick = async () => {
   shareHidden = (await api.cmd('shareHide', !shareHidden)).hidden;
   $('shareHide').textContent = shareHidden ? t('已隐藏') : t('防共享');
 };
+// 窄窗口里会截断，停上去能看全
+for (const id of ['language', 'state']) $(id).onmouseenter = () => ($(id).title = $(id).textContent);
 $('language').onclick = () => ($('liveLang').hidden = !$('liveLang').hidden);
 $('liveLang').onchange = async () => {
   const next = $('liveLang').value;
   $('liveLang').hidden = true;
   await api.cmd('switchLang', next);
-  const targetLabel = $('targetLang').selectedOptions[0]?.text || '中文';
+  const targetLabel = $('targetLang').selectedOptions[0]?.text || t('中文');
   $('language').textContent = ($('liveLang').selectedOptions[0]?.text || next) + ' → ' + targetLabel;
 };
 
@@ -1211,7 +1243,7 @@ function renderLiveNotes() {
   for (const n of liveNotes) {
     const div = document.createElement('div');
     div.className = 'min-item';
-    div.textContent = `[${time(n.sec)}] ${n.mark ? '★ ' : ''}${n.text || '标记重点'}`;
+    div.textContent = `[${time(n.sec)}] ${n.mark ? '★ ' : ''}${n.text || t('标记重点')}`;
     list.append(div);
   }
 }
@@ -1221,7 +1253,7 @@ function renderLiveMinutes(data) {
   const box = $('liveMinutesBody');
   box.replaceChildren();
   if (!data || (!data.summary && !data.topics?.length && !data.decisions?.length && !data.todos?.length)) {
-    box.textContent = '收到几句字幕后会自动生成实时摘要、议题、结论和待办。';
+    box.textContent = t('收到几句字幕后会自动生成实时摘要、议题、结论和待办。');
     return;
   }
   const addSection = (title, build) => {
@@ -1234,7 +1266,7 @@ function renderLiveMinutes(data) {
     box.append(sec);
   };
   if (data.summary) {
-    addSection('实时摘要', (sec) => {
+    addSection(t('实时摘要'), (sec) => {
       const p = document.createElement('div');
       p.className = 'min-item';
       p.textContent = data.summary;
@@ -1242,7 +1274,7 @@ function renderLiveMinutes(data) {
     });
   }
   if (data.topics?.length) {
-    addSection('实时议题', (sec) => {
+    addSection(t('实时议题'), (sec) => {
       for (const topic of data.topics) {
         const card = document.createElement('div');
         card.className = 'min-item';
@@ -1250,7 +1282,7 @@ function renderLiveMinutes(data) {
         head.textContent = `${topic.time ? `[${topic.time}] ` : ''}${topic.title}`;
         const tag = document.createElement('span');
         tag.className = 'topic-tag' + (topic.status === 'done' ? ' done' : '');
-        tag.textContent = topic.status === 'done' ? '已讨论' : '讨论中';
+        tag.textContent = topic.status === 'done' ? t('已讨论') : t('讨论中');
         head.append(tag);
         card.append(head);
         for (const pt of topic.points || []) {
@@ -1264,7 +1296,7 @@ function renderLiveMinutes(data) {
     });
   }
   if (data.decisions?.length) {
-    addSection('结论', (sec) => {
+    addSection(t('结论'), (sec) => {
       for (const d of data.decisions) {
         const div = document.createElement('div');
         div.className = 'min-item';
@@ -1274,7 +1306,7 @@ function renderLiveMinutes(data) {
     });
   }
   if (data.todos?.length) {
-    addSection('待办', (sec) => {
+    addSection(t('待办'), (sec) => {
       for (const item of data.todos) {
         const label = document.createElement('label');
         label.className = 'check min-item';
@@ -1288,7 +1320,7 @@ function renderLiveMinutes(data) {
         const extras = [item.owner, item.due].filter(Boolean).join(' · ');
         const span = document.createElement('span');
         span.textContent =
-          item.text + (extras ? `（${extras}）` : '') + (item.time ? ` [${item.time}]` : '');
+          item.text + (extras ? ` (${extras})` : '') + (item.time ? ` [${item.time}]` : '');
         label.append(cb, span);
         sec.append(label);
       }
@@ -1310,22 +1342,22 @@ $('liveMinRefresh').onclick = async () => {
 $('liveMinCopy').onclick = async () => {
   if (!liveMinutesState) return;
   const parts = [];
-  if (liveMinutesState.summary) parts.push('## 实时滚动纪要\n' + liveMinutesState.summary);
+  if (liveMinutesState.summary) parts.push(`## ${t('实时滚动纪要')}\n` + liveMinutesState.summary);
   if (liveMinutesState.topics?.length) {
     parts.push(
-      '## 实时议题\n' +
+      `## ${t('实时议题')}\n` +
         liveMinutesState.topics.map((x) => `- ${x.time ? `[${x.time}] ` : ''}**${x.title}**`).join('\n'),
     );
   }
   if (liveMinutesState.decisions?.length) {
     parts.push(
-      '## 结论\n' +
+      `## ${t('结论')}\n` +
         liveMinutesState.decisions.map((d) => `- ${d.text}${d.time ? ` [${d.time}]` : ''}`).join('\n'),
     );
   }
   if (liveMinutesState.todos?.length) {
     parts.push(
-      '## 待办\n' +
+      `## ${t('待办')}\n` +
         liveMinutesState.todos
           .map((item) => `- [${checkedLiveTodos.has(item.text) ? 'x' : ' '}] ${item.text}`)
           .join('\n'),
@@ -1336,9 +1368,9 @@ $('liveMinCopy').onclick = async () => {
 };
 
 async function runAssist(assistMode, text = '') {
-  $('assistOutput').textContent = '思考中…';
+  $('assistOutput').textContent = t('思考中…');
   const res = await api.cmd('assist', { mode: assistMode, text });
-  $('assistOutput').textContent = res?.ok ? res.reply : res?.error || '请求失败';
+  $('assistOutput').textContent = res?.ok ? res.reply : res?.error || t('请求失败');
 }
 $('assistRecap').onclick = () => runAssist('recap');
 $('assistReply').onclick = () => runAssist('reply');
@@ -1381,7 +1413,7 @@ $('customer').onchange = () => {
   $('removeTerms').hidden = !item;
 };
 $('saveTerms').onclick = () => {
-  if (!$('terms').value.trim()) return note('先填写本场词表。');
+  if (!$('terms').value.trim()) return note(t('先填写本场词表。'));
   $('profileName').value = $('customer').value;
   $('book').returnValue = 'cancel';
   $('book').showModal();
@@ -1389,11 +1421,11 @@ $('saveTerms').onclick = () => {
 $('book').onclose = () => {
   if ($('book').returnValue !== 'save') return;
   const name = $('profileName').value.trim();
-  if (!name) return note('请填写客户名称。');
+  if (!name) return note(t('请填写客户名称。'));
   loadProfiles({ name, terms: $('terms').value });
 };
 $('removeTerms').onclick = async () => {
-  if (!confirm('删除所选客户词库？')) return;
+  if (!confirm(t('删除所选客户词库？'))) return;
   await loadProfiles({ name: $('customer').value, remove: true });
   $('terms').value = '';
 };
@@ -1404,52 +1436,93 @@ $('manage').onclick = () => {
   refreshStorageInfo();
   show('settings');
 };
-$('change').onclick = () => show('onboard');
-$('siteX').onclick = () => api.cmd('site', 'x');
-$('siteD').onclick = () => api.cmd('site', 'd');
+$('change').onclick = () => {
+  quickPicked = '';
+  populateQuick();
+  show('onboard');
+};
+$('quickSite').onclick = () => api.cmd('site', 'chat:' + quickProvider().id);
+$('siteD').onclick = () => api.cmd('site', 'chat:deepseek');
 $('cancel').onclick = $('back').onclick = () => home();
 $('forget').onclick = async () => {
-  if (!confirm('确认从这台电脑移除全部密钥？再次使用需要重新填写。')) return;
+  if (!confirm(t('确认从这台电脑移除全部密钥？再次使用需要重新填写。'))) return;
   const result = await api.cmd('forget');
   if (result.error) note(result.error);
   else await home();
 };
 
+const XAI = { id: 'xai', name: 'xAI Grok', service: 'hearlate-xai', stream: true };
+// 沿用旧的 DeepSeek 组合时，识别只能是 xAI
+const quickProvider = () =>
+  ($('legacy').checked ? null : quickProviders.find((p) => p.id === $('quickProvider').value)) || XAI;
+
+function populateQuick() {
+  $('quickProvider').replaceChildren(
+    ...quickProviders.map((p) => new Option(p.recommended ? t('{0}（推荐）', t(p.name)) : t(p.name), p.id)),
+  );
+  $('quickProvider').value = quickPicked || quickCurrent || 'xai';
+  updateKeys();
+}
+
 function updateKeys() {
   const legacy = $('legacy').checked;
+  const provider = quickProvider();
+  const name = t(provider.name);
+  const typed = !!$('quickKey').value.trim();
+  const saved = !legacy && savedKeySet.has(provider.service);
   $('secondKey').hidden = !legacy;
+  $('quickChoice').hidden = legacy || !quickProviders.length;
   $('intro').textContent = legacy
-    ? '原配置使用 xAI 识别、DeepSeek 翻译和写纪要。取消勾选可改为只用 xAI。'
-    : t('一把 xAI Grok 密钥即可开启实时字幕、翻译和会后纪要。');
-  $('destination').textContent = legacy ? '声音发往 xAI，文字发往 DeepSeek。' : '音频和文字发往 xAI。';
-  $('saveKeys').textContent = !legacy && !$('xKey').value.trim() ? t('粘贴并连接') : t('验证并保存');
+    ? t('原配置使用 xAI 识别、DeepSeek 翻译和写纪要。取消勾选可改为只用一家服务。')
+    : t('一把密钥即可开启实时字幕、翻译和会后纪要。');
+  $('quickHint').textContent = provider.stream
+    ? t('推荐 xAI Grok 或 OpenAI，支持边说边出字。')
+    : t('说完一句出一句；如需边说边出字，推荐 xAI Grok 或 OpenAI。');
+  $('quickKeyLabel').textContent = t('{0} 密钥', name);
+  $('quickKey').placeholder = saved ? t('已保存，不改就留空') : t('粘贴 {0} API 密钥', name);
+  $('destination').textContent = legacy
+    ? t('声音发往 {0}，文字发往 {1}。', 'xAI Grok', 'DeepSeek')
+    : t('音频和文字发往 {0}。', name);
+  $('saveKeys').textContent = typed || legacy ? t('验证并保存') : saved ? t('用已保存的密钥连接') : t('粘贴并连接');
 }
 $('legacy').onchange = () => {
-  $('dKey').value = '';
+  $('quickKey').value = $('dKey').value = '';
   updateKeys();
 };
-$('xKey').oninput = updateKeys;
-for (const id of ['xKey', 'dKey']) {
+$('quickProvider').onchange = () => {
+  // 换了一家，填到一半的密钥不能带过去
+  quickPicked = $('quickProvider').value;
+  $('quickKey').value = '';
+  note();
+  updateKeys();
+};
+$('quickKey').oninput = updateKeys;
+for (const id of ['quickKey', 'dKey']) {
   $(id).onkeydown = (e) => {
     if (e.key === 'Enter') $('saveKeys').click();
   };
 }
 $('saveKeys').onclick = async () => {
-  const x = $('xKey').value.trim();
+  const key = $('quickKey').value.trim();
   const d = $('dKey').value.trim();
   const legacy = $('legacy').checked;
-  if (legacy && (!x || !d)) return note('请填写两项 API 密钥。');
-  const controls = ['saveKeys', 'cancel', 'xKey', 'dKey', 'legacy'];
+  if (legacy && (!key || !d)) return note(t('请填写两项 API 密钥。'));
+  const provider = quickProvider();
+  const controls = ['saveKeys', 'cancel', 'quickProvider', 'quickKey', 'dKey', 'legacy', 'openCustomSetup'];
   for (const id of controls) $(id).disabled = true;
-  $('saveKeys').textContent = '正在验证语音、翻译和纪要…';
+  $('saveKeys').textContent = t('正在验证语音、翻译和纪要…');
   note();
   try {
-    const request = legacy ? { x, d } : x ? { x, provider: 'xai' } : { paste: true };
+    const request = legacy
+      ? { x: key, d }
+      : { provider: provider.id, ...(key ? { key } : { paste: !savedKeySet.has(provider.service) }) };
     const r = await api.cmd('saveKeys', request);
-    if (r.ok) await home('实时识别、会后转写、翻译和纪要均已通过测试。 ' + (r.sample || ''));
-    else note(r.error);
+    if (r.ok) {
+      quickPicked = '';
+      await home(t('实时识别、会后转写、翻译和纪要均已通过测试。') + ' ' + (r.sample || ''));
+    } else note(r.error);
   } catch {
-    note('验证未完成，请重试。');
+    note(t('验证未完成，请重试。'));
   } finally {
     for (const id of controls) $(id).disabled = false;
     updateKeys();
@@ -1467,16 +1540,56 @@ async function release() {
       setTimeout(resolve, 450);
     });
   }
-  for (const track of tracks()) track.stop();
+  micLink?.stop();
+  for (const track of desktop?.getTracks() || []) track.stop();
   node?.disconnect();
   await ctx?.close().catch(() => {});
-  ctx = node = desktop = mic = null;
+  ctx = node = desktop = micLink = micSource = null;
 }
+
+// 接到录音的第二条声道。采集节点还没建好时先不接，建好后会再调一次。
+function attachMic(stream) {
+  micSource?.disconnect();
+  micSource = null;
+  if (!node || !stream) return;
+  micSource = ctx.createMediaStreamSource(stream);
+  micSource.connect(node, 0, 1);
+}
+
+// 起止都是毫秒时间戳。往两头取整，短暂断开也会留下记录。
+async function recordMicGap(from, to) {
+  const start = Math.max(0, Math.floor((from - started) / 1000));
+  const end = Math.ceil((to - started) / 1000);
+  if (end > start) await api.cmd('recordGap', { track: '麦克风', start, end }).catch(() => {});
+}
+
+function createMicLink() {
+  return new MicLink({
+    open: () =>
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
+    attach: attachMic,
+    onLost: () => {
+      attachMic(null);
+      if (meeting) $('state').textContent = t('麦克风断开，重连中…');
+    },
+    onBack: async (from, to) => {
+      if (!meeting) return;
+      const text = t('麦克风已重新接上');
+      $('state').textContent = text;
+      setTimeout(() => {
+        if (meeting && $('state').textContent === text) $('state').textContent = t('录音中');
+      }, 4000);
+      await recordMicGap(from, to);
+    },
+  });
+}
+// 插拔设备时立刻试一次，不用等到下一次重试
+navigator.mediaDevices?.addEventListener('devicechange', () => micLink?.retry());
 
 async function start() {
   $('start').disabled = true;
   const inPerson = $('meetingMode').value === 'in_person';
-  note(inPerson ? '正在连接麦克风…' : '正在连接电脑声音…');
+  note(inPerson ? t('正在连接麦克风…') : t('正在连接电脑声音…'));
   resetCaption();
   try {
     if (!inPerson) {
@@ -1485,18 +1598,17 @@ async function start() {
         video: { frameRate: 1 },
       });
       for (const track of desktop.getVideoTracks()) track.enabled = false;
-      if (!desktop.getAudioTracks().length) throw Error('没有获取到电脑声音，请确认播放设备正常。');
+      if (!desktop.getAudioTracks().length) throw Error(t('没有获取到电脑声音，请确认播放设备正常。'));
     }
     if ($('mic').checked || inPerson) {
       try {
-        mic = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true },
-        });
+        micLink = createMicLink();
+        await micLink.start();
       } catch {
         throw Error(
           inPerson
-            ? '线下会议需要麦克风，请检查 Windows 麦克风权限。'
-            : '无法打开麦克风。请检查权限，或取消勾选后只录电脑声音。',
+            ? t('线下会议需要麦克风，请检查 Windows 麦克风权限。')
+            : t('无法打开麦克风。请检查权限，或取消勾选后只录电脑声音。'),
         );
       }
     }
@@ -1508,17 +1620,17 @@ async function start() {
       outputChannelCount: [1],
     });
     if (desktop) ctx.createMediaStreamSource(desktop).connect(node, 0, 0);
-    if (mic) ctx.createMediaStreamSource(mic).connect(node, 0, 1);
+    attachMic(micLink?.stream);
     await ctx.resume();
     if (ctx.sampleRate !== 16000 || ctx.state !== 'running')
-      throw Error('无法启动 16 kHz 采集，请检查播放设备。');
+      throw Error(t('无法启动 16 kHz 采集，请检查播放设备。'));
     const result = await api.cmd('begin', {
       name: $('name').value.trim(),
       terms: $('terms').value,
       lang: $('lang').value,
       target_language: $('targetLang').value,
       mode: $('meetingMode').value,
-      mic: !!mic,
+      mic: !!micLink,
     });
     if (!result.ok) throw Error(result.error);
     if (result.config) appConfig = { ...appConfig, ...result.config };
@@ -1547,17 +1659,17 @@ async function start() {
         if (meeting) finish();
       };
     }
-    if (mic) {
-      mic.getAudioTracks()[0].onended = () => {
-        micDroppedAt = Math.floor((Date.now() - started) / 1000);
-        $('state').textContent = '麦克风已断开';
-      };
-    }
     interval = setInterval(() => {
       const sec = Math.floor((Date.now() - started) / 1000);
       $('clock').textContent = time(sec);
-      if (sec > 15 && !heard) $('state').textContent = inPerson ? '尚未听到麦克风声音' : '尚未听到电脑声音';
-      else if (heard && /尚未听到/.test($('state').textContent)) $('state').textContent = '录音中';
+      if (micLink?.lostAt != null) $('state').textContent = t('麦克风断开，重连中…');
+      else if (sec > 15 && !heard) {
+        quiet = true;
+        $('state').textContent = inPerson ? t('尚未听到麦克风声音') : t('尚未听到电脑声音');
+      } else if (heard && quiet) {
+        quiet = false;
+        $('state').textContent = t('录音中');
+      }
     }, 500);
   } catch (e) {
     await release();
@@ -1566,7 +1678,7 @@ async function start() {
       await api.cmd('end');
     }
     await home(
-      e.name === 'NotAllowedError' ? '未获得系统音频权限，请检查 Windows 权限。' : e.message,
+      e.name === 'NotAllowedError' ? t('未获得系统音频权限，请检查 Windows 权限。') : e.message,
     );
   } finally {
     $('start').disabled = false;
@@ -1575,17 +1687,14 @@ async function start() {
 
 async function finish(id) {
   if (!id && !meeting) return;
-  if (!id && micDroppedAt != null) {
-    const endSec = Math.floor((Date.now() - started) / 1000);
-    await api.cmd('recordGap', { track: '麦克风', start: micDroppedAt, end: endSec }).catch(() => {});
-  }
   meeting = false;
+  if (!id && micLink?.lostAt != null) await recordMicGap(micLink.lostAt, Date.now());
   show('working');
-  $('step').textContent = '正在保存录音';
+  $('step').textContent = t('正在保存录音');
   if (!id) await release();
   await api.cmd('size', 'home');
   const result = await api.cmd(id ? 'retry' : 'end', id);
-  await home(result?.error || '整理完成，请在会议记录中打开。');
+  await home(result?.error || t('整理完成，请在会议记录中打开。'));
 }
 
 $('start').onclick = start;
@@ -1638,7 +1747,7 @@ api.events(async (kind, data) => {
     const html = document.createElement('div');
     const small = document.createElement('small');
     small.textContent = time(Math.floor(data.sec)) + '　' + data.text;
-    const value = data.zh || '译文暂缺 · ' + data.text;
+    const value = data.zh || t('译文暂缺 · {0}', data.text);
     const body = document.createElement('span');
     body.textContent = value;
     html.append(small, body);
@@ -1660,7 +1769,7 @@ api.events(async (kind, data) => {
       ref.small.textContent = time(Math.floor(ref.sec)) + '　' + data.text;
       const badge = document.createElement('span');
       badge.className = 'cal-badge';
-      badge.textContent = '已校准';
+      badge.textContent = t('已校准');
       ref.small.append(badge);
       if (data.zh) ref.body.textContent = data.zh;
     }

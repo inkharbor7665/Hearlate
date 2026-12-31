@@ -35,7 +35,7 @@ npm test
 在 macOS 上跑 Windows 客户端的测试时，把最后的桌面测试单独加上 `--use-mock-keychain`，免得碰到个人钥匙串：
 
 ```bash
-node tests/credentials.cjs && node tests/engine.cjs && node tests/interface.cjs && node tests/review.cjs && npx electron --use-mock-keychain tests/desktop.cjs
+node tests/credentials.cjs && node tests/i18n.cjs && node tests/mic.cjs && node tests/engine.cjs && node tests/phase1.cjs && node tests/phase2.cjs && node tests/interface.cjs && node tests/review.cjs && npx electron --use-mock-keychain tests/desktop.cjs
 ```
 
 可在 `tests/quote_pairs.json` 补充虚构例句，每组给出原文、正确译文和容易漏报的错误译文。Python 与 JavaScript 都会检查这份样例。

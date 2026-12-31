@@ -58,9 +58,10 @@ header {
   width: auto !important;
   height: 28px !important;
   font-size: 13px !important;
-  padding: 0 10px !important;
+  padding: 0 7px !important;
   color: var(--muted) !important;
   border-radius: 7px;
+  white-space: nowrap;
 }
 .nav-btn.active {
   background: #80e5c924;
@@ -488,6 +489,8 @@ button.chip:hover {
   font-size: 13px;
   width: auto;
   padding: 0 9px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 #overlay header button.icon-btn {
   display: inline-flex;
@@ -519,14 +522,19 @@ button.chip:hover {
 #state {
   border-left: 1px solid #ffffff29;
   padding-left: 10px;
-}
-#language {
-  cursor: pointer;
-}
-#state {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 放不下时先截语言，状态更要紧 */
+#language {
+  cursor: pointer;
+  flex: 0 4 auto;
+  min-width: 56px;
+}
+#state {
+  flex: 0 0 auto;
+  max-width: 240px;
 }
 #overlay #end {
   background: #fa86791b;
