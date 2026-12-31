@@ -18,7 +18,15 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const pkg = require('./package.json');
 const engine = require('./engine.cjs');
-const { loadCatalog, createConfigStore, migrateLegacyChat, isStandardXai } = require('./config.cjs');
+const {
+  loadCatalog,
+  createConfigStore,
+  migrateLegacyChat,
+  RECOMMENDED_STANDARD,
+  standardProviders,
+  standardPatch,
+  standardProvider,
+} = require('./config.cjs');
 const { createI18n } = require('./i18n.cjs');
 const {
   getSpeechEndpoint,
@@ -50,12 +58,10 @@ const entry = path.join(__dirname, 'index.html');
 
 const catalog = loadCatalog();
 const configStore = createConfigStore(configFile);
-const keysStore = require('./credentials.cjs').createStore(vault, safeStorage);
+const { createStore, looksLikeKey } = require('./credentials.cjs');
+const keysStore = createStore(vault, safeStorage);
 
-const KEY_SITES = {
-  x: 'https://console.x.ai/team/default/api-keys',
-  d: 'https://platform.deepseek.com/api_keys',
-};
+const KEY_SITES = {};
 for (const [id, info] of Object.entries(catalog.speech)) {
   if (info.key_url) KEY_SITES['speech:' + id] = info.key_url;
 }
@@ -73,9 +79,23 @@ let blocker;
 let updateState = { status: 'idle', version: pkg.version, available: null };
 let updateTimer = null;
 
+// 后台各处用中文写提示，发到界面前在这里统一换成界面语言。
+const uiMessage = (text) => createI18n(getEffectiveConfig().ui_language).message(text);
+const SPOKEN = new Set(['progress', 'state', 'warn', 'abort']);
 const emit = (kind, payload) => {
-  if (win && !win.isDestroyed()) win.webContents.send('notice', kind, payload);
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('notice', kind, SPOKEN.has(kind) ? uiMessage(payload) : payload);
 };
+function localizeReply(reply) {
+  if (!reply || typeof reply !== 'object') return reply;
+  const out = { ...reply };
+  if (typeof out.error === 'string') out.error = uiMessage(out.error);
+  if (Array.isArray(out.warnings)) out.warnings = out.warnings.map(uiMessage);
+  if (Array.isArray(out.results)) {
+    out.results = out.results.map((x) => (typeof x?.error === 'string' ? { ...x, error: uiMessage(x.error) } : x));
+  }
+  return out;
+}
 const trusted = (e) =>
   e.sender === win.webContents &&
   e.senderFrame === win.webContents.mainFrame &&
@@ -129,20 +149,33 @@ function getEffectiveConfig() {
 function routeDescription(cfg, i18n) {
   const speech = getSpeechEndpoint(cfg, 'live');
   const chat = getChatEndpoint(cfg, 'live');
-  if (speech?.id === 'xai' && chat?.id === 'xai' && !cfg.fallback_provider) {
-    return i18n.isZh ? '音频和文字发往 xAI。' : 'Audio and text are sent to xAI.';
+  if (speech?.id === chat?.id) return i18n.t('音频和文字发往 {0}。', chat ? i18n.t(chat.name) : '');
+  return i18n.t('声音发往 {0}，文字发往 {1}。', speech ? i18n.t(speech.name) : '', chat ? i18n.t(chat.name) : '');
+}
+
+// 一把密钥快速连接。候选密钥先测识别、翻译和纪要，全部通过才保存并切换服务。
+async function connectStandard(id, { key = '', paste = false } = {}) {
+  if (!standardProviders().includes(id)) return { error: '这家服务不支持快速连接' };
+  const { name, env, key_service: service } = catalog.chat[id];
+  let secret = String(key).trim();
+  if (paste && !process.env[env]?.trim()) {
+    secret = looksLikeKey(clipboard.readText(), id);
+    if (!secret) return { error: `剪贴板中没有可识别的 ${name} 密钥，请手动粘贴。` };
   }
-  if (speech?.id === 'xai' && chat?.id === 'deepseek' && !cfg.fallback_provider) {
-    return i18n.isZh ? '声音发往 xAI，文字发往 DeepSeek。' : 'Audio is sent to xAI; text is sent to DeepSeek.';
+  if (secret && env && process.env[env]) {
+    return { error: `正在使用环境变量 ${env}，请先移除它再更换密钥` };
   }
-  const sName = speech ? i18n.t(speech.name) : '';
-  const cName = chat ? i18n.t(chat.name) : '';
-  if (sName && cName && speech.id === chat.id) {
-    return i18n.isZh ? `音频和文字发往 ${sName}。` : `Audio and text are sent to ${sName}.`;
-  }
-  return i18n.isZh
-    ? `声音发往 ${sName}，文字发往 ${cName}。`
-    : `Audio is sent to ${sName}; text is sent to ${cName}.`;
+  // 没填新密钥就用现有的，只测不重存
+  const fresh = !!secret;
+  secret ||= keysStore.getKey(service, env);
+  const patch = standardPatch(id);
+  const cfg = { ...getEffectiveConfig(), ...patch };
+  const verify = (candidate) =>
+    engine.checkKeys({ v: 2, providers: { [service]: candidate } }, undefined, cfg);
+  return keysStore.connectProvider(service, secret, verify, {
+    save: fresh,
+    saveConfig: (publishKeys) => configStore.save(patch, publishKeys),
+  });
 }
 
 function state() {
@@ -167,7 +200,17 @@ function state() {
     version: pkg.version,
     updateNotice: noticeVersion,
     updateState,
-    standard: isStandardXai(cfg),
+    quick: {
+      current: standardProvider(cfg),
+      providers: standardProviders().map((id) => ({
+        id,
+        name: catalog.chat[id].name,
+        service: catalog.chat[id].key_service,
+        hasEnvKey: !!process.env[catalog.chat[id].env]?.trim(),
+        stream: !!catalog.speech[id].stream,
+        recommended: RECOMMENDED_STANDARD.includes(id),
+      })),
+    },
     routeText: routeDescription(cfg, i18n),
     config: cfg,
     savedKeys: keysStore.listSaved(),
@@ -177,7 +220,7 @@ function state() {
     catalog: {
       speech: catalog.speech,
       chat: catalog.chat,
-      languages: catalog.languages,
+      languages: catalog.languages.map((l) => ({ ...l, label: i18n.languageName(l.code) })),
     },
     list: list(),
   };
@@ -342,7 +385,8 @@ function reviewWindow(demo) {
   });
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', (e) => e.preventDefault());
-  view.loadFile(reviewURL);
+  const lang = createI18n(getEffectiveConfig().ui_language).lang;
+  view.loadFile(reviewURL, { query: { lang } });
 }
 
 function bind() {
@@ -353,7 +397,7 @@ function bind() {
       reader.isDestroyed() ||
       e.sender !== reader.webContents ||
       e.senderFrame !== reader.webContents.mainFrame ||
-      e.senderFrame.url !== pathToFileURL(reviewURL).href
+      e.senderFrame.url.split('?')[0] !== pathToFileURL(reviewURL).href
     ) {
       throw Error('无效窗口');
     }
@@ -362,6 +406,10 @@ function bind() {
 
   ipcMain.handle('cmd', async (e, cmd, opt = {}) => {
     if (!trusted(e)) return;
+    return localizeReply(await run(cmd, opt));
+  });
+
+  async function run(cmd, opt) {
     try {
       if (cmd === 'min') {
         win.minimize();
@@ -711,6 +759,7 @@ function bind() {
             library.showMeeting(found.dir),
             String(opt?.target || ''),
             keysStore,
+            { t: createI18n(getEffectiveConfig().ui_language).t },
           );
           return { ok: true, sent };
         } finally {
@@ -844,23 +893,16 @@ function bind() {
       }
 
       if (cmd === 'saveKeys') {
-        if (opt.paste === true) {
-          const x = clipboard.readText().trim();
-          if (!/^xai-[!-~]{12,2044}$/.test(x))
-            return { error: '剪贴板中没有可识别的 xAI 密钥，请手动粘贴。' };
-          opt = { x, provider: 'xai' };
-        }
         busy = true;
         try {
-          const res = await keysStore.connect(opt, engine.checkKeys);
-          if (res.ok) {
-            configStore.save({
-              live_asr: 'xai',
-              final_asr: 'xai',
-              chat_provider: opt.provider === 'xai' ? 'xai' : 'deepseek',
-            });
-          }
-          return res;
+          if (opt?.provider) return await connectStandard(String(opt.provider), opt);
+          // 旧版的 xAI 识别加 DeepSeek 翻译，两把密钥一起换
+          const patch = { ...standardPatch('xai'), chat_provider: 'deepseek' };
+          return await keysStore.connect(
+            { x: opt?.x, d: opt?.d },
+            engine.checkKeys,
+            (publishKeys) => configStore.save(patch, publishKeys),
+          );
         } finally {
           busy = false;
         }
@@ -915,7 +957,7 @@ function bind() {
       if (cmd === 'begin') stopRecording();
       return { error: err?.message || '无法完成操作，请检查录音目录和密钥' };
     }
-  });
+  }
 
   ipcMain.on('pcm', (e, data) => {
     if (!trusted(e) || !writer || !(data instanceof ArrayBuffer) || data.byteLength > 64000) return;

@@ -11,7 +11,7 @@ const todos = require('../todos.cjs');
 const push = require('../push.cjs');
 const updates = require('../updates.cjs');
 
-function seedMeeting(root, id, { name, start, rows, summary, notes = [], audioSeconds = 2 } = {}) {
+function seedMeeting(root, id, { name, start, rows, summary, notes = [], gaps = [], audioSeconds = 2 } = {}) {
   const dir = path.join(root, id);
   fs.mkdirSync(dir, { recursive: true });
   const meta = {
@@ -21,6 +21,7 @@ function seedMeeting(root, id, { name, start, rows, summary, notes = [], audioSe
     start,
     terms: ['Hearlate'],
     notes,
+    gaps,
   };
   fs.writeFileSync(path.join(dir, 'meeting.json'), JSON.stringify(meta));
   fs.writeFileSync(path.join(dir, '翻译进度.json'), JSON.stringify(rows));
@@ -66,6 +67,7 @@ async function testLibrarySearchQAAndEditing() {
     });
     const d2 = seedMeeting(root, '20261228-100000-bbbbbbbb', {
       name: '青湾报价二轮',
+      gaps: [{ track: '麦克风', start: 1, end: 3 }, { track: '麦克风', start: 6, end: 7 }],
       // 下面按「30 天前」清理录音，写死日期过一个月就会失败
       start: new Date(Date.now() - 86400 * 1000).toISOString(),
       rows: [
@@ -153,6 +155,12 @@ async function testLibrarySearchQAAndEditing() {
     assert.equal(resum.template, 'brief');
     const title = await library.autoTitle(resum.summary, {}, cfg, async () => '「青湾 20 吨交期确认」');
     assert.equal(title, '青湾 20 吨交期确认');
+    library.renameMeeting(d2, { name: title }, cfg);
+    const replay = (dir) => fs.readFileSync(path.join(dir, '会议回听.html'), 'utf8');
+    assert.ok(replay(d2).includes('录音缺失：麦克风 00:00:01–00:00:03，麦克风 00:00:06–00:00:07'));
+    assert.ok(!replay(d1).includes('录音缺失'));
+    library.renameMeeting(d2, { speakers: { 对方: 'Sam' } }, { ...cfg, ui_language: 'en' });
+    assert.ok(replay(d2).includes('Missing audio: Microphone 00:00:01–00:00:03'));
 
     // Follow-up email drafting with hallucinated number warning
     const draft = await library.draftFollowUp(
@@ -308,6 +316,14 @@ async function testPushBots() {
     assert.equal(count, 1);
     const md = sentBodies[0].body.card.body.elements[0].content;
     assert.ok(!md.includes('<at') && md.includes('＜at') && md.includes('☐ 发合同'));
+
+    // 按界面语言发；钉钉和飞书的关键词在外语标题里也要保留
+    const { createI18n } = require('../i18n.cjs');
+    sentBodies.length = 0;
+    await push.sendToTarget(meeting, 'feishu', fakeStore, { t: createI18n('en').t });
+    const card = JSON.stringify(sentBodies[0].body);
+    assert.match(card, /duration 02:00/);
+    assert.match(card, /Meeting Minutes \(会议纪要\)/);
 
     // Platform error code translation
     global.fetch = async () => ({ ok: true, text: async () => JSON.stringify({ code: 19024 }) });

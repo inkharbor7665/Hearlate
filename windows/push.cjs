@@ -87,12 +87,15 @@ function fmtTime(sec) {
     : `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
 
-function formatMessageText(meeting, target) {
+// t 按界面语言翻译，格式和 Mac 的 push.py 一致
+const plain = (key, ...args) => args.reduce((text, arg, i) => text.replaceAll(`{${i}}`, () => arg), key);
+
+function formatMessageText(meeting, target, t = plain) {
   const safe =
     target === 'slack'
       ? (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
       : (s) => s.replaceAll('<', '＜');
-  const lines = [`${meeting.date || ''}，时长 ${fmtTime(meeting.duration || 0)}`];
+  const lines = [t('{0}，时长 {1}', meeting.date || '', fmtTime(meeting.duration || 0))];
   for (const raw of String(meeting.summary || '').split(/\r?\n/)) {
     let line = raw.replace(STAMP, '').replaceAll('〔时间待核实〕', '').trimEnd();
     line = safe(line.replace(/\s{2,}/g, ' '));
@@ -105,7 +108,7 @@ function formatMessageText(meeting, target) {
       else if (line) lines.push(line);
     }
   }
-  lines.push('', FOOT);
+  lines.push('', t(FOOT));
   return lines.join('\n');
 }
 
@@ -220,11 +223,11 @@ async function postJson(target, url, body) {
   }
 }
 
-async function sendToTarget(meeting, target, keyStore) {
+async function sendToTarget(meeting, target, keyStore, { t = plain } = {}) {
   if (!TARGETS[target]) throw Error('不支持发到这里');
   if (!String(meeting.summary || '').trim()) throw Error('这场会议还没有纪要');
   const url = validateAddress(target, readSecret(keyStore, target, false));
-  const name = meeting.name || meeting.id || '未命名会议';
+  const name = meeting.name || meeting.id || t('未命名会议');
 
   if (target === 'webhook') {
     await postJson(target, url, {
@@ -240,21 +243,21 @@ async function sendToTarget(meeting, target, keyStore) {
   }
 
   const secret = readSecret(keyStore, target, true).trim();
-  let title = `${name} 会议纪要`;
+  let title = t('{0} 会议纪要', name);
   if ((target === 'feishu' || target === 'dingtalk') && !title.includes('会议纪要')) {
     title = `${title} (会议纪要)`;
   }
-  let text = formatMessageText(meeting, target);
+  let text = formatMessageText(meeting, target, t);
   if (target === 'wecom' || target === 'slack') {
     const star = target === 'slack' ? '*' : '**';
     text = `${star}${title.replaceAll('<', '＜')}${star}\n${text}`;
   }
   let parts = splitUtf8(text, TARGETS[target].size);
   if (parts.length > MOST) {
-    parts = [...parts.slice(0, MOST - 1), '太长，后面的没有发，请在 Hearlate 里看。'];
+    parts = [...parts.slice(0, MOST - 1), t('太长，后面的没有发，请在 Hearlate 里看。')];
   }
   for (let i = 0; i < parts.length; i++) {
-    const head = parts.length > 1 ? `${title}（${i + 1}/${parts.length}）` : title;
+    const head = parts.length > 1 ? t('{0}（{1}/{2}）', title, i + 1, parts.length) : title;
     const req = buildPayload(target, url, secret, head, parts[i]);
     try {
       await postJson(target, req.url, req.body);

@@ -6,7 +6,16 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { EventEmitter } = require('node:events');
 
-const { loadCatalog, validAddress, createConfigStore, migrateLegacyChat, normalizeConfig } = require('../config.cjs');
+const {
+  loadCatalog,
+  validAddress,
+  createConfigStore,
+  migrateLegacyChat,
+  normalizeConfig,
+  standardProviders,
+  standardPatch,
+  standardProvider,
+} = require('../config.cjs');
 const { createI18n } = require('../i18n.cjs');
 const { createStore } = require('../credentials.cjs');
 const { NumberMask } = require('../privacy.cjs');
@@ -77,7 +86,7 @@ async function testConfigAndI18n() {
     assert.ok(i18n.t('快速连接').length > 0);
     assert.ok(i18n.languageName('pt').length > 0);
   }
-  assert.equal(createI18n('en').t('实时纪要'), 'Live Minutes');
+  assert.equal(createI18n('en').t('实时纪要'), 'Live minutes');
 }
 
 async function testMultiProviderCredentials() {
@@ -703,8 +712,69 @@ async function testEndToEndLiveAndOrganizeWithMultiProvider() {
   }
 }
 
+// 快速连接的六家：名单和顺序跟 Mac 一致，切换时清掉自定义项，测试只连这一家
+async function testQuickConnect() {
+  const ids = ['xai', 'openai', 'gemini', 'qwen', 'groq', 'mistral'];
+  assert.deepEqual(standardProviders(), ids);
+  const { speech, chat } = loadCatalog();
+  const custom = normalizeConfig({
+    chat_base_url: 'https://old.example.com/v1',
+    stt_model: 'old',
+    live_model: 'old',
+    fallback_provider: 'deepseek',
+    target_language: 'en',
+  });
+  assert.equal(standardProvider(custom), null);
+
+  const origFetch = global.fetch;
+  const hosts = [];
+  const prompts = [];
+  class Ready extends EventEmitter {
+    constructor(url) {
+      super();
+      hosts.push(new URL(url).host);
+      queueMicrotask(() => {
+        this.emit('open');
+        for (const type of ['transcript.created', 'session.updated']) this.emit('message', JSON.stringify({ type }));
+      });
+    }
+    send() {}
+    close() {}
+  }
+  try {
+    global.fetch = async (url, opt) => {
+      hosts.push(new URL(url).host);
+      if (typeof opt?.body === 'string') prompts.push(opt.body);
+      const body = {
+        text: '',
+        words: [],
+        segments: [],
+        choices: [{ message: { content: 'ok' } }],
+        status: 'completed',
+      };
+      return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+    };
+    for (const id of ids) {
+      const cfg = normalizeConfig({ ...custom, ...standardPatch(id) });
+      assert.equal(standardProvider(cfg), id);
+      hosts.length = prompts.length = 0;
+      const keys = { v: 2, providers: { [chat[id].key_service]: 'candidate' } };
+      const res = await engine.checkKeys(keys, Ready, cfg);
+      assert.ok(res.ok, `${id}: ${res.error}`);
+      const allowed = [chat[id].base_url, speech[id].base_url, speech[id].live_url].filter(Boolean).map((u) => new URL(u).host);
+      assert.ok(hosts.length >= 3, id);
+      for (const host of hosts) assert.ok(allowed.includes(host), `${id} 连了 ${host}`);
+      // 译文语言是英语时，不能拿英语句子去测
+      assert.ok(prompts.some((x) => x.includes('Nos vemos el viernes.')), id);
+    }
+  } finally {
+    global.fetch = origFetch;
+  }
+}
+
 (async () => {
   await testConfigAndI18n();
+  await testQuickConnect();
   await testMultiProviderCredentials();
   testPrivacyMatchesSharedCases();
   await testChatProvidersAndFallback();

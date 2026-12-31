@@ -2,6 +2,32 @@
 
 记录用户能感觉到的变化。版本号由 macOS 和 Windows 两个客户端共用。
 
+## 未发布
+
+### 简体中文
+
+- **Windows 快速连接**与 Mac 一致，可选 xAI Grok、OpenAI、Google Gemini、阿里云百炼、Groq 或 Mistral。
+- **Windows 界面**补全英语、西班牙语和巴西葡萄牙语，提示、报错、发到群里的纪要和商务核对页也会跟随界面语言。
+- **Windows 会中麦克风断开**后自动重连，录音不中断，断开的时段记为录音缺失。
+
+### English
+
+- **Windows Quick Connect** now matches the Mac: choose xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq or Mistral.
+- **The Windows interface** is fully translated into English, Spanish and Brazilian Portuguese, including messages, errors, minutes sent to group chats and the business review page.
+- **If the microphone drops out during a call on Windows**, Hearlate reconnects it while recording continues. The gap is marked as missing audio.
+
+### Español
+
+- **La conexión rápida en Windows** ya es igual que en Mac: elige xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq o Mistral.
+- **La interfaz de Windows** está traducida por completo al inglés, español y portugués de Brasil, incluidos avisos, errores, actas enviadas a grupos y la página de revisión comercial.
+- **Si el micrófono se desconecta durante una reunión en Windows**, Hearlate lo vuelve a conectar sin detener la grabación. El tramo queda marcado como audio faltante.
+
+### Português (BR)
+
+- **A conexão rápida no Windows** agora é igual à do Mac: escolha xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq ou Mistral.
+- **A interface do Windows** está totalmente traduzida para inglês, espanhol e português do Brasil, incluindo avisos, erros, atas enviadas a grupos e a página de revisão comercial.
+- **Se o microfone cair durante uma reunião no Windows**, o Hearlate o reconecta sem parar a gravação. O trecho fica marcado como áudio ausente.
+
 ## 1.0.9（2026-12-30）
 
 ### 简体中文

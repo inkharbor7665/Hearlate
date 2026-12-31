@@ -1,5 +1,6 @@
 'use strict';
 const zlib = require('node:zlib');
+const { speakerLabel } = require('./i18n.cjs');
 
 // 会议多格式导出（与 meeting_translate/exports.py 对齐）+ 零依赖纯 Node Word(.docx) 生成器。
 
@@ -73,7 +74,7 @@ function buildCues(rows, mode = 'both', { isZh = true, t = (s) => s } = {}) {
     for (let i = 0; i < count; i++) {
       const shown = pieces.map((col) => col[i]).filter(Boolean);
       if (shown.length) {
-        raw.push([start + (dur * i) / count, start + (dur * (i + 1)) / count, row.who || t('对方'), shown]);
+        raw.push([start + (dur * i) / count, start + (dur * (i + 1)) / count, speakerLabel(row.who || '对方', t), shown]);
       }
     }
   }
@@ -129,7 +130,7 @@ function exportMarkdown(meeting, mode = 'both', { t = (s) => s } = {}) {
   ];
   if (meeting.gaps?.length) {
     head.push(
-      `- ${t('录音缺失')}：${meeting.gaps.map((g) => `${g.track} ${fmtShortTime(g.start)}–${fmtShortTime(g.end)}`).join('，')}`,
+      `- ${t('录音缺失')}：${meeting.gaps.map((g) => `${t(g.track)} ${fmtShortTime(g.start)}–${fmtShortTime(g.end)}`).join('，')}`,
     );
   }
   const body = [];
@@ -147,7 +148,7 @@ function exportMarkdown(meeting, mode = 'both', { t = (s) => s } = {}) {
   body.push('', `## ${t('全文')}`, '');
   for (const row of meeting.rows || []) {
     const lines = pickLines(row, mode, t);
-    body.push(`**[${fmtShortTime(row.s)}] ${row.who || ''}**`);
+    body.push(`**[${fmtShortTime(row.s)}] ${speakerLabel(row.who, t)}**`);
     if (lines.length === 2) body.push('', `> ${lines[0]}`, '', lines[1], '');
     else body.push('', lines[0], '');
   }
@@ -169,7 +170,7 @@ function exportCsv(meeting, mode = 'both', { t = (s) => s } = {}) {
     const start = formatClock(row.s ?? 0, '.');
     const end = formatClock(row.end ?? (row.s ?? 0) + 1, '.');
     const values = { [colSrc]: row.text || '', [colDst]: pickLines(row, 'target', t)[0] };
-    lines.push([start, end, row.who || '', ...cols.map((c) => values[c])].map(csvEscape).join(','));
+    lines.push([start, end, speakerLabel(row.who, t), ...cols.map((c) => values[c])].map(csvEscape).join(','));
   }
   return '\ufeff' + lines.join('\r\n') + '\r\n';
 }
@@ -186,7 +187,7 @@ function exportTxt(meeting, mode = 'both', { isZh = true, t = (s) => s } = {}) {
   const indent = isZh ? '　　' : '    ';
   for (const row of meeting.rows || []) {
     const [first, ...rest] = pickLines(row, mode, t);
-    out.push(`[${fmtShortTime(row.s)}] ${row.who || ''}${colon}${first}`);
+    out.push(`[${fmtShortTime(row.s)}] ${speakerLabel(row.who, t)}${colon}${first}`);
     for (const line of rest) out.push(indent + line);
   }
   return '\ufeff' + out.join('\n') + '\n';
@@ -198,7 +199,7 @@ function exportJson(meeting, mode = 'both', { t = (s) => s } = {}) {
     const paragraphs = (meeting.rows || []).map((row) => ({
       start: row.s ?? 0,
       end: row.end ?? row.s ?? 0,
-      speaker: row.who || '',
+      speaker: speakerLabel(row.who, t),
       [key]: pickLines(row, mode, t)[0],
     }));
     return JSON.stringify({ paragraphs }, null, 2) + '\n';
@@ -317,7 +318,7 @@ function exportDocx(meeting, mode = 'both', { t = (s) => s } = {}) {
     paras.push(
       docxParagraph(
         `${t('录音缺失')}：` +
-          meeting.gaps.map((g) => `${g.track} ${fmtShortTime(g.start)}–${fmtShortTime(g.end)}`).join('，'),
+          meeting.gaps.map((g) => `${t(g.track)} ${fmtShortTime(g.start)}–${fmtShortTime(g.end)}`).join('，'),
         { size: 20, color: '934905', spaceAfter: 160 },
       ),
     );
@@ -348,7 +349,7 @@ function exportDocx(meeting, mode = 'both', { t = (s) => s } = {}) {
   for (const row of meeting.rows || []) {
     const lines = pickLines(row, mode, t);
     paras.push(
-      docxParagraph(`[${fmtShortTime(row.s)}] ${row.who || ''}`, {
+      docxParagraph(`[${fmtShortTime(row.s)}] ${speakerLabel(row.who, t)}`, {
         bold: true,
         size: 20,
         color: '057361',

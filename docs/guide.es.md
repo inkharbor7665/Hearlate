@@ -18,7 +18,7 @@ Abre la **[demostración interactiva en el navegador](https://inkharbor7665.gith
 
 Abre **Revisión comercial** para examinar una reunión procesada o compararla lado a lado con una reunión anterior. Filtra por precios y cantidades, condiciones de pago o entrega y compromisos, y activa **Solo por revisar** para localizar posibles discrepancias en cifras, monedas, unidades o fechas. Las marcas de tiempo válidas del acta saltan directamente a ese momento de la grabación. Las comprobaciones se ejecutan localmente mediante reglas y pueden omitir casos: verifica siempre contra el audio original.
 
-Antes de una reunión puedes elegir un glosario de cliente: gestiónalos en **Ajustes → Glosarios** en macOS, o guarda los términos con 「另存词库」 en Windows. Al usar servicios en la nube, los términos seleccionados pueden enviarse al proveedor. Las casillas de tareas de reuniones reales se guardan localmente (en `跟进.json` dentro de cada carpeta de reunión en Windows).
+Antes de una reunión puedes elegir un glosario de cliente: gestiónalos en **Ajustes → Glosarios** en macOS, o guarda los términos con **Guardar glosario** en Windows. Al usar servicios en la nube, los términos seleccionados pueden enviarse al proveedor. Las casillas de tareas de reuniones reales se guardan localmente (en `跟进.json` dentro de cada carpeta de reunión en Windows).
 
 <a id="mac"></a>
 
@@ -219,9 +219,9 @@ npm ci
 npm start
 ```
 
-La conexión rápida usa una clave de **xAI Grok**. En los servicios personalizados puedes elegir por separado el reconocimiento y la traducción. Durante la reunión, abre el panel para consultar subtítulos, acta en vivo, notas y ayuda. Después, usa la biblioteca para buscar, hacer preguntas sobre varias reuniones, redactar correos o exportar archivos. En Ajustes puedes desactivar el acta en vivo, la revisión de subtítulos, la corrección con IA y la búsqueda diaria de actualizaciones.
+La conexión rápida usa una sola clave de xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq o Mistral para voz, traducción y actas. xAI Grok y OpenAI muestran las palabras mientras se habla. Los demás muestran cada frase al terminar. En los servicios personalizados puedes elegir por separado el reconocimiento y la traducción. Durante la reunión, abre el panel para consultar subtítulos, acta en vivo, notas y ayuda. Después, usa la biblioteca para buscar, hacer preguntas sobre varias reuniones, redactar correos o exportar archivos. En Ajustes puedes desactivar el acta en vivo, la revisión de subtítulos, la corrección con IA y la búsqueda diaria de actualizaciones.
 
-Las claves se guardan con `safeStorage` de Electron y la app rechaza guardarlas si el cifrado del sistema no está disponible; cámbialas o elimínalas en 「管理密钥」 (Gestionar claves). Se requiere un dispositivo de reproducción activo; el micrófono es opcional. Windows puede mostrar un aviso de uso compartido de pantalla, pero solo se guarda audio.
+Las claves se guardan con `safeStorage` de Electron y la app rechaza guardarlas si el cifrado del sistema no está disponible; cámbialas o elimínalas en **Ajustes → Servicios**. Se requiere un dispositivo de reproducción activo; el micrófono es opcional. Si el micrófono se desconecta durante la reunión, la grabación continúa y Hearlate lo vuelve a conectar. El tramo queda marcado como audio faltante. Windows puede mostrar un aviso de uso compartido de pantalla, pero solo se guarda audio.
 
 Los datos de la app se guardan en `%APPDATA%\Hearlate` y las reuniones en `Hearlate` dentro de Documentos (puedes sobrescribirlos con rutas absolutas mediante `MEETING_HOME` y `MEETING_OUTPUT_DIR`). Windows es un código independiente: no lee el `config.json` de macOS y no tiene respaldo local con Whisper.
 

@@ -18,7 +18,7 @@ Open the **[interactive browser demo](https://inkharbor7665.github.io/Hearlate/?
 
 Open **Business Review** to inspect a processed meeting or compare it side by side with an earlier call. Filter by prices & quantities, payment terms, or delivery & commitments, and toggle **Flagged only** to spot potential number, currency, unit, or date mismatches. Valid timestamps in the minutes jump straight to that moment in the recording. All checks run locally via deterministic rules and may miss edge cases—always verify against the original audio.
 
-Before a call, you can select a customer glossary: manage glossaries under **Settings → Glossaries** on macOS, or save terms with 「另存词库」 on Windows. When using cloud services, selected terms may be sent to your provider. Task checkboxes for real meetings persist locally (in `跟进.json` inside each meeting folder on Windows).
+Before a call, you can select a customer glossary: manage glossaries under **Settings → Glossaries** on macOS, or save terms with **Save as glossary** on Windows. When using cloud services, selected terms may be sent to your provider. Task checkboxes for real meetings persist locally (in `跟进.json` inside each meeting folder on Windows).
 
 <a id="mac"></a>
 
@@ -219,9 +219,9 @@ npm ci
 npm start
 ```
 
-Quick Connect uses one **xAI Grok** key. Choose **Custom services** to pick speech and translation providers separately. During a call, open the panel for captions, live minutes, notes or assistance. Afterwards, use the library to search, ask questions across meetings, draft email or export files. Settings lets you disable live minutes, caption refinement, AI corrections and daily update checks.
+Quick Connect uses one key from xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq or Mistral for speech, translation and minutes. xAI Grok and OpenAI show words as they are spoken. The others show each sentence once it ends. Choose **Custom services** to pick speech and translation providers separately. During a call, open the panel for captions, live minutes, notes or assistance. Afterwards, use the library to search, ask questions across meetings, draft email or export files. Settings lets you disable live minutes, caption refinement, AI corrections and daily update checks.
 
-Keys are stored with Electron's `safeStorage`, and the app refuses to save them if system encryption is unavailable; change or remove them under 「管理密钥」 (Manage keys). Recording requires a working playback device; a microphone is optional. Windows may show a screen-sharing indicator while capturing audio, though only audio is saved.
+Keys are stored with Electron's `safeStorage`, and the app refuses to save them if system encryption is unavailable; change or remove them under **Settings → Services**. Recording requires a working playback device; a microphone is optional. If the microphone drops out during a call, recording continues and Hearlate reconnects it. The gap is marked as missing audio. Windows may show a screen-sharing indicator while capturing audio, though only audio is saved.
 
 Application data defaults to `%APPDATA%\Hearlate`, and meeting archives are saved to `Hearlate` in your Documents folder (override with absolute paths via `MEETING_HOME` and `MEETING_OUTPUT_DIR`). The Windows client is a standalone codebase—it does not read macOS `config.json` and has no local Whisper fallback.
 
