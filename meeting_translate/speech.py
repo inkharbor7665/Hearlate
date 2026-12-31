@@ -154,6 +154,10 @@ def xai(cfg, endpoint, key, audio, language, timeout):
     return timed(reply.get("words"), reply.get("text"))
 
 
+# Mistral 的 2 代识别模型，热词只收不带空格的单个词。3 代按原样带空格写
+VOXTRAL_2 = ("voxtral-mini-latest", "voxtral-mini-2602", "voxtral-mini-transcribe-26-02")
+
+
 def openai(cfg, endpoint, key, audio, language, timeout):
     """OpenAI 和兼容它的服务。提示词和时间的写法各家不同，按 providers.json 里的 hints、timing 走。"""
     hints, timing = endpoint.options.get("hints"), endpoint.options.get("timing", "words")
@@ -165,11 +169,12 @@ def openai(cfg, endpoint, key, audio, language, timeout):
             fields.append(("languages[]", language))
         fields += [("keywords[]", t) for t in terms if t]
     else:
-        # Mistral 指定语言后就不给时间，时间更要紧
+        # Mistral 2 代指定语言后就不给时间，时间更要紧。3 代的文档没写两样能不能一起用，先照旧不发
         if language != "auto" and hints != "context_bias":
             fields.append(("language", language))
         if hints == "context_bias":
-            fields += [("context_bias", re.sub(r"[\s,]+", "_", t)) for t in terms if t]
+            gap = "_" if endpoint.model in VOXTRAL_2 else " "
+            fields += [("context_bias", re.sub(r"[\s,]+", gap, t)) for t in terms if t]
         elif hints == "prompt" and terms:
             fields.append(("prompt", ", ".join(terms)[:400]))
     if timing == "words":

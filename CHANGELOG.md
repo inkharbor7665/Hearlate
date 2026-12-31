@@ -2,6 +2,24 @@
 
 记录用户能感觉到的变化。版本号由 macOS 和 Windows 两个客户端共用。
 
+## 未发布
+
+### 简体中文
+
+- **Mistral 识别模型填 Voxtral Transcribe 3 或 3.1 时**，词表里由几个词组成的名称改为按原样发送，不再用下划线连起来。默认模型不变。
+
+### English
+
+- **If you set the Mistral speech model to Voxtral Transcribe 3 or 3.1**, vocabulary names made up of several words now keep their spaces instead of being joined with underscores. The default model stays the same.
+
+### Español
+
+- **Si eliges Voxtral Transcribe 3 o 3.1 como modelo de voz de Mistral**, los nombres de varias palabras del vocabulario conservan los espacios, en lugar de unirse con guiones bajos. El modelo predeterminado no cambia.
+
+### Português (BR)
+
+- **Se você definir o Voxtral Transcribe 3 ou 3.1 como modelo de voz da Mistral**, os nomes com várias palavras do vocabulário mantêm os espaços, em vez de serem unidos com sublinhados. O modelo padrão não muda.
+
 ## 1.0.10（2026-12-31）
 
 ### 简体中文
