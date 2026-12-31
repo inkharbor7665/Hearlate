@@ -403,7 +403,12 @@ class TestSpeech(Case):
         words, sent = self.ask("mistral", "/audio/transcriptions", reply)
         self.assertEqual(words[0]["end"], 1.0)
         self.assertNotIn(b'name="language"', sent["body"])
-        self.assertIn(b'name="context_bias"\r\n\r\nDemo_Co', sent["body"])
+        self.assertIn(b'name="timestamp_granularities"\r\n\r\nsegment\r\n', sent["body"])
+        self.assertIn(b'name="context_bias"\r\n\r\nDemo_Co\r\n', sent["body"])
+        # 自己填了 3 代模型的，热词按原样带空格
+        for model in ("voxtral-mini-transcribe-latest", "voxtral-small-transcribe-3-1"):
+            sent = self.ask("mistral", "/audio/transcriptions", reply, stt_model=model)[1]
+            self.assertIn(b'name="context_bias"\r\n\r\nDemo Co\r\n', sent["body"])
 
     def test_deepgram(self):
         def word(w, s, who):

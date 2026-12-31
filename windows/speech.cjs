@@ -212,6 +212,9 @@ function parseGeminiContent(content) {
   return out;
 }
 
+// Mistral 的 2 代识别模型，热词只收不带空格的单个词。3 代按原样带空格写
+const VOXTRAL_2 = ['voxtral-mini-latest', 'voxtral-mini-2602', 'voxtral-mini-transcribe-26-02'];
+
 async function transcribeCloud(endpoint, key, pcmMono, { lang = 'auto', terms = [], diarize = false, timeout = 90000 } = {}) {
   if (!endpoint?.baseUrl || !endpoint?.model) {
     throw Object.assign(Error(`请先填写 ${endpoint?.name || ''} 的服务地址和模型`), { status: 400 });
@@ -251,7 +254,8 @@ async function transcribeCloud(endpoint, key, pcmMono, { lang = 'auto', terms = 
       } else {
         if (lang !== 'auto' && endpoint.hints !== 'context_bias') form.append('language', lang);
         if (endpoint.hints === 'context_bias') {
-          for (const t of safeTerms) form.append('context_bias', t.replace(/[\s,]+/g, '_'));
+          const gap = VOXTRAL_2.includes(endpoint.model) ? '_' : ' ';
+          for (const t of safeTerms) form.append('context_bias', t.replace(/[\s,]+/g, gap));
         } else if (endpoint.hints === 'prompt' && safeTerms.length) {
           form.append('prompt', safeTerms.join(', ').slice(0, 400));
         }

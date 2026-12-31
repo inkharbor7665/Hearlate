@@ -288,6 +288,30 @@ async function testSpeechProviders() {
     );
     assert.equal(oaiWords.length, 2);
 
+    // Mistral：默认的 2 代热词写成一个词，自己填了 3 代模型的按原样带空格；都不发语言，只要分段时间
+    for (const [stt_model, sentModel, term] of [
+      ['', 'voxtral-mini-latest', 'Demo_Co'],
+      ['voxtral-mini-transcribe-latest', 'voxtral-mini-transcribe-latest', 'Demo Co'],
+      ['voxtral-small-transcribe-3-1', 'voxtral-small-transcribe-3-1', 'Demo Co'],
+    ]) {
+      global.fetch = async (url, opt) => {
+        assert.equal(url, 'https://api.mistral.ai/v1/audio/transcriptions');
+        assert.equal(opt.body.get('model'), sentModel);
+        assert.deepEqual(opt.body.getAll('context_bias'), [term, 'Hearlate']);
+        assert.equal(opt.body.get('timestamp_granularities'), 'segment');
+        assert.equal(opt.body.get('language'), null);
+        const segments = [{ type: 'transcription_segment', text: ' Oi.', start: 0, end: 1, speaker_id: null }];
+        return { ok: true, json: async () => ({ text: 'Oi.', language: null, segments }) };
+      };
+      const words = await transcribeCloud(
+        getSpeechEndpoint(normalizeConfig({ final_asr: 'mistral', live_asr: 'mistral', stt_model }), 'final'),
+        'test-key',
+        pcm,
+        { lang: 'pt', terms: ['Demo Co', 'Hearlate'] },
+      );
+      assert.deepEqual([words.length, words[0].end], [1, 1]);
+    }
+
     // Gemini with UTF-8 byte offsets and store: false
     global.fetch = async (url, opt) => {
       assert.ok(url.endsWith('/interactions'));

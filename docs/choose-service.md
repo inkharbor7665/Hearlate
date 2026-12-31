@@ -25,7 +25,7 @@ Hearlate 本身不收费。用自己的密钥时，识别、翻译和写纪要�
 | --- | --- | --- | --- |
 | 阿里云百炼 | 2 到 3 元 | 说完一句出一句 | 默认连的是北京的服务器，用人民币结算 |
 | Groq | 2 到 4 元 | 说完一句出一句 | 免费档每天只能请求 100 次，不够开完一场会，要升级到 Developer 档 |
-| Mistral | 3 到 5 元 | 说完一句出一句 | |
+| Mistral | 3 到 4 元 | 说完一句出一句 | |
 | Google Gemini | 7 到 11 元 | 说完一句出一句 | 免费档会拿你的内容改进谷歌的产品，真实会议请用付费档 |
 | OpenAI | 11 到 12 元 | 边说边出字 | 大部分花在实时识别上 |
 | xAI Grok | 25 到 60 元 | 边说边出字 | 识别便宜，翻译用的模型贵。想省钱，只用它识别，翻译换成 DeepSeek |
@@ -68,13 +68,13 @@ Hearlate 本身不收费。用自己的密钥时，识别、翻译和写纪要�
 | --- | --- | --- | --- | --- | --- |
 | 阿里云百炼 | `qwen3-asr-flash` 0.00022 元/秒 | 同左 | `qwen3.5-flash` 0.2 / 2 元 | `qwen3.8-max` 12 / 36 元 | [查看](https://help.aliyun.com/zh/model-studio/model-pricing) |
 | Groq | `whisper-large-v3-turbo` $0.04/小时，每次至少按 10 秒算 | 同左 | `openai/gpt-oss-120b` $0.33 / $0.71 | 同左 | [查看](https://console.groq.com/docs/models) |
-| Mistral | `voxtral-mini-latest` 按 $0.0035/分钟算 | 同左 | `mistral-small-latest` $0.15 / $0.60 | `mistral-large-latest` 按 $0.70 / $2.10 算 | [查看](https://docs.mistral.ai/inference/pricing) |
+| Mistral | `voxtral-mini-latest` $0.003/分钟 | 同左 | `mistral-small-latest` $0.15 / $0.60 | `mistral-large-latest` $0.70 / $2.10 | [查看](https://docs.mistral.ai/inference/pricing) |
 | Google Gemini | `gemini-transcribe-1` 约 $0.0032/分钟 | 同左 | `gemini-3.5-flash-lite` $0.30 / $2.50 | `gemini-3.8-flash` $1.50 / $7.50（2027 年 1 月 1 日起的价格，会后翻译也用它） | [查看](https://ai.google.dev/gemini-api/docs/pricing) |
 | OpenAI | `gpt-live-transcribe` $0.017/分钟 | `gpt-transcribe` $0.0045/分钟 | `gpt-6-luna` $0.10 / $0.50 | `gpt-6.2-sol` $2 / $10 | [查看](https://developers.openai.com/api/docs/pricing) |
 | xAI Grok | `grok-voice-transcribe-2.0` $0.20/小时 | 同左 $0.10/小时 | `grok-4.7` $2 / $6 | 同左 | [查看](https://docs.x.ai/developers/pricing) |
 | DeepSeek（只做翻译和纪要） | 无 | 无 | `deepseek-flash` 高峰 2 / 8 元，其他时段减半 | 同左 | [查看](https://api-docs.deepseek.com/zh-cn/quick_start/pricing) |
 
-Mistral 的两个模型名会跟着官方更新，官网没有写明现在对应哪一版的价格，这里按新版的价格算。
+Mistral 现在的价格页不再列 `voxtral-mini-latest` 用的第 2 代模型，这里的单价取自它的[发布公告](https://mistral.ai/news/voxtral-transcribe-2)。这个模型 2027 年 4 月 30 日停用。第 3 代是 $0.0035/分钟，换过去后 1 小时大约多花 0.3 到 0.4 元。
 
 </details>
 

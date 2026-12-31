@@ -11,7 +11,7 @@ Hearlate itself is free. When you use your own key, the provider bills you direc
 | You want | Pick | Roughly, per one-hour call |
 | --- | --- | --- |
 | No cost, on a Mac with macOS 26 or later | **Free mode**. No key, but no automatic minutes | $0 |
-| One key at a low price | **Alibaba Cloud Model Studio**, **Groq** or **Mistral** | $0.30 to $0.70 |
+| One key at a low price | **Alibaba Cloud Model Studio**, **Groq** or **Mistral** | $0.30 to $0.60 |
 | Words as they are spoken at a low price, and two keys are fine | **xAI Grok for speech + DeepSeek for translation** | $0.50 to $1 |
 | Words as they are spoken with a single key | **OpenAI** | $1.50 to $1.70 |
 
@@ -23,7 +23,7 @@ These are the six Quick Connect providers. One key covers speech, translation an
 | --- | --- | --- | --- |
 | Alibaba Cloud Model Studio | $0.30 to $0.40 | After each sentence | Connects to the Beijing region by default and bills in yuan |
 | Groq | $0.30 to $0.50 | After each sentence | The free plan allows 100 requests a day, too few for one call. You need the Developer plan |
-| Mistral | $0.50 to $0.70 | After each sentence | |
+| Mistral | $0.40 to $0.60 | After each sentence | |
 | Google Gemini | $1 to $1.60 | After each sentence | On the free tier, Google uses your content to improve its products. Use the paid tier for real calls |
 | OpenAI | $1.50 to $1.70 | As people speak | Most of the cost is live speech recognition |
 | xAI Grok | $3.50 to $8.50 | As people speak | Speech is cheap, but the translation model is not. To save, keep Grok for speech and use DeepSeek for translation |
@@ -66,13 +66,13 @@ Text prices are per million tokens, written as input / output.
 | --- | --- | --- | --- | --- | --- |
 | Alibaba Cloud Model Studio | `qwen3-asr-flash` ¥0.00022/s | Same | `qwen3.5-flash` ¥0.2 / ¥2 | `qwen3.8-max` ¥12 / ¥36 | [Open](https://help.aliyun.com/zh/model-studio/model-pricing) |
 | Groq | `whisper-large-v3-turbo` $0.04/hour, 10-second minimum per request | Same | `openai/gpt-oss-120b` $0.33 / $0.71 | Same | [Open](https://console.groq.com/docs/models) |
-| Mistral | `voxtral-mini-latest`, estimated at $0.0035/min | Same | `mistral-small-latest` $0.15 / $0.60 | `mistral-large-latest`, estimated at $0.70 / $2.10 | [Open](https://docs.mistral.ai/inference/pricing) |
+| Mistral | `voxtral-mini-latest` $0.003/min | Same | `mistral-small-latest` $0.15 / $0.60 | `mistral-large-latest` $0.70 / $2.10 | [Open](https://docs.mistral.ai/inference/pricing) |
 | Google Gemini | `gemini-transcribe-1`, about $0.0032/min | Same | `gemini-3.5-flash-lite` $0.30 / $2.50 | `gemini-3.8-flash` $1.50 / $7.50 (price from January 1, 2027; also translates the full transcript) | [Open](https://ai.google.dev/gemini-api/docs/pricing) |
 | OpenAI | `gpt-live-transcribe` $0.017/min | `gpt-transcribe` $0.0045/min | `gpt-6-luna` $0.10 / $0.50 | `gpt-6.2-sol` $2 / $10 | [Open](https://developers.openai.com/api/docs/pricing) |
 | xAI Grok | `grok-voice-transcribe-2.0` $0.20/hour | Same, $0.10/hour | `grok-4.7` $2 / $6 | Same | [Open](https://docs.x.ai/developers/pricing) |
 | DeepSeek (translation and minutes only) | None | None | `deepseek-flash` ¥2 / ¥8 at peak, half price at other times | Same | [Open](https://api-docs.deepseek.com/zh-cn/quick_start/pricing) |
 
-Two of the Mistral names follow whatever version Mistral points them to. Its site does not say which price applies today, so the newer version's price is used here.
+Mistral's pricing page no longer lists the second-generation model behind `voxtral-mini-latest`, so its price here comes from the [launch post](https://mistral.ai/news/voxtral-transcribe-2). That model retires on April 30, 2027. The third generation costs $0.0035/min, which adds about $0.05 to a one-hour call.
 
 </details>
 
