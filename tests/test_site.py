@@ -115,7 +115,9 @@ class TestSite(unittest.TestCase):
         """两个平台并列，都直接指向当前版本的安装包。"""
         build = (ROOT / "build.sh").read_text(encoding="utf-8")
         version = re.search(r"CFBundleShortVersionString</key><string>([^<]+)<", build)[1]
-        base = f"https://github.com/inkharbor7665/Hearlate/releases/download/v{version}/Hearlate-{version}-"
+        base = (
+            f"https://github.com/inkharbor7665/Hearlate/releases/download/v{version}/Hearlate-{version}-"
+        )
         self.assertEqual(
             re.findall(r'href="([^"]+/releases/download/[^"]+)"', PAGE),
             [f"{base}macOS-arm64.dmg", f"{base}Windows-x64.exe"],
