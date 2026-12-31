@@ -191,7 +191,7 @@ app.once('browser-window-created', (_, win) => {
       // 真的主进程：六家快速连接，换成西班牙语后状态、报错和商务核对页都跟着换
       const cmd = (name, opt) =>
         win.webContents.executeJavaScript(`window.meeting.cmd(${JSON.stringify(name)},${JSON.stringify(opt ?? null)})`);
-      assert.deepEqual(state.quick.providers.map((p) => p.id), ['xai', 'openai', 'gemini', 'qwen', 'groq', 'mistral']);
+      assert.deepEqual(state.quick.providers.map((p) => p.id), ['qwen', 'openai', 'xai', 'gemini', 'groq', 'mistral']);
       assert.match((await cmd('saveKeys', { provider: 'groq' })).error, /密钥/);
       assert.match((await cmd('saveKeys', { provider: 'deepseek', key: 'sample' })).error, /不支持快速连接/);
       assert.equal((await cmd('saveConfig', { ui_language: 'es' })).ok, true);

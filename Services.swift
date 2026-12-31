@@ -178,11 +178,12 @@ enum Services {
 
     // MARK: 给界面用的说法
 
-    /// 推荐的一条龙服务商（同时支持流式实时识别、翻译和纪要）。
-    static let recommendedStandardIDs = ["xai", "openai"]
+    /// 推荐的一条龙服务商：阿里云百炼最省钱，OpenAI 边说边出字。依据见 docs/choose-service.md。
+    /// 第一家也是全新安装时默认选中的，见 Config.initLanguagesIfFirstLaunch。
+    static let recommendedStandardIDs = ["qwen", "openai"]
 
     /// 一条龙服务商：同一家同时提供语音识别、翻译和纪要，共用一把密钥且都有官方默认模型。
-    /// 优先展示 xAI Grok、OpenAI、Google Gemini，其余支持一条龙的供应商排在后面。
+    /// 推荐的排在最前，其余支持一条龙的供应商排在后面。
     static let standardProviders: [Provider] = {
         let speechByID = Dictionary(uniqueKeysWithValues: speechProviders.map { ($0.id, $0) })
         let indexed = chatProviders.enumerated().filter { _, chat in
@@ -195,7 +196,7 @@ enum Services {
             else { return false }
             return true
         }
-        let priority = ["xai", "openai", "gemini", "qwen", "groq", "mistral"]
+        let priority = ["qwen", "openai", "xai", "gemini", "groq", "mistral"]
         return indexed.sorted { a, b in
             let ia = priority.firstIndex(of: a.element.id) ?? priority.count
             let ib = priority.firstIndex(of: b.element.id) ?? priority.count

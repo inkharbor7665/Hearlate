@@ -2,6 +2,8 @@
 
 Hearlate separates two steps: **speech recognition** (turning audio into text) and **translation & minutes** (turning transcripts into translations and meeting summaries). You can pick any provider for each step, or run both locally on your Mac.
 
+Not sure which one to choose, or what it will cost? See [Which provider to pick, and what a one-hour call costs](choose-service.en.md).
+
 Integrations follow each provider's official documentation as of December 2026 and are tested against local mock servers. **Not every provider has been verified with a real account.** After switching providers, click Test in Settings and run a short recording to check your setup.
 
 ## Free route (no API key)
@@ -41,7 +43,7 @@ It doesn't use the cloud recognition, translation or minutes services you have s
 
 ## Your own API keys
 
-Quick setup uses a single API key from any all-in-one provider (**xAI Grok** or **OpenAI** recommended, plus **Google Gemini**, **Alibaba Cloud Model Studio (Qwen)**, **Groq**, and **Mistral**). Paste and verify a key; the check uses silence and sample text, may incur a small charge, and saves the key only on success. To choose providers separately, customize the setup.
+Quick setup uses a single API key from any all-in-one provider (**Alibaba Cloud Model Studio (Qwen)** or **OpenAI** recommended, plus **xAI Grok**, **Google Gemini**, **Groq**, and **Mistral**). Paste and verify a key; the check uses silence and sample text, may incur a small charge, and saves the key only on success. To choose providers separately, customize the setup.
 
 1. Pick a **speech recognition** provider and paste its key.
 2. Pick a **translation & minutes** provider and paste its key. Minutes are written by the same provider, so there is no third key.

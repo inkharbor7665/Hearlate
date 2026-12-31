@@ -6,7 +6,7 @@ Select **EN** on Windows or **English** on the first Mac screen. Both apps start
 
 ## Try a negotiation in one minute
 
-Open the **[interactive browser demo](https://inkharbor7665.github.io/Hearlate/?lang=en)** (supports English, Spanish, Portuguese, and Simplified Chinese interfaces, with English, Spanish, or Portuguese as the spoken meeting language), click **Try a sample meeting** inside the app, or unzip the offline demo and open `index.html` (it opens in Chinese; choose your language at the top right). No installation, API key, microphone, or recording permission is needed. The dialogue is fictional, and minutes and action items are extracted locally by deterministic rules. Playback uses an installed local system voice when available and timed captions otherwise. Everything resets when closed.
+Open the **[interactive browser demo](https://inkharbor7665.github.io/Hearlate/demo/?lang=en)** (supports English, Spanish, Portuguese, and Simplified Chinese interfaces, with English, Spanish, or Portuguese as the spoken meeting language), click **Try a sample meeting** inside the app, or unzip the offline demo and open `index.html` (it opens in Chinese; choose your language at the top right). No installation, API key, microphone, or recording permission is needed. The dialogue is fictional, and minutes and action items are extracted locally by deterministic rules. Playback uses an installed local system voice when available and timed captions otherwise. Everything resets when closed.
 
 1. Click **Play demo** to hear Elena state whether the USD 48,500.00 quote includes freight. Click any timestamp to replay from that line, or switch the spoken language in the player bar.
 2. Search for `freight` across both meetings to compare against the initial USD 51,000.00 quote. Clear the search and check **Payment terms** and **Delivery & Tasks**.
@@ -33,11 +33,11 @@ Requires an Apple Silicon Mac running macOS 14.4 or later. No Python, FFmpeg, or
 
 ### Choosing speech recognition and translation services
 
-Hearlate separates **speech recognition** (audio to text) from **translation & minutes** (text to translated captions and summaries). On macOS, you can pick any supported cloud provider for each step, or run both locally on your Mac with Apple's built-in recognition / local Whisper and Ollama / LM Studio. See [Choosing Speech Recognition and Translation Services](services.en.md) for a full comparison.
+Hearlate separates **speech recognition** (audio to text) from **translation & minutes** (text to translated captions and summaries). On macOS, you can pick any supported cloud provider for each step, or run both locally on your Mac with Apple's built-in recognition / local Whisper and Ollama / LM Studio. See [Which provider to pick, and what a one-hour call costs](choose-service.en.md) for quick advice and prices, or [Choosing Speech Recognition and Translation Services](services.en.md) for a full comparison.
 
 **Free** is selected on supported new installations running macOS 26 or later. Download language packs for Apple speech recognition and translation. You can copy the transcript to an AI for minutes. Optional translators include on-device Hy-MT and Google, which receives your text.
 
-**Your own API key** is the default on earlier macOS versions. In Quick setup, pick an all-in-one provider (**xAI Grok** or **OpenAI** recommended, or **Google Gemini**, **Alibaba Cloud Model Studio (Qwen)**, **Groq**, or **Mistral**), then paste and verify one key for recognition, translation and automatic minutes. The chosen provider receives audio and text and charges by usage. You can also mix providers in Customize services. The following table applies to this mode.
+**Your own API key** is the default on earlier macOS versions. In Quick setup, pick an all-in-one provider (**Alibaba Cloud Model Studio (Qwen)** or **OpenAI** recommended, or **xAI Grok**, **Google Gemini**, **Groq**, or **Mistral**), then paste and verify one key for recognition, translation and automatic minutes. The chosen provider receives audio and text and charges by usage. You can also mix providers in Customize services. The following table applies to this mode.
 
 | Role | What it does | If not configured |
 | --- | --- | --- |
@@ -179,6 +179,8 @@ If you already have an MLX Whisper model on disk, set `whisper_model` to its abs
 
 ### Troubleshooting
 
+If nothing below helps, [fill in the feedback form](https://inkharbor7665.github.io/Hearlate/#feedback). You do not need a GitHub account. Include the app version and the message you see. The form is in Chinese and needs a WeChat, QQ or phone number login to Tencent Docs, but you can answer in English. Without one of those, [open a GitHub issue](https://github.com/inkharbor7665/Hearlate/issues/new/choose).
+
 - **App cannot be opened / unverified developer:** Follow step 3 of [Install on macOS](#install-on-macos). If "Open Anyway" does not appear, double-click Hearlate once and check Privacy & Security again.
 - **No captions appear:** Open **Pre-meeting check** in the Start Meeting view, run **Sound Test** to verify system audio is audible, and check the meeting language. After changing providers, click **Test** in **Settings → Services**.
 - **Warning that audio is not being saved:** The disk is full or cannot be written to. Recording resumes automatically once you free up space; the part that was not saved stays silent and cannot be recovered.
@@ -219,7 +221,7 @@ npm ci
 npm start
 ```
 
-Quick Connect uses one key from xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq or Mistral for speech, translation and minutes. xAI Grok and OpenAI show words as they are spoken. The others show each sentence once it ends. Choose **Custom services** to pick speech and translation providers separately. During a call, open the panel for captions, live minutes, notes or assistance. Afterwards, use the library to search, ask questions across meetings, draft email or export files. Settings lets you disable live minutes, caption refinement, AI corrections and daily update checks.
+Quick Connect uses one key from Alibaba Cloud Model Studio, OpenAI, xAI Grok, Google Gemini, Groq or Mistral for speech, translation and minutes. OpenAI and xAI Grok show words as they are spoken. The others show each sentence once it ends. Choose **Custom services** to pick speech and translation providers separately. During a call, open the panel for captions, live minutes, notes or assistance. Afterwards, use the library to search, ask questions across meetings, draft email or export files. Settings lets you disable live minutes, caption refinement, AI corrections and daily update checks.
 
 Keys are stored with Electron's `safeStorage`, and the app refuses to save them if system encryption is unavailable; change or remove them under **Settings → Services**. Recording requires a working playback device; a microphone is optional. If the microphone drops out during a call, recording continues and Hearlate reconnects it. The gap is marked as missing audio. Windows may show a screen-sharing indicator while capturing audio, though only audio is saved.
 

@@ -109,7 +109,7 @@ struct Config {
     }
 
     /// 全新安装时写下默认语言：界面和译文都是简体中文，主窗口再给一次换语言的机会。
-    /// 老用户一个字都不写，界面和译文语言保持原样。和 config.py 的 init_first_run 一致。
+    /// 服务商选中推荐的第一家。老用户一个字都不写，界面、译文语言和服务商保持原样。和 config.py 的 init_first_run 一致。
     @discardableResult static func initLanguagesIfFirstLaunch(
         in home: String = Paths.appSupport, supportsFree: Bool = ServiceRoute.supportsFree,
         legacyChat: @autoclosure () -> Bool = Keychain.has(service: "hearlate-chat", env: "DEEPSEEK_API_KEY")
@@ -117,7 +117,7 @@ struct Config {
         guard isNewInstall(in: home) else { return false }
         var values: [String: Any] = ["ui_language": "zh-Hans", "target_language": "zh-Hans", "choose_language": true]
         if !legacyChat() {
-            values["chat_provider"] = "xai"
+            for key in ["live_asr", "final_asr", "chat_provider"] { values[key] = Services.recommendedStandardIDs[0] }
             values["service_route"] = (supportsFree ? ServiceRoute.free : .ownKeys).rawValue
         }
         do {
