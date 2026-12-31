@@ -149,7 +149,7 @@ def standard_providers():
         and all(c.get(k) for k in ("live_model", "final_model", "summary_model"))
         and all(s.get(k) for k in ("model", "live_model"))
     ]
-    priority = ("xai", "openai", "gemini", "qwen", "groq", "mistral")
+    priority = ("qwen", "openai", "xai", "gemini", "groq", "mistral")
     order = {name: i for i, name in enumerate(priority)}
     return sorted(eligible, key=lambda name: (order.get(name, len(order)), eligible.index(name)))
 

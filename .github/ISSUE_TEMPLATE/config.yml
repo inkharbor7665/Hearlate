@@ -1,1 +1,5 @@
 blank_issues_enabled: true
+contact_links:
+  - name: 不熟悉 GitHub？填反馈表 / Not used to GitHub? Use the feedback form
+    url: https://inkharbor7665.github.io/Hearlate/#feedback
+    about: 不用懂技术，写两句就行 / No technical details needed, a sentence or two is enough

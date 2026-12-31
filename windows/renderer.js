@@ -1461,7 +1461,9 @@ function populateQuick() {
   $('quickProvider').replaceChildren(
     ...quickProviders.map((p) => new Option(p.recommended ? t('{0}（推荐）', t(p.name)) : t(p.name), p.id)),
   );
-  $('quickProvider').value = quickPicked || quickCurrent || 'xai';
+  // 一把密钥都没有就是还没开始用，默认选推荐的第一家；用过的保持原来那家
+  const fresh = !active && !savedKeySet.size;
+  $('quickProvider').value = quickPicked || (!fresh && quickCurrent) || quickProviders[0]?.id || 'xai';
   updateKeys();
 }
 
@@ -1478,8 +1480,8 @@ function updateKeys() {
     ? t('原配置使用 xAI 识别、DeepSeek 翻译和写纪要。取消勾选可改为只用一家服务。')
     : t('一把密钥即可开启实时字幕、翻译和会后纪要。');
   $('quickHint').textContent = provider.stream
-    ? t('推荐 xAI Grok 或 OpenAI，支持边说边出字。')
-    : t('说完一句出一句；如需边说边出字，推荐 xAI Grok 或 OpenAI。');
+    ? t('边说边出字。想省钱，推荐阿里云百炼。')
+    : t('说完一句出一句。想边说边出字，推荐 OpenAI。');
   $('quickKeyLabel').textContent = t('{0} 密钥', name);
   $('quickKey').placeholder = fromEnv
     ? t('留空使用环境变量中的密钥')

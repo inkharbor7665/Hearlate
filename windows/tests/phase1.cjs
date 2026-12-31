@@ -738,7 +738,7 @@ async function testEndToEndLiveAndOrganizeWithMultiProvider() {
 
 // 快速连接的六家：名单和顺序跟 Mac 一致，切换时清掉自定义项，测试只连这一家
 async function testQuickConnect() {
-  const ids = ['xai', 'openai', 'gemini', 'qwen', 'groq', 'mistral'];
+  const ids = ['qwen', 'openai', 'xai', 'gemini', 'groq', 'mistral'];
   assert.deepEqual(standardProviders(), ids);
   const { speech, chat } = loadCatalog();
   const custom = normalizeConfig({

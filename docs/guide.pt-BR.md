@@ -6,7 +6,7 @@ Escolha **PT** no Windows ou **Português (BR)** na primeira tela do Mac. Os doi
 
 ## Teste uma negociação em um minuto
 
-Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR)** (interface em inglês, espanhol, português do Brasil e chinês simplificado; idioma falado selecionável entre inglês, espanhol e português), clique em **Testar reunião de exemplo** dentro do app ou extraia o pacote offline e abra `index.html` (ele abre em chinês; escolha seu idioma no canto superior direito). Não exige instalação, chave de API, microfone nem permissão de gravação. O diálogo é fictício e a ata e as tarefas são extraídas localmente por regras determinísticas. A reprodução usa uma voz local instalada no sistema quando disponível, ou apenas legendas cronometradas. Tudo volta ao estado inicial ao fechar.
+Abra a **[demonstração interativa no navegador](https://inkharbor7665.github.io/Hearlate/demo/?lang=pt-BR)** (interface em inglês, espanhol, português do Brasil e chinês simplificado; idioma falado selecionável entre inglês, espanhol e português), clique em **Testar reunião de exemplo** dentro do app ou extraia o pacote offline e abra `index.html` (ele abre em chinês; escolha seu idioma no canto superior direito). Não exige instalação, chave de API, microfone nem permissão de gravação. O diálogo é fictício e a ata e as tarefas são extraídas localmente por regras determinísticas. A reprodução usa uma voz local instalada no sistema quando disponível, ou apenas legendas cronometradas. Tudo volta ao estado inicial ao fechar.
 
 1. Clique em **Reproduzir** para ouvir Elena informar se a cotação de USD 48.500,00 inclui frete. Clique em qualquer horário para ouvir novamente a partir daquela fala, ou troque o idioma falado na barra do player.
 2. Busque por `frete` nas duas reuniões para comparar com a oferta inicial de USD 51.000,00. Limpe a busca e confira **Pagamento** e **Entrega e tarefas**.
@@ -37,7 +37,7 @@ O Hearlate separa o **reconhecimento de voz** (áudio para texto) da **traduçã
 
 **Grátis** é a opção inicial em Macs compatíveis com macOS 26 ou posterior. Baixe os pacotes de reconhecimento e tradução da Apple. Você pode copiar a transcrição para pedir a ata a uma IA. Também pode usar o Hy-MT local ou o Google, que recebe o texto.
 
-**Chave de API própria** é a opção inicial nas versões anteriores. Na Conexão rápida, escolha um provedor tudo-em-um (**xAI Grok** ou **OpenAI** recomendados, além de **Google Gemini**, **Alibaba Cloud Model Studio (Qwen)**, **Groq** e **Mistral**) e cole uma única chave para reconhecimento, tradução e atas automáticas. O provedor escolhido recebe áudio e texto e cobra pelo uso. Você também pode combinar provedores. A tabela a seguir se aplica a essa opção.
+**Chave de API própria** é a opção inicial nas versões anteriores. Na Conexão rápida, escolha um provedor tudo-em-um (**Alibaba Cloud Model Studio (Qwen)** ou **OpenAI** recomendados, além de **xAI Grok**, **Google Gemini**, **Groq** e **Mistral**) e cole uma única chave para reconhecimento, tradução e atas automáticas. O provedor escolhido recebe áudio e texto e cobra pelo uso. Você também pode combinar provedores. A tabela a seguir se aplica a essa opção.
 
 | Função | O que faz | Se não estiver configurado |
 | --- | --- | --- |
@@ -179,6 +179,8 @@ Se você já tiver um modelo MLX Whisper em disco, aponte `whisper_model` para o
 
 ### Solução de problemas
 
+Se nada disso resolver, [preencha o formulário](https://inkharbor7665.github.io/Hearlate/#feedback). Não é preciso ter conta no GitHub. Informe a versão e a mensagem exibida. O formulário está em chinês e exige login no Tencent Docs com WeChat, QQ ou número de telefone, mas você pode responder em português. Se não tiver nenhum deles, [abra uma issue no GitHub](https://github.com/inkharbor7665/Hearlate/issues/new/choose).
+
 - **Não abre / desenvolvedor não verificado:** Siga o passo 3 de [Instalar no macOS](#instalar-no-macos). Se «Abrir Mesmo Assim» não aparecer, dê um duplo clique no app uma vez e volte em Privacidade e Segurança.
 - **Nenhuma legenda aparece:** Abra **Verificação pré-reunião** na tela de iniciar reunião, use **Teste de som** para confirmar que o áudio do sistema está chegando e confira o idioma da reunião. Se trocou de provedor, clique em **Testar** em **Ajustes → Serviços**.
 - **Aviso de que o áudio não está sendo salvo:** O disco está cheio ou não aceita gravação. A gravação continua sozinha quando você libera espaço; o trecho que não foi salvo fica em silêncio e não pode ser recuperado.
@@ -219,7 +221,7 @@ npm ci
 npm start
 ```
 
-A conexão rápida usa uma única chave da xAI Grok, OpenAI, Google Gemini, Alibaba Cloud Model Studio, Groq ou Mistral para voz, tradução e atas. xAI Grok e OpenAI mostram as palavras durante a fala. Os demais mostram cada frase ao terminar. Nos serviços personalizados, escolha o reconhecimento e a tradução separadamente. Durante a reunião, abra o painel para ver as legendas, a ata ao vivo, as notas e a ajuda. Depois, use a biblioteca para pesquisar, fazer perguntas sobre várias reuniões, redigir e-mails ou exportar arquivos. Nas configurações, você pode desativar a ata ao vivo, a revisão das legendas, a correção por IA e a verificação diária de atualizações.
+A conexão rápida usa uma única chave da Alibaba Cloud Model Studio, OpenAI, xAI Grok, Google Gemini, Groq ou Mistral para voz, tradução e atas. OpenAI e xAI Grok mostram as palavras durante a fala. Os demais mostram cada frase ao terminar. Nos serviços personalizados, escolha o reconhecimento e a tradução separadamente. Durante a reunião, abra o painel para ver as legendas, a ata ao vivo, as notas e a ajuda. Depois, use a biblioteca para pesquisar, fazer perguntas sobre várias reuniões, redigir e-mails ou exportar arquivos. Nas configurações, você pode desativar a ata ao vivo, a revisão das legendas, a correção por IA e a verificação diária de atualizações.
 
 As chaves são armazenadas com o `safeStorage` do Electron, e o app recusa salvá-las se a criptografia do sistema não estiver disponível; troque ou remova em **Ajustes → Serviços**. A gravação exige um dispositivo de reprodução ativo; microfone é opcional. Se o microfone cair durante a reunião, a gravação continua e o Hearlate o reconecta. O trecho fica marcado como áudio ausente. O Windows pode exibir um aviso de compartilhamento de tela, mas apenas o áudio é gravado.
 

@@ -54,7 +54,7 @@ def load_config() -> dict:
 
 
 def init_first_run():
-    """全新安装时写下默认语言，免得有了第一场会议后又变回跟随系统。和 Swift 的 initLanguagesIfFirstLaunch 一致。"""
+    """全新安装时写下默认语言和推荐的服务商，免得有了第一场会议后又变回跟随系统。和 Swift 的 initLanguagesIfFirstLaunch 一致。"""
     if not i18n.is_new_install():
         return
     from . import system
@@ -63,7 +63,9 @@ def init_first_run():
         "ui_language": "zh-Hans",
         "target_language": "zh-Hans",
         "choose_language": True,
-        "chat_provider": "xai",
+        "live_asr": "qwen",
+        "final_asr": "qwen",
+        "chat_provider": "qwen",
         "service_route": "free" if system.tool() else "own_keys",
     }
     try:
