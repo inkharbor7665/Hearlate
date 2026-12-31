@@ -268,8 +268,8 @@ function migrateLegacyChat(store, file, keys) {
 
 // 快速连接：同一家同时做识别、翻译和纪要，共用一把密钥，而且都有默认模型。
 // 挑选规则和 Services.swift、providers.py 里的一致。
-const STANDARD_ORDER = ['qwen', 'openai', 'xai', 'gemini', 'groq', 'mistral'];
-const RECOMMENDED_STANDARD = ['qwen', 'openai'];
+const STANDARD_ORDER = ['openai', 'qwen', 'gemini', 'xai', 'groq', 'mistral'];
+const RECOMMENDED_STANDARD = ['openai'];
 // 切到快速连接时要清掉的自定义项，免得把密钥发到另一家的地址
 const CUSTOM_FIELDS = [
   'chat_base_url',

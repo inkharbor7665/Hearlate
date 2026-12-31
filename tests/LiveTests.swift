@@ -372,9 +372,9 @@ private extension SettingsModel {
         precondition(Services.canTranslate(Config.load()))
         Keychain.remove(service:Services.chat(Config.load(), role:.live)!.keyService)
 
-        precondition(Services.standardProviders.map(\.id) == ["qwen", "openai", "xai", "gemini", "groq", "mistral"])
-        precondition(Services.recommendedStandardIDs == ["qwen", "openai"])
-        precondition(Services.isRecommendedStandard("qwen") && Services.isRecommendedStandard("openai") && !Services.isRecommendedStandard("xai"))
+        precondition(Services.standardProviders.map(\.id) == ["openai", "qwen", "gemini", "xai", "groq", "mistral"])
+        precondition(Services.recommendedStandardIDs == ["openai"])
+        precondition(Services.isRecommendedStandard("openai") && !Services.isRecommendedStandard("qwen") && !Services.isRecommendedStandard("xai"))
         precondition(Services.looksLikeKey("xai-1234567890abcdef", providerID: "xai") == "xai-1234567890abcdef")
         precondition(Services.looksLikeKey("sk-1234567890abcdef", providerID: "xai") == nil)
         precondition(Services.looksLikeKey("sk-proj-1234567890ab", providerID: "openai") == "sk-proj-1234567890ab")
@@ -1071,11 +1071,11 @@ private extension SettingsModel {
         precondition(Config.initLanguagesIfFirstLaunch(in: fresh, supportsFree: true, legacyChat: false))
         let written = try saved(fresh)
         precondition(written["service_route"] as? String == "free")
-        for key in ["live_asr", "final_asr", "chat_provider"] { precondition(written[key] as? String == "qwen") }
+        for key in ["live_asr", "final_asr", "chat_provider"] { precondition(written[key] as? String == "openai") }
         let olderOS = firstRoot + "/older"
         precondition(Config.initLanguagesIfFirstLaunch(in: olderOS, supportsFree: false, legacyChat: false))
         let own = try saved(olderOS)
-        precondition(own["service_route"] as? String == "own_keys" && own["chat_provider"] as? String == "qwen")
+        precondition(own["service_route"] as? String == "own_keys" && own["chat_provider"] as? String == "openai")
         let legacy = firstRoot + "/legacy"
         precondition(Config.initLanguagesIfFirstLaunch(in: legacy, supportsFree: true, legacyChat: true))
         let preserved = try saved(legacy)

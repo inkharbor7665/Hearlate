@@ -6,28 +6,28 @@
 
 ### 简体中文
 
-- **快速连接改为推荐阿里云百炼和 OpenAI**，Mac 和 Windows 一致。阿里云百炼估算花费最低，说完一句出一句；OpenAI 边说边出字。新安装默认选阿里云百炼，已经在用的服务商和密钥不变。
+- **快速连接改为推荐 OpenAI**，第二选择是阿里云百炼和 Google Gemini，Mac 和 Windows 一致。OpenAI 边说边出字；另外两家更省钱，说完一句出一句。新安装默认选 OpenAI，已经在用的服务商和密钥不变。
 - **新增[选服务商和花费指引](docs/choose-service.md)**，列出各家开 1 小时会大概花多少钱。
 - **新增[反馈表](https://inkharbor7665.github.io/Hearlate/#feedback)**，不用注册 GitHub。
 - **Mistral 识别模型填 Voxtral Transcribe 3 或 3.1 时**，词表里由几个词组成的名称改为按原样发送，不再用下划线连起来。默认模型不变。
 
 ### English
 
-- **Quick Connect now recommends Alibaba Cloud Model Studio and OpenAI** on Mac and Windows. Alibaba Cloud Model Studio has the lowest estimated cost and shows captions sentence by sentence. OpenAI shows words as people speak. New installs start with Alibaba Cloud Model Studio. Providers and keys you already use stay the same.
+- **Quick Connect now recommends OpenAI** on Mac and Windows, with Alibaba Cloud Model Studio and Google Gemini as the next choices. OpenAI shows words as people speak. The other two cost less and show captions sentence by sentence. New installs start with OpenAI. Providers and keys you already use stay the same.
 - **A new [guide to providers and costs](docs/choose-service.en.md)** estimates what a one-hour call costs with each one.
 - **A new [feedback form](https://inkharbor7665.github.io/Hearlate/#feedback)** works without a GitHub account.
 - **If you set the Mistral speech model to Voxtral Transcribe 3 or 3.1**, vocabulary names made up of several words now keep their spaces instead of being joined with underscores. The default model stays the same.
 
 ### Español
 
-- **La conexión rápida ahora recomienda Alibaba Cloud Model Studio y OpenAI** en Mac y Windows. Alibaba Cloud Model Studio tiene el menor coste estimado y muestra los subtítulos frase a frase. OpenAI muestra las palabras mientras se habla. Las instalaciones nuevas empiezan con Alibaba Cloud Model Studio. Los proveedores y claves que ya usas no cambian.
+- **La conexión rápida ahora recomienda OpenAI** en Mac y Windows, con Alibaba Cloud Model Studio y Google Gemini como segunda opción. OpenAI muestra las palabras mientras se habla. Las otras dos cuestan menos y muestran los subtítulos frase a frase. Las instalaciones nuevas empiezan con OpenAI. Los proveedores y claves que ya usas no cambian.
 - **Nueva [guía de proveedores y costes](docs/choose-service.en.md)**, en inglés, con el coste estimado de una reunión de una hora.
 - **Nuevo [formulario de comentarios](https://inkharbor7665.github.io/Hearlate/#feedback)**, sin necesidad de cuenta de GitHub.
 - **Si eliges Voxtral Transcribe 3 o 3.1 como modelo de voz de Mistral**, los nombres de varias palabras del vocabulario conservan los espacios, en lugar de unirse con guiones bajos. El modelo predeterminado no cambia.
 
 ### Português (BR)
 
-- **A conexão rápida agora recomenda Alibaba Cloud Model Studio e OpenAI** no Mac e no Windows. A Alibaba Cloud Model Studio tem o menor custo estimado e mostra as legendas frase por frase. A OpenAI mostra as palavras durante a fala. Novas instalações começam com a Alibaba Cloud Model Studio. Os provedores e as chaves que você já usa não mudam.
+- **A conexão rápida agora recomenda OpenAI** no Mac e no Windows, com Alibaba Cloud Model Studio e Google Gemini como segunda opção. A OpenAI mostra as palavras durante a fala. As outras duas custam menos e mostram as legendas frase por frase. Novas instalações começam com a OpenAI. Os provedores e as chaves que você já usa não mudam.
 - **Novo [guia de provedores e custos](docs/choose-service.en.md)**, em inglês, com o custo estimado de uma reunião de uma hora.
 - **Novo [formulário de feedback](https://inkharbor7665.github.io/Hearlate/#feedback)**, sem precisar de conta no GitHub.
 - **Se você definir o Voxtral Transcribe 3 ou 3.1 como modelo de voz da Mistral**, os nomes com várias palavras do vocabulário mantêm os espaços, em vez de serem unidos com sublinhados. O modelo padrão não muda.

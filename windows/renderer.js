@@ -1480,7 +1480,7 @@ function updateKeys() {
     ? t('原配置使用 xAI 识别、DeepSeek 翻译和写纪要。取消勾选可改为只用一家服务。')
     : t('一把密钥即可开启实时字幕、翻译和会后纪要。');
   $('quickHint').textContent = provider.stream
-    ? t('边说边出字。想省钱，推荐阿里云百炼。')
+    ? t('边说边出字。也推荐阿里云百炼或 Google Gemini，更省钱，说完一句出一句。')
     : t('说完一句出一句。想边说边出字，推荐 OpenAI。');
   $('quickKeyLabel').textContent = t('{0} 密钥', name);
   $('quickKey').placeholder = fromEnv

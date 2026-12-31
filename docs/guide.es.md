@@ -37,7 +37,7 @@ Hearlate separa el **reconocimiento de voz** (audio a texto) de la **traducción
 
 **Gratis** es la opción inicial en equipos compatibles con macOS 26 o posterior. Descarga los paquetes de reconocimiento y traducción de Apple. Puedes copiar la transcripción para pedirle el acta a una IA. También puedes elegir Hy-MT local o Google, que recibe el texto.
 
-**Tu propia clave API** es la opción inicial en versiones anteriores. En Conexión rápida puedes elegir un proveedor todo en uno (se recomienda **Alibaba Cloud Model Studio (Qwen)** u **OpenAI**, y también están **xAI Grok**, **Google Gemini**, **Groq** y **Mistral**) y pegar una sola clave para reconocimiento, traducción y actas automáticas. El proveedor elegido recibe audio y texto y cobra por uso. También puedes combinar proveedores. La tabla siguiente se refiere a esta opción.
+**Tu propia clave API** es la opción inicial en versiones anteriores. En Conexión rápida puedes elegir un proveedor todo en uno (se recomienda **OpenAI**; como segunda opción, **Alibaba Cloud Model Studio (Qwen)** o **Google Gemini**; también están **xAI Grok**, **Groq** y **Mistral**) y pegar una sola clave para reconocimiento, traducción y actas automáticas. El proveedor elegido recibe audio y texto y cobra por uso. También puedes combinar proveedores. La tabla siguiente se refiere a esta opción.
 
 | Función | Qué hace | Si no está configurado |
 | --- | --- | --- |
@@ -221,7 +221,7 @@ npm ci
 npm start
 ```
 
-La conexión rápida usa una sola clave de Alibaba Cloud Model Studio, OpenAI, xAI Grok, Google Gemini, Groq o Mistral para voz, traducción y actas. OpenAI y xAI Grok muestran las palabras mientras se habla. Los demás muestran cada frase al terminar. En los servicios personalizados puedes elegir por separado el reconocimiento y la traducción. Durante la reunión, abre el panel para consultar subtítulos, acta en vivo, notas y ayuda. Después, usa la biblioteca para buscar, hacer preguntas sobre varias reuniones, redactar correos o exportar archivos. En Ajustes puedes desactivar el acta en vivo, la revisión de subtítulos, la corrección con IA y la búsqueda diaria de actualizaciones.
+La conexión rápida usa una sola clave de OpenAI, Alibaba Cloud Model Studio, Google Gemini, xAI Grok, Groq o Mistral para voz, traducción y actas. OpenAI y xAI Grok muestran las palabras mientras se habla. Los demás muestran cada frase al terminar. En los servicios personalizados puedes elegir por separado el reconocimiento y la traducción. Durante la reunión, abre el panel para consultar subtítulos, acta en vivo, notas y ayuda. Después, usa la biblioteca para buscar, hacer preguntas sobre varias reuniones, redactar correos o exportar archivos. En Ajustes puedes desactivar el acta en vivo, la revisión de subtítulos, la corrección con IA y la búsqueda diaria de actualizaciones.
 
 Las claves se guardan con `safeStorage` de Electron y la app rechaza guardarlas si el cifrado del sistema no está disponible; cámbialas o elimínalas en **Ajustes → Servicios**. Se requiere un dispositivo de reproducción activo; el micrófono es opcional. Si el micrófono se desconecta durante la reunión, la grabación continúa y Hearlate lo vuelve a conectar. El tramo queda marcado como audio faltante. Windows puede mostrar un aviso de uso compartido de pantalla, pero solo se guarda audio.
 

@@ -37,7 +37,7 @@ O Hearlate separa o **reconhecimento de voz** (áudio para texto) da **traduçã
 
 **Grátis** é a opção inicial em Macs compatíveis com macOS 26 ou posterior. Baixe os pacotes de reconhecimento e tradução da Apple. Você pode copiar a transcrição para pedir a ata a uma IA. Também pode usar o Hy-MT local ou o Google, que recebe o texto.
 
-**Chave de API própria** é a opção inicial nas versões anteriores. Na Conexão rápida, escolha um provedor tudo-em-um (**Alibaba Cloud Model Studio (Qwen)** ou **OpenAI** recomendados, além de **xAI Grok**, **Google Gemini**, **Groq** e **Mistral**) e cole uma única chave para reconhecimento, tradução e atas automáticas. O provedor escolhido recebe áudio e texto e cobra pelo uso. Você também pode combinar provedores. A tabela a seguir se aplica a essa opção.
+**Chave de API própria** é a opção inicial nas versões anteriores. Na Conexão rápida, escolha um provedor tudo-em-um (**OpenAI** recomendada; como segunda opção, **Alibaba Cloud Model Studio (Qwen)** ou **Google Gemini**; também há **xAI Grok**, **Groq** e **Mistral**) e cole uma única chave para reconhecimento, tradução e atas automáticas. O provedor escolhido recebe áudio e texto e cobra pelo uso. Você também pode combinar provedores. A tabela a seguir se aplica a essa opção.
 
 | Função | O que faz | Se não estiver configurado |
 | --- | --- | --- |
@@ -221,7 +221,7 @@ npm ci
 npm start
 ```
 
-A conexão rápida usa uma única chave da Alibaba Cloud Model Studio, OpenAI, xAI Grok, Google Gemini, Groq ou Mistral para voz, tradução e atas. OpenAI e xAI Grok mostram as palavras durante a fala. Os demais mostram cada frase ao terminar. Nos serviços personalizados, escolha o reconhecimento e a tradução separadamente. Durante a reunião, abra o painel para ver as legendas, a ata ao vivo, as notas e a ajuda. Depois, use a biblioteca para pesquisar, fazer perguntas sobre várias reuniões, redigir e-mails ou exportar arquivos. Nas configurações, você pode desativar a ata ao vivo, a revisão das legendas, a correção por IA e a verificação diária de atualizações.
+A conexão rápida usa uma única chave da OpenAI, Alibaba Cloud Model Studio, Google Gemini, xAI Grok, Groq ou Mistral para voz, tradução e atas. OpenAI e xAI Grok mostram as palavras durante a fala. Os demais mostram cada frase ao terminar. Nos serviços personalizados, escolha o reconhecimento e a tradução separadamente. Durante a reunião, abra o painel para ver as legendas, a ata ao vivo, as notas e a ajuda. Depois, use a biblioteca para pesquisar, fazer perguntas sobre várias reuniões, redigir e-mails ou exportar arquivos. Nas configurações, você pode desativar a ata ao vivo, a revisão das legendas, a correção por IA e a verificação diária de atualizações.
 
 As chaves são armazenadas com o `safeStorage` do Electron, e o app recusa salvá-las se a criptografia do sistema não estiver disponível; troque ou remova em **Ajustes → Serviços**. A gravação exige um dispositivo de reprodução ativo; microfone é opcional. Se o microfone cair durante a reunião, a gravação continua e o Hearlate o reconecta. O trecho fica marcado como áudio ausente. O Windows pode exibir um aviso de compartilhamento de tela, mas apenas o áudio é gravado.
 

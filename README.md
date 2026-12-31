@@ -39,7 +39,7 @@ Hearlate 直接录制电脑播放的声音，可同时录下麦克风。无需�
 | 功能 | macOS | Windows |
 | --- | --- | --- |
 | 安装 | Apple 芯片，macOS 14.4 及以上，未经 Apple 公证 | x64，安装包未签名 |
-| 快速连接 | 六选一，阿里云百炼、OpenAI、xAI Grok、Google Gemini、Groq、Mistral | 与 macOS 相同 |
+| 快速连接 | 六选一，OpenAI、阿里云百炼、Google Gemini、xAI Grok、Groq、Mistral | 与 macOS 相同 |
 | 自定义服务 | 识别与翻译可分别选择，支持本机识别 | 多家云端识别服务，可另选翻译和纪要服务 |
 | 不用密钥 | 支持的 macOS 26 及以上设备可用 Apple 识别和翻译，免费模式不自动写纪要 | 可试用示例，真实会议需要配置识别服务 |
 | 双声道录音 | M4A | WAV |

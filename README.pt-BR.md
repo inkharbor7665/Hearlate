@@ -39,7 +39,7 @@ Pergunte “Quando falamos em 30% de entrada?” e confira a reunião de origem.
 | Recurso | macOS | Windows |
 | --- | --- | --- |
 | Instalação | Chip da Apple, macOS 14.4 ou posterior, sem notarização | x64, instalador sem assinatura |
-| Conexão rápida | Alibaba Cloud Model Studio, OpenAI, xAI Grok, Google Gemini, Groq, Mistral | Igual ao macOS |
+| Conexão rápida | OpenAI, Alibaba Cloud Model Studio, Google Gemini, xAI Grok, Groq, Mistral | Igual ao macOS |
 | Serviços personalizados | Escolha voz e tradução separadamente, com opção de reconhecimento local | Vários serviços de voz na nuvem e escolha independente do provedor de tradução e atas |
 | Sem chave | Voz e tradução da Apple em Macs compatíveis com macOS 26 ou posterior. O modo gratuito não gera atas automaticamente | Teste a demonstração. Reuniões reais exigem um serviço de voz |
 | Áudio em dois canais | M4A | WAV |
