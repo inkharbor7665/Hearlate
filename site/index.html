@@ -43,10 +43,10 @@
   <section class="hero" id="top">
     <div class="copy">
       <h1>对方说外语，<br>你看中文。</h1>
-      <p>双语字幕跟着说话人出现，议题、结论和待办边开会边写好。不派机器人入会。</p>
+      <p>双语字幕跟着说话人出现，议题、结论和待办边开会边写好。不派机器人入会，Mac 和 Windows 都能用。</p>
       <div class="cta">
         <a class="go" href="demo/?lang=zh">看一段示例</a>
-        <a href="#download">下载 Mac 版</a>
+        <a href="#download">下载</a>
       </div>
     </div>
     <!-- 西语、葡语的画面由 main.js 在页面加载完以后补上，不拖慢首屏 -->
@@ -80,7 +80,7 @@
     <div class="lead">
       <h2>话说到哪，<br>纪要写到哪。</h2>
       <p>议题、结论和待办随发言更新，金额和日期自动标出。散会时，谁答应了什么已经列好。</p>
-      <p class="fine">想让它自动写纪要，需要填你自己的 API 密钥。免费模式只出字幕和文字记录，可以复制给你常用的 AI 来写。</p>
+      <p class="fine">想让它自动写纪要，需要填你自己的 API 密钥。Mac 上的免费模式只出字幕和文字记录，可以复制给你常用的 AI 来写。</p>
       <p class="fine">示例里的会议和人物是虚构的，演示加快了速度。真实会议里，每说几句或隔一分钟左右更新一次。</p>
     </div>
 
@@ -164,15 +164,15 @@
   <div class="around">
     <div><h3>会前，备好词库</h3><p>客户名、产品名和术语先存好，识别时会参考。每个客户可以单独一份。</p></div>
     <div><h3>会后，直接问</h3><p>问「哪次谈到 30% 预付款？」，答案会标出处。这项要用自己的 API 密钥。</p></div>
-    <div><h3>待办合成一张</h3><p>每场纪要里没做完的事列在一起，也能放进 Mac 的「提醒事项」。</p></div>
+    <div><h3>待办合成一张</h3><p>每场纪要里没做完的事列在一起，跟进时不用一场场翻。</p></div>
     <div><h3>带走哪种都行</h3><p>Word、字幕、Markdown、表格都能导出。以前的录音和视频也可以导进来整理。</p></div>
   </div>
 </section>
 
 <section class="services light" id="services">
   <div class="intro">
-    <h2><span>两种用法，</span><span>先试免费的。</span></h2>
-    <p>随时可以在设置里换，填过的配置会留着。</p>
+    <h2><span>两种用法，</span><span>按需要选。</span></h2>
+    <p>自带密钥在 Mac 和 Windows 上都能用，免费模式目前只有 Mac 有。</p>
   </div>
   <div class="routes">
     <div class="route free">
@@ -189,7 +189,7 @@
     <div class="route own">
       <h3>自带 API 密钥</h3>
       <dl>
-        <div><dt>要什么电脑</dt><dd>macOS 14.4 及以上，Apple 芯片</dd></div>
+        <div><dt>要什么电脑</dt><dd>Windows x64 电脑，或 macOS 14.4 及以上的 Apple 芯片 Mac</dd></div>
         <div><dt>开始前</dt><dd>去服务商那里开通，粘贴一把密钥</dd></div>
         <div><dt>识别和翻译</dt><dd>六家选一家：xAI Grok、OpenAI、Google Gemini、阿里云百炼、Groq、Mistral。也能两边各选一家</dd></div>
         <div><dt>纪要</dt><dd>边开会边更新，散会后再出完整的一份</dd></div>
@@ -203,12 +203,22 @@
 <section class="privacy" id="privacy">
   <h2><span>声音和文字，</span><span>会发给谁？</span></h2>
   <div class="ways" role="group" aria-label="按哪种用法看">
-    <button type="button" value="free" aria-pressed="true">免费</button><button type="button" value="own" aria-pressed="false">自带 API</button><button type="button" value="local" aria-pressed="false">全在本机</button>
+    <button type="button" value="own" aria-pressed="true">自带 API</button><button type="button" value="free" aria-pressed="false">Mac 免费</button><button type="button" value="local" aria-pressed="false">Mac 全本机</button>
   </div>
   <!-- 依据 docs/services.md 的「各家会收到什么」，改了那边要同步这里 -->
   <div class="credits">
+    <div data-way="own">
+      <h3>自带 API</h3>
+      <dl>
+        <div><dt>会议的声音、词库</dt><dd>你选的识别服务</dd></div>
+        <div><dt>发言、译文、词库、笔记和会议名</dt><dd>你选的翻译服务，用来翻译和写纪要</dd></div>
+        <div><dt>API 密钥</dt><dd>Mac 存在钥匙串里，Windows 用系统加密后存在本机</dd></div>
+        <div><dt>录音和文字记录</dt><dd>存在你的电脑上，没有另外加密</dd></div>
+        <div><dt>检查新版本</dt><dd>GitHub，只问版本号，可以关掉</dd></div>
+      </dl>
+    </div>
     <div data-way="free">
-      <h3>免费</h3>
+      <h3>Mac 免费</h3>
       <dl>
         <div><dt>会议的声音</dt><dd>留在这台 Mac</dd></div>
         <div><dt>字幕和译文</dt><dd>留在这台 Mac。换成谷歌翻译后，每句话都会发给谷歌</dd></div>
@@ -217,18 +227,8 @@
         <div><dt>检查新版本</dt><dd>GitHub，只问版本号，可以关掉</dd></div>
       </dl>
     </div>
-    <div data-way="own">
-      <h3>自带 API</h3>
-      <dl>
-        <div><dt>会议的声音、词库</dt><dd>你选的识别服务</dd></div>
-        <div><dt>发言、译文、词库、笔记和会议名</dt><dd>你选的翻译服务，用来翻译和写纪要</dd></div>
-        <div><dt>API 密钥</dt><dd>存在 macOS 钥匙串里</dd></div>
-        <div><dt>录音和文字记录</dt><dd>存在你的 Mac 上，没有另外加密</dd></div>
-        <div><dt>检查新版本</dt><dd>GitHub，只问版本号，可以关掉</dd></div>
-      </dl>
-    </div>
     <div data-way="local">
-      <h3>全在本机</h3>
+      <h3>Mac 全本机</h3>
       <dl>
         <div><dt>会议的声音</dt><dd>留在这台 Mac，用 Mac 自带识别或 Whisper</dd></div>
         <div><dt>字幕、译文和纪要</dt><dd>留在这台 Mac，用 Ollama 或 LM Studio 里的模型</dd></div>
@@ -251,16 +251,18 @@
   </picture>
   <div class="copy">
     <h2>下次开外语会，<br>先打开它。</h2>
-    <p>要用 Apple 芯片的 Mac，macOS 14.4 及以上。代码开源，MIT 许可。</p>
-    <div class="cta">
-      <a class="go" href="https://github.com/inkharbor7665/Hearlate/releases/latest">下载 Mac 版</a>
-      <a href="https://github.com/inkharbor7665/Hearlate/blob/main/docs/guide.md#windows">Windows 版</a>
+    <p>Mac 和 Windows 都有，选你的电脑。代码开源，MIT 许可。</p>
+    <!-- 直接指向安装包，发新版时跟着改版本号，tests/test_site.py 会核对 -->
+    <div class="get">
+      <a href="https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-macOS-arm64.dmg"><b>下载 Mac 版</b><span>Apple 芯片，macOS 14.4 及以上</span></a>
+      <a href="https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-Windows-x64.exe"><b>下载 Windows 版</b><span>x64 电脑</span></a>
     </div>
-    <p class="fine">在下载页选名字以 macOS-arm64.dmg 结尾的文件。Windows 版没有免费模式，要先配置识别服务。</p>
+    <p class="fine">当前版本 1.0.10。Windows 版要先填一把服务商的密钥，Mac 版在 macOS 26 及以上可以先用免费模式。<a href="https://github.com/inkharbor7665/Hearlate/releases/latest">看更新内容和校验值</a></p>
   </div>
   <div class="open">
     <h3>第一次打开，要放行一次</h3>
-    <p>Mac 版还没有做苹果公证，系统会拦一下。照这三步走，更新后可能要再来一次。</p>
+    <p>Mac 版还没有做苹果公证，Windows 安装包还没有签名，系统都会拦一下。更新后可能要再来一次。</p>
+    <h4>Mac</h4>
     <ol>
       <li>
         <div class="shot drag" aria-hidden="true"><span class="appicon"><svg width="34" height="32"><use href="#logo"/></svg></span><svg class="arrow" width="54" height="16" viewBox="0 0 54 16"><path d="M1 8h50M44 1.500l7 6.500-7 6.500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="folder"></span></div>
@@ -273,6 +275,21 @@
       <li>
         <div class="shot" aria-hidden="true"><div class="pane"><b>隐私与安全性</b><p><span>已阻止「Hearlate」</span><i class="hit">仍要打开</i></p></div></div>
         <p>打开「系统设置 → 隐私与安全性」，拉到最下面，点「仍要打开」。</p>
+      </li>
+    </ol>
+    <h4>Windows</h4>
+    <ol>
+      <li>
+        <div class="shot" aria-hidden="true"><span class="appicon"><svg width="34" height="32"><use href="#logo"/></svg></span></div>
+        <p>双击下载的安装程序。</p>
+      </li>
+      <li>
+        <div class="shot" aria-hidden="true"><div class="alert smart"><b>Windows 已保护你的电脑</b><span>阻止了无法识别的应用启动。<u>更多信息</u></span></div></div>
+        <p>系统提示已保护你的电脑时，点「更多信息」。</p>
+      </li>
+      <li>
+        <div class="shot" aria-hidden="true"><div class="alert smart"><b>Windows 已保护你的电脑</b><span>发布者：未知发布者</span><p><i class="hit">仍要运行</i><i>不运行</i></p></div></div>
+        <p>点「仍要运行」，装好就能打开。</p>
       </li>
     </ol>
     <p class="fine">图是示意，文字以你的系统为准。想核对安装包，下载页里有 SHA256SUMS.txt。</p>
