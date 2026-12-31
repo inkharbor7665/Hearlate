@@ -64,6 +64,7 @@ const I18N = {
     findTab: (label) => '搜索所选会议的' + label,
     labelOnly: '只看待核对',
     footnote: '分类和数字比对由本机规则完成，可能有遗漏。点时间回听，核实发言人、价格和承诺。',
+    home: '官网',
     download: '下载应用',
     tabs: {
       all: '全文',
@@ -128,6 +129,7 @@ const I18N = {
     labelOnly: 'Flagged only',
     footnote:
       'Categories and number checks run locally via deterministic rules and may miss edge cases. Click a timestamp to verify speakers, prices, and commitments.',
+    home: 'Website (Chinese)',
     download: 'Download app',
     tabs: {
       all: 'All',
@@ -193,6 +195,7 @@ const I18N = {
     labelOnly: 'Solo por revisar',
     footnote:
       'Las categorías y la comprobación de cifras se ejecutan localmente con reglas y pueden omitir casos. Pulsa una marca de tiempo para verificar ponentes, precios y compromisos.',
+    home: 'Sitio web (en chino)',
     download: 'Descargar app',
     tabs: {
       all: 'Todo',
@@ -260,6 +263,7 @@ const I18N = {
     labelOnly: 'Só a conferir',
     footnote:
       'Categorias e checagem de números rodam localmente por regras e podem deixar passar casos. Clique em um horário para conferir falantes, preços e compromissos.',
+    home: 'Site (em chinês)',
     download: 'Baixar app',
     tabs: {
       all: 'Tudo',
@@ -410,6 +414,7 @@ function applyChrome() {
   by('find').setAttribute('aria-label', t.findAria);
   by('label-only').textContent = t.labelOnly;
   by('footnote').textContent = t.footnote;
+  by('home-link').textContent = t.home;
   by('download-link').textContent = t.download;
   by('web-links').hidden = !(demo && isWeb);
   updatePlayButton();

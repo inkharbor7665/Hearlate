@@ -2,6 +2,32 @@
 
 记录用户能感觉到的变化。版本号由 macOS 和 Windows 两个客户端共用。
 
+## 未发布
+
+### 简体中文
+
+- **快速连接改为推荐阿里云百炼和 OpenAI**，Mac 和 Windows 一致。阿里云百炼估算花费最低，说完一句出一句；OpenAI 边说边出字。新安装默认选阿里云百炼，已经在用的服务商和密钥不变。
+- **新增[选服务商和花费指引](docs/choose-service.md)**，列出各家开 1 小时会大概花多少钱。
+- **新增[反馈表](https://inkharbor7665.github.io/Hearlate/#feedback)**，不用注册 GitHub。
+
+### English
+
+- **Quick Connect now recommends Alibaba Cloud Model Studio and OpenAI** on Mac and Windows. Alibaba Cloud Model Studio has the lowest estimated cost and shows captions sentence by sentence. OpenAI shows words as people speak. New installs start with Alibaba Cloud Model Studio. Providers and keys you already use stay the same.
+- **A new [guide to providers and costs](docs/choose-service.en.md)** estimates what a one-hour call costs with each one.
+- **A new [feedback form](https://inkharbor7665.github.io/Hearlate/#feedback)** works without a GitHub account.
+
+### Español
+
+- **La conexión rápida ahora recomienda Alibaba Cloud Model Studio y OpenAI** en Mac y Windows. Alibaba Cloud Model Studio tiene el menor coste estimado y muestra los subtítulos frase a frase. OpenAI muestra las palabras mientras se habla. Las instalaciones nuevas empiezan con Alibaba Cloud Model Studio. Los proveedores y claves que ya usas no cambian.
+- **Nueva [guía de proveedores y costes](docs/choose-service.en.md)**, en inglés, con el coste estimado de una reunión de una hora.
+- **Nuevo [formulario de comentarios](https://inkharbor7665.github.io/Hearlate/#feedback)**, sin necesidad de cuenta de GitHub.
+
+### Português (BR)
+
+- **A conexão rápida agora recomenda Alibaba Cloud Model Studio e OpenAI** no Mac e no Windows. A Alibaba Cloud Model Studio tem o menor custo estimado e mostra as legendas frase por frase. A OpenAI mostra as palavras durante a fala. Novas instalações começam com a Alibaba Cloud Model Studio. Os provedores e as chaves que você já usa não mudam.
+- **Novo [guia de provedores e custos](docs/choose-service.en.md)**, em inglês, com o custo estimado de uma reunião de uma hora.
+- **Novo [formulário de feedback](https://inkharbor7665.github.io/Hearlate/#feedback)**, sem precisar de conta no GitHub.
+
 ## 1.0.10（2026-12-31）
 
 ### 简体中文

@@ -671,8 +671,8 @@ private struct ServicesPane: View {
                     } label: {
                         Text(L("服务商"))
                         Text(endpoint.options["stream"] != nil
-                             ? L("推荐 xAI Grok 或 OpenAI，支持边说边出字。")
-                             : L("说完一句出一句；如需边说边出字，推荐 xAI Grok 或 OpenAI。"))
+                             ? L("边说边出字。想省钱，推荐阿里云百炼。")
+                             : L("说完一句出一句。想边说边出字，推荐 OpenAI。"))
                     }
                     KeyRow(model: model, endpoint: endpoint, kind: "standard")
                     Picker(L("译成"), selection: model.text("target_language")) {

@@ -1,5 +1,6 @@
 """官网：台词和对照表与示例会议一致，页面不向外请求，体积不超预算。"""
 
+import json
 import re
 import subprocess
 import tempfile
@@ -137,12 +138,65 @@ class TestSite(unittest.TestCase):
             subprocess.run(["bash", str(SITE / "stage.sh"), temp], check=True)
             out = Path(temp)
             demo = (out / "demo/index.html").read_text(encoding="utf-8")
-            parts = re.findall(r'(?:src|href)="([^"#:]+)"', demo)
+            # 示例页脚的「官网」回到上一级，别的都是同目录的文件
+            self.assertIn('<a id="home-link" href="../">', demo)
+            parts = [p for p in re.findall(r'(?:src|href)="([^"#:]+)"', demo) if p != "../"]
             self.assertGreaterEqual(len(parts), 4)
             for name in ["index.html", ".nojekyll", *self.assets(), *(f"demo/{part}" for part in parts)]:
                 with self.subTest(name=name):
                     self.assertTrue((out / name).is_file())
             self.assertEqual(list(out.rglob("*.sh")), [])
+
+    def test_download_is_in_the_top_navigation(self):
+        nav = PAGE[PAGE.index('<header class="nav">') : PAGE.index("</header>")]
+        self.assertIn('href="#download"', nav)
+        self.assertIn('id="download"', PAGE)
+
+    def test_feedback_form_is_ready(self):
+        """反馈表的链接只写在官网这一处，没填好不能上线。"""
+        form = re.search(r'id="form" href="([^"]*)"', PAGE)[1]
+        self.assertRegex(form, r"^https://[^/]+/", "反馈表的链接还没填")
+        self.assertNotIn("/sheet/", form, "这是在线表格，填的人会看到彼此的内容，要用收集表")
+        home = "https://inkharbor7665.github.io/Hearlate/#feedback"
+        self.assertIn('id="feedback"', PAGE)
+        for name in (
+            *(
+                f"{base}{end}.md"
+                for base in ("README", "docs/guide")
+                for end in ("", ".en", ".es", ".pt-BR")
+            ),
+            ".github/ISSUE_TEMPLATE/config.yml",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(home, (ROOT / name).read_text(encoding="utf-8"))
+
+    def test_docs_link_to_the_site_and_the_demo(self):
+        """文档直接指向 /demo/，不走首页的旧转址。首页正文里能点到官网。"""
+        home = "https://inkharbor7665.github.io/Hearlate/"
+        for end, lang in (("", "zh"), (".en", "en"), (".es", "es"), (".pt-BR", "pt-BR")):
+            for name in (f"README{end}.md", f"docs/guide{end}.md"):
+                with self.subTest(name=name):
+                    text = (ROOT / name).read_text(encoding="utf-8")
+                    self.assertIn(f"({home}demo/?lang={lang})", text)
+                    self.assertNotIn(f"{home}?lang=", text)
+                    if name.startswith("README"):
+                        self.assertIn(f"]({home})", text)
+
+    def test_price_guide_covers_the_default_models(self):
+        """换了默认模型，指引里的价格也要重查。"""
+        catalog = json.loads((ROOT / "meeting_translate/providers.json").read_text(encoding="utf-8"))
+        chat, speech = catalog["chat"], catalog["speech"]
+        both = ("xai", "openai", "gemini", "qwen", "groq", "mistral")
+        models = {speech[p][k] for p in both for k in ("model", "live_model")} | {
+            chat[p][k]
+            for p in (*both, "deepseek")
+            for k in ("live_model", "final_model", "summary_model")
+        }
+        for name in ("docs/choose-service.md", "docs/choose-service.en.md"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            for model in sorted(models):
+                with self.subTest(name=name, model=model):
+                    self.assertIn(f"`{model}`", text)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,7 @@ class TestStandardConnection(Case):
     def test_standard_providers_list(self):
         self.assertEqual(
             providers.standard_providers(),
-            ["xai", "openai", "gemini", "qwen", "groq", "mistral"],
+            ["qwen", "openai", "xai", "gemini", "groq", "mistral"],
         )
 
     def test_candidate_only_and_no_fallback(self):
