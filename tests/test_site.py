@@ -111,6 +111,17 @@ class TestSite(unittest.TestCase):
             self.assertLess(kb(f"img/{name}-narrow.webp"), 100, name)
         self.assertLess(kb(*(f"img/{p.name}" for p in (SITE / "img").iterdir())), 900)
 
+    def test_downloads_match_the_release(self):
+        """两个平台并列，都直接指向当前版本的安装包。"""
+        build = (ROOT / "build.sh").read_text(encoding="utf-8")
+        version = re.search(r"CFBundleShortVersionString</key><string>([^<]+)<", build)[1]
+        base = f"https://github.com/inkharbor7665/Hearlate/releases/download/v{version}/Hearlate-{version}-"
+        self.assertEqual(
+            re.findall(r'href="([^"]+/releases/download/[^"]+)"', PAGE),
+            [f"{base}macOS-arm64.dmg", f"{base}Windows-x64.exe"],
+        )
+        self.assertIn(f"当前版本 {version}。", PAGE)
+
     def test_images_below_the_first_screen_load_late(self):
         below = PAGE[PAGE.index('id="captions"') :]
         for tag in re.findall(r"<img [^>]+>", below):

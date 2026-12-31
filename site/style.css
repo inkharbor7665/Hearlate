@@ -212,9 +212,14 @@ html:not(.js) .credits>div{grid-area:auto;margin-bottom:44px}
 .dusk:after{content:"";position:absolute;inset:0;background:linear-gradient(var(--ink),#0e1b1c00 26%),linear-gradient(#0e1b1c00 66%,var(--ink)),linear-gradient(90deg,#0e1b1cb0,#0e1b1c00 56%)}
 .download .copy{min-height:max(620px,92vh);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding-bottom:7vh}
 .download .copy p{margin:6px 0 24px}
+.get{display:flex;flex-wrap:wrap;gap:12px}
+.get a{text-decoration:none;min-width:236px;padding:14px 22px;border-radius:11px;background:var(--mint);color:#0e2a26;line-height:1.5}
+.get a:hover{background:#8ff2d7}
+.get b,.get span{display:block}.get b{font-size:18px}.get span{font-size:14.5px}
 .download .copy .fine{margin:18px 0 0;max-width:32em}
 .open h3{font-size:clamp(24px,2vw,34px)}
 .open>p{margin-top:8px;max-width:40em}
+.open h4{font-size:19px;margin:30px 0 -12px}
 .open ol{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:28px 0 6px;counter-reset:s}
 .open li>p{counter-increment:s;display:grid;grid-template-columns:34px 1fr;margin-top:14px;text-wrap:pretty}
 .open li>p:before{content:counter(s);font-size:24px;line-height:1.2;font-weight:800;color:var(--mint)}
@@ -228,6 +233,7 @@ html:not(.js) .credits>div{grid-area:auto;margin-bottom:44px}
 .alert span{color:#5a6664;font-size:13px}
 .shot i{border-radius:7px;background:#e4e8e6;padding:4px 10px;font-weight:600;font-size:13px;white-space:nowrap}
 .shot .hit{background:var(--green);color:#fff}
+.smart{width:min(300px,92%);text-align:left}.smart u{color:var(--green);font-weight:600}.smart p{display:flex;gap:8px;justify-content:flex-end}
 .pane{width:min(300px,92%);text-align:left}
 .pane p{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e0e5e3;border-radius:8px;padding:8px 9px;font-size:13px}
 
@@ -290,7 +296,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;margin-right:22p
   .routes{display:block}.route{display:block}.route+.route{margin-top:16px}.route dl{display:block}
   .tune{grid-template-columns:1fr;gap:4px}
   .tune p b{margin-right:0}
-  .open ol{grid-template-columns:1fr;gap:30px}
+  .open ol{grid-template-columns:1fr;gap:30px}.get a{flex:1 1 236px}
   .versus thead>tr>:first-child{width:0}
 }
 @media(max-width:700px){

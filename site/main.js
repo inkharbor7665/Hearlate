@@ -183,7 +183,7 @@ function leaveMinutes() {
 }
 
 document.documentElement.classList.add('js');
-showWay('free');
+showWay('own');
 lines.forEach(source); // 换语言前先记下英语原文
 drawMinutes(calm ? last : 0, false);
 if (wanted) play();
