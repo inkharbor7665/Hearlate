@@ -2,15 +2,15 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Español](README.es.md) · **Português (BR)**
 
-[![Tests](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml/badge.svg)](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [**v1.0.9**](https://github.com/inkharbor7665/Hearlate/releases/tag/v1.0.9)
+[![Tests](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml/badge.svg)](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [**v1.0.10**](https://github.com/inkharbor7665/Hearlate/releases/tag/v1.0.10)
 
 **Acompanhe a reunião com legendas bilíngues e ata ao vivo. Clique no horário para ouvir o valor exato da proposta.**
 
 O Hearlate grava o áudio do sistema no macOS e no Windows. Se quiser, grave também o microfone em um canal separado. Nenhum robô entra na reunião. As gravações e os documentos ficam no seu computador.
 
-**[▶ Testar uma negociação](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR)**　·　[macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-macOS-arm64.dmg)　·　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-Windows-x64.exe)
+**[▶ Testar uma negociação](https://inkharbor7665.github.io/Hearlate/?lang=pt-BR)**　·　[macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-macOS-arm64.dmg)　·　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-Windows-x64.exe)
 
-[Demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/SHA256SUMS.txt) · [Guia de instalação e uso](docs/guide.pt-BR.md)
+[Demonstração offline](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/SHA256SUMS.txt) · [Guia de instalação e uso](docs/guide.pt-BR.md)
 
 ![Legendas flutuantes com botão para ocultar a janela](docs/caption-full.pt-BR.png)
 

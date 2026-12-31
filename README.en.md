@@ -2,15 +2,15 @@
 
 [简体中文](README.md) · **English** · [Español](README.es.md) · [Português (BR)](README.pt-BR.md)
 
-[![Tests](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml/badge.svg)](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [**v1.0.9**](https://github.com/inkharbor7665/Hearlate/releases/tag/v1.0.9)
+[![Tests](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml/badge.svg)](https://github.com/inkharbor7665/Hearlate/actions/workflows/tests.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [**v1.0.10**](https://github.com/inkharbor7665/Hearlate/releases/tag/v1.0.10)
 
 **Follow a call with bilingual captions and live minutes. Click a timestamp to hear the exact quote again.**
 
 Hearlate captures system audio on macOS and Windows, with an optional microphone track. No bot joins the call. Recordings and meeting files stay on your computer.
 
-**[▶ Try a negotiation](https://inkharbor7665.github.io/Hearlate/?lang=en)**　·　[macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-macOS-arm64.dmg)　·　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-Windows-x64.exe)
+**[▶ Try a negotiation](https://inkharbor7665.github.io/Hearlate/?lang=en)**　·　[macOS · Apple Silicon](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-macOS-arm64.dmg)　·　[Windows · x64](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-Windows-x64.exe)
 
-[Offline demo](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/Hearlate-1.0.9-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.9/SHA256SUMS.txt) · [Setup and user guide](docs/guide.en.md)
+[Offline demo](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/Hearlate-1.0.10-Demo.zip) · [SHA-256](https://github.com/inkharbor7665/Hearlate/releases/download/v1.0.10/SHA256SUMS.txt) · [Setup and user guide](docs/guide.en.md)
 
 ![Floating captions with a hide button at the top right](docs/caption-full.en.png)
 
